@@ -137,7 +137,7 @@ final class WholeTripModel {
         let mine = Set(t.trip.driveIds), plugged = Set(t.trip.chargeIds)
         let lines = drives.filter { mine.contains($0.id) }.sorted { $0.startedAt < $1.startedAt }.compactMap { d -> ActivityMapModel.Drive? in
             let pts = ActivityMapModel.simplify(d.points, tolerance: ActivityMapModel.tolerance)
-            return pts.count >= 2 ? .init(id: d.id, startedAt: d.startedAt, points: pts, way: t.directions[d.id].flatMap(TripWay.init) ?? .local) : nil
+            return pts.count >= 2 ? .init(id: d.id, startedAt: d.startedAt, points: pts, way: t.directions[d.id].flatMap(TripWay.init) ?? .local, unnamed: t.directions[d.id] == nil) : nil
         }
         return (lines, charges.filter { plugged.contains($0.id) && $0.hasFix })
     }

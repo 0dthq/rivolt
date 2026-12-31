@@ -107,7 +107,11 @@ func TestOwnTrip_DirectionsReadWhatWasLeftOut(t *testing.T) {
 		{"the last leg is not picked", []float64{h, a, b, a, h}, []string{"d1", "d2", "d3"}, "", map[string]string{"d1": "out", "d2": "out", "d3": "back"}},
 		{"the last leg is gone", []float64{h, a, b, a, h}, []string{"d1", "d2", "d3", "d4"}, "d4", map[string]string{}},
 		{"two outings with nothing left out", []float64{h, a, h, b, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{}},
-		{"an errand before setting off", []float64{h, errand, h, b, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{"d1": "out", "d2": "out", "d3": "out", "d4": "back"}},
+		{"an errand before setting off has no way of its own", []float64{h, errand, h, b, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{"d3": "out", "d4": "back"}},
+		{"an errand after getting back has none either", []float64{h, b, h, errand, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{"d1": "out", "d2": "back"}},
+		{"a shorter outing before a long one", []float64{h, latHome + 2, h, latHome + 9, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{}},
+		{"a drive the history never had", []float64{h, a, h, a, h}, []string{"d1", "d2", "d4"}, "d3", map[string]string{}},
+		{"the history ends before getting home", []float64{h, a, b, a, h}, []string{"d1", "d3"}, "d4", map[string]string{"d1": "out"}},
 	} {
 		in := Input{Config: cfg(), Now: ts("2026-10-20T00:00:00Z")}
 		for i := 1; i < len(tc.lats); i++ {

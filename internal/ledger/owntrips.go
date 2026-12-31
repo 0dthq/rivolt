@@ -289,9 +289,9 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 
 // ownDirections are the way there and back of a set that begins at home. They are read from everything the truck did from the first picked drive to
 // the last, what was left out included, and on to its next arrival home when the set ends away: a way is never told from the picked drives alone.
-// Where the history itself has a hole (a picked drive that is gone), the truck's move across it counts as one leg. Nothing is told when a position
-// beside such a move isn't known, when the set's end is gone and the history doesn't get home, or when the truck came home in between two
-// outings: that isn't one way there and back. One that doesn't get home is read like a trip still under way.
+// Where the history itself has a hole, the truck's move across it counts as one leg. Only the drives of the one outing that left the home area have a
+// way; with two such outings nothing is told, nor when the set's end is gone and the history doesn't get home, nor when a position beside something
+// left out isn't known. A set with something left out whose history doesn't get home has no "while there": such a drive may be heading back.
 func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo, endGone bool) map[string]string {
 	picked := outingDrives(evs)
 	if len(picked) == 0 || !isHomePoint(picked[0].StartLat, picked[0].StartLon, home) {
@@ -317,21 +317,22 @@ func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo, end
 		return map[string]string{}
 	}
 	ds := all[from : to+1]
-	if info.Gaps || info.MissingDrives > 0 {
-		var joined []*Drive
-		for i, d := range ds {
-			if pointOf(d.StartLat, d.StartLon) == nil || pointOf(d.EndLat, d.EndLon) == nil {
-				return map[string]string{}
-			}
-			if i > 0 && !within(d.StartLat, d.StartLon, LatLon{*ds[i-1].EndLat, *ds[i-1].EndLon}, siteKM) {
+	gapped := info.Gaps || info.MissingDrives > 0
+	var joined []*Drive
+	for i, d := range ds {
+		if gapped && (pointOf(d.StartLat, d.StartLon) == nil || pointOf(d.EndLat, d.EndLon) == nil) {
+			return map[string]string{}
+		}
+		if i > 0 {
+			if a, b := pointOf(ds[i-1].EndLat, ds[i-1].EndLon), pointOf(d.StartLat, d.StartLon); a != nil && b != nil && !within(d.StartLat, d.StartLon, *a, siteKM) {
 				// Its id is no drive's, so its label is dropped below.
 				joined = append(joined, &Drive{ID: "gap:" + strconv.Itoa(i), StartLat: ds[i-1].EndLat, StartLon: ds[i-1].EndLon, EndLat: d.StartLat, EndLon: d.StartLon})
 			}
-			joined = append(joined, d)
 		}
-		ds = joined
+		joined = append(joined, d)
 	}
-	if twoOutings(ds, home) {
+	ds, ok := onlyOuting(joined, home)
+	if !ok {
 		return map[string]string{}
 	}
 	way := make([]tripEvent, len(ds))
@@ -341,33 +342,35 @@ func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo, end
 	dirs := directionsOf(way, home, !isHomePoint(ds[len(ds)-1].EndLat, ds[len(ds)-1].EndLon, home))
 	out := map[string]string{}
 	for _, d := range picked {
-		if w, ok := dirs[d.ID]; ok {
+		if w, ok := dirs[d.ID]; ok && (w != DirectionLocal || got || !gapped) {
 			out[d.ID] = w
 		}
 	}
 	return out
 }
 
-// twoOutings reports whether the drives leave home, come back and leave again, both times for more than a quarter of the furthest they ever got:
-// an errand before setting off doesn't count.
-func twoOutings(ds []*Drive, home *LatLon) bool {
-	var reached []float64 // the furthest of each outing
-	now, best := 0.0, 0.0
+// onlyOuting is the drives of the one time, home to home, that the truck left the home area; all of them when it never did. False when it did twice.
+func onlyOuting(ds []*Drive, home *LatLon) ([]*Drive, bool) {
+	var found []*Drive
+	start, left := 0, false
 	for i, d := range ds {
-		if km, ok := kmFrom(d.EndLat, d.EndLon, home); ok {
-			now, best = max(now, km), max(best, km)
+		if km, ok := kmFrom(d.EndLat, d.EndLon, home); ok && km > wholeTripFarKM {
+			left = true
 		}
 		if isHomePoint(d.EndLat, d.EndLon, home) || i == len(ds)-1 {
-			reached, now = append(reached, now), 0
+			if left {
+				if found != nil {
+					return nil, false
+				}
+				found = ds[start : i+1]
+			}
+			start, left = i+1, false
 		}
 	}
-	n := 0
-	for _, km := range reached {
-		if km > HomeRadiusKM && km > best/4 {
-			n++
-		}
+	if found == nil {
+		found = ds
 	}
-	return n > 1
+	return found, true
 }
 
 // OwnTripOf is the own trip that has any of an automatic trip's activities: while it exists, that one is listed instead.

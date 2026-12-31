@@ -43,6 +43,9 @@ final class WholeTripTests: XCTestCase {
         let drive = { (way: TripWay) in ActivityMapModel.Drive(id: way.rawValue, startedAt: Date(), points: [], way: way) }
         XCTAssertEqual(ActivityMapModel.legendWays([drive(.local), drive(.local)]), [])
         XCTAssertEqual(ActivityMapModel.legendWays([drive(.out)]), [.out])
+        var errand = drive(.local)
+        errand.unnamed = true
+        XCTAssertEqual(ActivityMapModel.legendWays([drive(.out), errand]), [.out])
     }
 
     func testDatesFollowThePhonesZoneAndADaysLabelNeverShifts() throws {

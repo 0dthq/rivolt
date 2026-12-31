@@ -52,12 +52,12 @@ final class ActivityMapModel {
     /// The ways the legend names: none when neither a way there nor a way back is known. On a there and back "While there" is said only when such a drive leaves the two ways by
     /// enough to be seen: over 2% of the trip's span (the web's localLeaves).
     static func legendWays(_ drives: [Drive]) -> Set<TripWay> {
-        var ways = Set(drives.compactMap(\.way))
+        var ways = Set(drives.filter { !$0.unnamed }.compactMap(\.way))
         // With no way there or back told, every line is drawn as local: that doesn't say the whole trip was driven while there.
         guard ways.contains(.out) || ways.contains(.back) else { return [] }
         guard ways.isSuperset(of: [.out, .back, .local]) else { return ways }
         let road = drives.filter { $0.way != .local }.flatMap(\.points)
-        let local = drives.filter { $0.way == .local }.flatMap(\.points)
+        let local = drives.filter { $0.way == .local && !$0.unnamed }.flatMap(\.points)
         let all = road + local
         func span(_ v: [Double]) -> Double { (v.max() ?? 0) - (v.min() ?? 0) }
         let near = 0.02 * hypot(span(all.map(\.lat)), span(all.map(\.lon)))
@@ -71,6 +71,8 @@ final class ActivityMapModel {
         let points: [DriveRoute.Point]
         /// Only on a road trip's map: its line then has the way's colour.
         var way: TripWay?
+        /// The server gave this drive no way: it is drawn as local, and the legend doesn't say so.
+        var unnamed = false
     }
 
     /// /api/activity's cap per kind.
