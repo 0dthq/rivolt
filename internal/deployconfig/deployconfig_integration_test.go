@@ -105,12 +105,12 @@ func TestTouchKeepsAReportRunning(t *testing.T) {
 	if !latest().Running {
 		t.Fatal("a report just written is running")
 	}
-	if _, err := pool.ExecContext(ctx, `UPDATE deploy_config_reports SET started_at = now() - interval '2 days', seen_at = now() - interval '16 minutes'`); err != nil {
+	if _, err := pool.ExecContext(ctx, `UPDATE deploy_config_reports SET started_at = now() - interval '2 days', seen_at = now() - interval '4 minutes'`); err != nil {
 		t.Fatal(err)
 	}
 	before := latest()
 	if before.Running {
-		t.Fatal("a pod not heard from for 16 minutes is not running")
+		t.Fatal("a pod not heard from for 4 minutes is not running")
 	}
 	if err := deployconfig.Touch(ctx, pool, rep); err != nil {
 		t.Fatal(err)
@@ -126,5 +126,45 @@ func TestTouchKeepsAReportRunning(t *testing.T) {
 	}
 	if !latest().Running {
 		t.Fatal("a missing row is written again")
+	}
+}
+
+// A pod that shuts down says so and is not running from that moment; one that
+// only vanished is after it missed a few check-ins (the test above).
+func TestStopEndsAReportRunningAtOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		deployconfig.KeepReporting(ctx, stop, pool, deployconfig.Report{Pod: "rivolt-api-1", Version: "1.0.0"}, func(err error) { t.Error(err) })
+	}()
+	running := func() (all []bool) {
+		t.Helper()
+		got, err := deployconfig.Latest(ctx, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got {
+			all = append(all, r.Running)
+		}
+		return all
+	}
+	for len(running()) == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := running(); !got[0] {
+		t.Fatal("a pod that just started is running")
+	}
+	close(stop)
+	<-done
+	if got := running(); len(got) != 1 || got[0] {
+		t.Fatalf("a pod that shut down is kept, and not running: %v", got)
 	}
 }
