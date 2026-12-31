@@ -1,12 +1,15 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { backend, ApiError, type OIDCProvider } from "../lib/api";
-import { ProviderButton } from "../components/ProviderButton";
-import Logo from "../components/Logo";
+import { AppButton, AppField, AppLoading, AppNewPassword, AppSheet, AppTerms } from "../components/AppSheet";
+import { AppProviderButton } from "../components/ProviderButton";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
+import { apiMessage } from "../lib/signupForm";
 import { track } from "../lib/track";
 import { rememberTermsTick } from "../lib/termsTick";
+import { useSystemTheme } from "../lib/theme";
+import AppSignup from "./AppSignup";
 
 // Providers we surface on the signup page. Hydra is rivolt's own
 // federation backend (used by downstream apps) — it doesn't make
@@ -15,40 +18,14 @@ import { rememberTermsTick } from "../lib/termsTick";
 // whitelist if a new social-sign-in provider gets configured.
 const SIGNUP_PROVIDER_WHITELIST = new Set(["apple", "google", "github"]);
 
-// Password complexity rules — must mirror backend validatePassword in
-// internal/api/signup.go so the live checklist and the server agree.
-// A 429 from the edge (Cloudflare's rate rule answers with plain text such as "error code: 1015")
-// has no JSON body of ours: say what to do instead of "Error 429".
-const TOO_MANY = "Too many tries. Wait a minute and try again.";
-const apiMessage = (err: ApiError): string => {
-  const msg = (err.body as { error?: string } | null)?.error;
-  if (typeof msg === "string" && msg.length > 0) return msg;
-  return err.status === 429 ? TOO_MANY : `Error ${err.status}`;
-};
-
-const rules = [
-  { id: "len", label: "At least 12 characters", test: (p: string) => p.length >= 12 },
-  { id: "upper", label: "One uppercase letter", test: (p: string) => /[A-Z]/.test(p) },
-  { id: "lower", label: "One lowercase letter", test: (p: string) => /[a-z]/.test(p) },
-  { id: "digit", label: "One digit", test: (p: string) => /[0-9]/.test(p) },
-  { id: "special", label: "One special character", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
-];
-
-function TermsBox({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) => void }) {
-  const link = "text-emerald-500 underline underline-offset-2 hover:text-emerald-400";
-  return (
-    <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-md border border-neutral-700 p-3 text-sm text-neutral-200">
-      <input type="checkbox" checked={ticked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" />
-      <span>
-        I agree to the{" "}
-        <a href="/terms" target="_blank" rel="noopener noreferrer" className={link}>Terms of Service</a> and{" "}
-        <a href="/privacy" target="_blank" rel="noopener noreferrer" className={link}>Privacy Policy</a>
-      </span>
-    </label>
-  );
+export default function SignupPage() {
+  const [search] = useSearchParams();
+  const { pathname } = useLocation();
+  return pathname === "/signup" && search.get("from") === "app" ? <AppSignup /> : <WebSignup />;
 }
 
-export default function SignupPage() {
+function WebSignup() {
+  useSystemTheme(true);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [search] = useSearchParams();
@@ -93,9 +70,7 @@ export default function SignupPage() {
 
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [password, setPassword] = useState(""); // "" until both fields hold the same good one
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(false);
@@ -128,21 +103,14 @@ export default function SignupPage() {
 
   // Request-access form state. When the URL has no valid token this
   // is the page's primary content — anyone can leave their email and
-  // we'll come back via email with a one-click signup link.
+  // we'll come back via email with a one-click sign-up link.
   // In full-mode, the email field is pre-filled from the redirect.
   const [reqEmail, setReqEmail] = useState(fullEmail);
   const [reqError, setReqError] = useState<string | null>(null);
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqSent, setReqSent] = useState(false);
-  // True when the server mailed the signup link at once (room under the cap).
+  // True when the server mailed the sign-up link at once (room under the cap).
   const [reqAuto, setReqAuto] = useState(false);
-
-  const passwordChecks = useMemo(
-    () => rules.map((r) => ({ ...r, ok: r.test(password) })),
-    [password],
-  );
-  const passwordValid = passwordChecks.every((c) => c.ok);
-  const passwordsMatch = password === confirmPassword && confirmPassword.length > 0;
 
   // A signed-in visitor has an account already (they followed an "Add my truck" or "Connect" link, or opened /signup by hand): send them on
   // instead of showing account creation. No truck yet: the connect step; else home. A good sign-up link (?token) is a new account on purpose and
@@ -189,11 +157,10 @@ export default function SignupPage() {
     tokenMode &&
     (!v2 || ticked) &&
     email.trim().length > 0 &&
-    passwordValid &&
-    passwordsMatch &&
+    password !== "" &&
     !submitting;
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!canSubmit) return;
     setError(null);
@@ -233,7 +200,7 @@ export default function SignupPage() {
     }
   }
 
-  async function handleRequestSubmit(e: React.FormEvent) {
+  async function handleRequestSubmit(e: FormEvent) {
     e.preventDefault();
     if (reqSubmitting) return;
     const trimmed = reqEmail.trim();
@@ -264,371 +231,134 @@ export default function SignupPage() {
   }
 
   if (signupEnabled === null) {
-    return <div className="min-h-full" aria-busy="true" />;
+    return <AppSheet><div aria-busy="true" /></AppSheet>;
   }
   if (signupEnabled === false) {
     return (
-      <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
-        <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
-          <div className="mb-6 flex items-center gap-2 text-neutral-100">
-            <Logo size={24} className="text-emerald-400" />
-            <span className="text-lg font-semibold tracking-tight">Rivolt</span>
-          </div>
-          <h1 className="text-base font-medium text-neutral-100">Sign-ups are closed on this server</h1>
-          <p className="mt-2 text-sm text-neutral-400">
-            Ask the administrator for an account, then sign in.
-          </p>
-          <a href="/login" className="mt-5 inline-block text-sm text-emerald-500 hover:underline">
-            Back to sign in
-          </a>
-        </div>
-      </div>
+      <AppSheet>
+        <h1>Sign-ups are closed on this server</h1>
+        <p className="as-lead">Ask the administrator for an account, then sign in.</p>
+        <p className="as-note"><a href="/login" className="as-link">Back to sign in</a></p>
+      </AppSheet>
     );
   }
 
   if (created) {
     return (
-      <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
-        <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
-          <div className="mb-6 flex items-center gap-2 text-neutral-100">
-            <Logo size={24} className="text-emerald-400" />
-            <span className="text-lg font-semibold tracking-tight">Rivolt</span>
-          </div>
-          <h1 className="mb-3 text-base font-semibold text-neutral-100">Account created!</h1>
-          <p className="mb-4 text-sm text-neutral-400">
-            Your credentials are being provisioned. This takes up to a minute —
-            if you sign in too quickly you may see an "incorrect password" error.
-            Wait a moment, then click below.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate("/login?next=/onboarding", { replace: true })}
-            className="w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500"
-          >
-            Sign in to your new account
-          </button>
-        </div>
-      </div>
+      <AppSheet>
+        <h1>Account created!</h1>
+        <p className="as-lead">
+          It can take a minute until you can sign in. If your password is refused, wait a moment and try again.
+        </p>
+        <button type="button" data-main className="as-b" onClick={() => navigate("/login?next=/onboarding", { replace: true })}>
+          Sign in to your new account
+        </button>
+      </AppSheet>
     );
   }
 
   return (
-    <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
-        <div className="mb-6 flex items-center gap-2 text-neutral-100">
-          <Logo size={24} className="text-emerald-400" />
-          <span className="text-lg font-semibold tracking-tight">Rivolt</span>
-        </div>
+    <AppSheet>
+      <h1>
+        {tokenMode ? "Set your password" : reqSent ? (reqAuto ? "Check your inbox" : "Request received") : fullMode ? "We're at capacity" : v2 ? "Create your Rivolt account" : "Create your account"}
+      </h1>
 
-        <div className="mb-2 flex items-center gap-2">
-          <h1 className="text-base font-semibold text-neutral-100">
-            {tokenMode
-              ? "Finish your signup"
-              : fullMode
-              ? "We're at capacity"
-              : v2
-              ? "Create your Rivolt account"
-              : "Create your account"}
-          </h1>
-        </div>
+      {fullMode && !tokenMode && !reqSent && (
+        <p className="as-lead">
+          All seats are taken right now. Leave your email and we'll tell you when one opens up.
+        </p>
+      )}
+      {tokenStatus === "checking" && <AppLoading>Checking your sign-up link…</AppLoading>}
+      {tokenStatus === "invalid" && !reqSent && <p role="alert" className="as-bad">This sign-up link is invalid or has expired. Request a new one below.</p>}
+      {tokenMode && <p className="as-lead">This is the last step for your new account.</p>}
 
-        {fullMode && !tokenMode && (
-          <div className="mb-4 rounded-md border border-amber-900 bg-amber-950/40 px-3 py-2 text-xs leading-relaxed text-amber-200">
-            All seats are currently taken. We've pre-filled your
-            email{fullProvider ? ` from ${fullProvider}` : ""} — leave
-            the request below and we'll let you know when a seat opens up.
-          </div>
-        )}
-
-        {/* Token-state banner. Kept compact — the H1 above already
-            tells the user what state they're in. */}
-        {tokenStatus === "checking" && (
-          <div className="mb-4 rounded-md border border-neutral-800 bg-neutral-900/60 px-3 py-2 text-xs text-neutral-300">
-            Checking your signup link…
-          </div>
-        )}
-        {tokenStatus === "invalid" && (
-          <div className="mb-4 rounded-md border border-rose-900 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-            This signup link is invalid or has expired. Request a new one below.
-          </div>
-        )}
-        {tokenStatus === "valid" && (
-          <p className="mb-4 text-sm text-emerald-300">
-            You're approved. Pick a password to finish — your email is already set.
-          </p>
-        )}
-
-        {!tokenMode && tokenStatus !== "checking" && (
-          <>
-            <p className="mb-3 text-sm text-neutral-300">
-              {v2Default ? (
-                "This is a Rivolt account, not your Rivian one: any email works. You choose how to start on the next screen."
-              ) : (
-                <>
-              Rivolt is an open-source Rivian companion.
-              {fullMode
-                ? " "
-                : oauthProviders && oauthProviders.length > 0
-                ? " Sign up instantly with a provider below, or enter your email and we'll send you a signup link."
-                : " Enter your email and we'll send you a signup link."}
-                </>
-              )}
+      {!tokenMode && tokenStatus !== "checking" && !reqSent && (
+        <>
+          {!fullMode && (
+            <p className="as-lead">
+              {v2Default
+                ? "This is a Rivolt account, not your Rivian one: any email works. You choose how to start on the next screen."
+                : `Rivolt is an open-source Rivian companion. ${
+                    oauthProviders && oauthProviders.length > 0
+                      ? "Sign up instantly with a provider below, or enter your email and we'll send you a sign-up link."
+                      : "Enter your email and we'll send you a sign-up link."
+                  } It is separate from your Rivian account: any email works.`}
             </p>
-
-            {v2Default && <TermsBox ticked={ticked} onChange={setTicked} />}
-            {!fullMode && oauthProviders && oauthProviders.length > 0 && (
-              <div className="mb-4 flex flex-col gap-2">
-                {oauthProviders.map((p) => (
-                  <ProviderButton key={p.name} provider={p} disabled={v2Default && !ticked} onClick={() => startOIDC(p)} />
-                ))}
-                <p className="text-center text-[11px] text-neutral-500">
-                  {v2Default ? "or with your email" : "or sign up by email"}
-                </p>
-              </div>
-            )}
-            {!v2Default && (<>
-            <ul className="mb-3 space-y-1 text-xs text-neutral-500">
-              <li>• Live telemetry from your truck</li>
-              <li>• Every drive and charge against your own $/kWh</li>
-              <li>• Road-trip planner with cost, weather, and efficiency analysis</li>
-            </ul>
-            <p className="mb-5 text-[11px] leading-relaxed text-neutral-400">
-              Your Rivolt account is separate from your Rivian account - you
-              connect the truck after signing in, no need to sign up with your
-              Rivian email.
-            </p>
-            </>)}
-
-            {!reqSent ? (
-              <form onSubmit={handleRequestSubmit} className="flex flex-col gap-4">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-neutral-400">
-                    Email address
-                  </label>
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    required
-                    placeholder="you@example.com"
-                    value={reqEmail}
-                    onChange={(e) => setReqEmail(e.target.value)}
-                    className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-600 focus:border-emerald-600 focus:outline-hidden"
-                  />
-                </div>
-                {reqError && (
-                  <div
-                    role="alert"
-                    className="rounded-md border border-rose-900 bg-rose-950/50 px-3 py-2 text-sm text-rose-300"
-                  >
-                    {reqError}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  disabled={reqSubmitting || !reqEmail.trim() || (v2Default && !ticked)}
-                  className="mt-1 w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {reqSubmitting ? "Sending…" : v2Default ? "Email me a sign-up link" : "Send signup link"}
-                </button>
-                <p className="text-center text-xs text-neutral-500">
-                  Already have a signup link?{" "}
-                  <span className="text-neutral-400">Open it from your email.</span>
-                </p>
-              </form>
-            ) : (
-              <div className="rounded-md border border-emerald-900 bg-emerald-950/40 px-3 py-4 text-sm text-emerald-200">
-                <div className="mb-1 font-semibold">
-                  {reqAuto ? "Check your inbox." : "Request received."}
-                </div>
-                <p className="text-emerald-200/80">
-                  {reqAuto ? "We sent a signup link to " : "We'll email "}
-                  <span className="text-emerald-100 font-mono">{reqEmail}</span>
-                  {reqAuto
-                    ? ". Open it to finish creating your account."
-                    : " as soon as there's room. We let people in as room frees up."}
-                </p>
-                <p className="mt-2 text-xs text-emerald-200/70">
-                  Check your spam folder or add{" "}
-                  <span className="text-emerald-100 font-mono">support@rivolt.dev</span>{" "}
-                  to your known recipients.
-                </p>
-                <p data-signup-have-account className="mt-2 text-xs text-emerald-200/70">
-                  Already have an account?{" "}
-                  <Link to="/login" className="text-emerald-100 underline underline-offset-2 hover:text-white">
-                    Sign in
-                  </Link>
-                </p>
-              </div>
-            )}
-          </>
-        )}
-
-        {tokenStatus !== "checking" && !v2Default && !v2 && (
-          <div className="mt-5 rounded-md border border-neutral-800 bg-neutral-900/60 px-3 py-2 text-xs leading-relaxed text-neutral-400">
-            <strong className="text-neutral-200">What's next:</strong> you'll
-            connect your Rivian account - the same login you use in the Rivian
-            app (see the{" "}
-            <a
-              href="https://github.com/apohor/rivolt/blob/main/docs/SIGNUP.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400"
-            >
-              signup walkthrough
-            </a>
-            ). Used ElectraFi? You can import your past drives + charges
-            afterwards so your stats start with real history.
-          </div>
-        )}
-
-        {tokenStatus !== "checking" && v2 && !v2Default && (
-          <div data-signup-next className="mt-5 rounded-md border border-neutral-800 bg-neutral-900/60 px-3 py-2 text-xs leading-relaxed text-neutral-400">
-            <strong className="text-neutral-200">What's next:</strong> you'll connect your Rivian account; a separate driver account is safer (
-            <Link to="/driver-account" target="_blank" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
-              how
-            </Link>
-            ). Used ElectraFi? You can import your past drives and charges afterwards.
-          </div>
-        )}
-
-        {tokenMode && (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-
-          {/* Email — read-only in token mode (server set it on approve) */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-400">
-              Email address
-            </label>
-            <input
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              readOnly={tokenMode}
-              className={`w-full rounded-md border border-neutral-700 px-3 py-2 text-sm placeholder-neutral-600 focus:outline-hidden ${
-                tokenMode
-                  ? "bg-neutral-900/60 text-neutral-400"
-                  : "bg-neutral-900 text-neutral-100 focus:border-emerald-600"
-              }`}
-            />
-          </div>
-
-          {/* Display name (optional) */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-400">
-              Display name{" "}
-              <span className="text-neutral-400">(optional — defaults to email)</span>
-            </label>
-            <input
-              type="text"
-              autoComplete="name"
-              placeholder="Alice"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-600 focus:border-emerald-600 focus:outline-hidden"
-            />
-          </div>
-
-          {/* Password */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-400">Password</label>
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 pr-10 text-sm text-neutral-100 focus:border-emerald-600 focus:outline-hidden"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-neutral-500 hover:text-neutral-300"
-              >
-                {showPassword ? "hide" : "show"}
-              </button>
-            </div>
-            {/* Live checklist */}
-            {password.length > 0 && (
-              <ul className="mt-2 space-y-1">
-                {passwordChecks.map((c) => (
-                  <li key={c.id} className="flex items-center gap-2 text-xs">
-                    <span
-                      className={c.ok ? "text-emerald-400" : "text-neutral-500"}
-                    >
-                      {c.ok ? "✓" : "○"}
-                    </span>
-                    <span className={c.ok ? "text-neutral-300" : "text-neutral-500"}>
-                      {c.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Confirm password */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-400">
-              Confirm password
-            </label>
-            <input
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className={`w-full rounded-md border bg-neutral-900 px-3 py-2 text-sm text-neutral-100 focus:outline-hidden ${
-                confirmPassword.length > 0 && !passwordsMatch
-                  ? "border-rose-700 focus:border-rose-500"
-                  : "border-neutral-700 focus:border-emerald-600"
-              }`}
-            />
-            {confirmPassword.length > 0 && !passwordsMatch && (
-              <p className="mt-1 text-xs text-rose-400">Passwords don't match</p>
-            )}
-          </div>
-
-          {v2 && <TermsBox ticked={ticked} onChange={setTicked} />}
-          {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-rose-900 bg-rose-950/50 px-3 py-2 text-sm text-rose-300"
-            >
-              {error}
-            </div>
           )}
+          {v2Default && <AppTerms ticked={ticked} onChange={setTicked} />}
+          {!fullMode && oauthProviders && oauthProviders.length > 0 && (
+            <>
+              {oauthProviders.map((p) => (
+                <AppProviderButton key={p.name} provider={p} disabled={v2Default && !ticked} onClick={() => startOIDC(p)} />
+              ))}
+              <div className="as-or">{v2Default ? "or with your email" : "or sign up by email"}</div>
+            </>
+          )}
+          <form onSubmit={handleRequestSubmit}>
+            <AppField label="Email" type="email" autoComplete="email" autoCapitalize="none" required placeholder="you@example.com"
+              value={reqEmail} error={reqError} onChange={(v) => { setReqEmail(v); setReqError(null); }} />
+            <AppButton busy={reqSubmitting} busyText="Sending…" disabled={!reqEmail.trim() || (v2Default && !ticked)}>
+              {fullMode ? "Tell me when there's a seat" : v2Default ? "Email me a sign-up link" : "Send sign-up link"}
+            </AppButton>
+          </form>
+        </>
+      )}
 
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="mt-1 w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {submitting ? "Creating account…" : "Create account"}
-          </button>
+      {!tokenMode && reqSent && (
+        <>
+          <p className="as-lead">
+            {reqAuto ? "We sent a sign-up link to " : "We'll email "}
+            <strong>{reqEmail}</strong>
+            {reqAuto ? ". Open it to set your password." : " as soon as there's room. We let people in as room frees up."}
+          </p>
+          <p className="as-note">No mail? Look in your spam folder.</p>
+          <p data-signup-have-account className="as-note">
+            Already have an account? <Link to="/login" className="as-link">Sign in</Link>
+          </p>
+        </>
+      )}
+
+      {tokenMode && (
+        <form onSubmit={handleSubmit}>
+          {/* Read-only: the link's own address. */}
+          <AppField label="Email" type="email" autoComplete="username" value={email} readOnly onChange={setEmail} />
+          <AppField label="Your name (optional)" type="text" autoComplete="name" value={displayName} onChange={setDisplayName} />
+          <AppNewPassword onChange={(v) => { setPassword(v); setError(null); }} />
+          {v2 && <AppTerms ticked={ticked} onChange={setTicked} />}
+          {error && <p role="alert" className="as-bad">{error}</p>}
+          <AppButton busy={submitting} busyText="Creating account…" disabled={!canSubmit}>Create account</AppButton>
         </form>
-        )}
+      )}
 
-        {/* The sent confirmation carries its own Sign in line. */}
-        {!reqSent && (
-          <p className="mt-4 text-center text-xs text-neutral-400">
-            Already have an account?{" "}
-            <a href="/login" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
-              Sign in
-            </a>
-          </p>
-        )}
-        {v2Default && sampleTruckHref() && (
-          <p className="mt-4 text-center text-sm text-neutral-400">
-            Just looking?{" "}
-            <a href={sampleTruckHref()} className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
-              Try a sample truck
-            </a>{" "}
-            without an account.
-          </p>
-        )}
-      </div>
-    </div>
+      {/* The sent confirmation carries its own Sign in line. */}
+      {!reqSent && (
+        <p className="as-note">
+          Already have an account? <a href="/login" className="as-link">Sign in</a>
+        </p>
+      )}
+      {v2Default && sampleTruckHref() && (
+        <p className="as-note">
+          Just looking? <a href={sampleTruckHref()} className="as-link">Try a sample truck</a> without an account.
+        </p>
+      )}
+
+      {tokenMode && v2 && (
+        <p data-signup-next className="as-note">
+          <strong>What's next:</strong> you'll connect your Rivian account; a separate driver account is safer (
+          <Link to="/driver-account" target="_blank" className="as-link">how</Link>
+          ). Used ElectraFi? You can import your past drives and charges afterwards.
+        </p>
+      )}
+      {tokenStatus !== "checking" && !fullMode && !v2 && (
+        <p className="as-note">
+          <strong>What's next:</strong> you'll connect your Rivian account, the same login you use in the Rivian app (see the{" "}
+          <a href="https://github.com/apohor/rivolt/blob/main/docs/SIGNUP.md" target="_blank" rel="noopener noreferrer" className="as-link">
+            signup walkthrough
+          </a>
+          ). Used ElectraFi? You can import your past drives + charges afterwards so your stats start with real history.
+        </p>
+      )}
+    </AppSheet>
   );
 }
 

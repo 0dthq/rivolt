@@ -7,7 +7,7 @@ import Foundation
 enum TripCardLogic {
     /// No place, date or name: the file name says the kind and nothing else.
     static let fileName = "rivolt-trip.png"
-    static let footer = ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
+    static let footer = ["Recorded with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."]
 
     /// What the image reveals, in plain words, for the parts that are really on it.
     static func says(_ p: ShareParts) -> String {
@@ -73,15 +73,20 @@ enum TripCardLogic {
         let from = places?.start ?? "", to = places?.end ?? ""
         let way = !from.isEmpty && !to.isEmpty && from != to ? "\(from) to \(to)" : from.isEmpty ? to : from
         let segments = parts.map ? extras?.segments ?? [] : []
+        let tags = segments.isEmpty ? [] : extras?.ways ?? []
+        let ways = tags.count == segments.count && tags.contains("out") && tags.contains("back")
+            ? TripReceiptModel.Ways(tags: tags, out: WholeTripLogic.wayLabel(t, "out"), back: WholeTripLogic.wayLabel(t, "back")) : nil
         return TripReceiptModel(
             head: ("RIVOLT · TRIP", vehicle),
             title: name ?? dates,
             sub: name == nil ? kind : "\(dates) · \(kind)",
             map: segments.isEmpty ? nil : segments,
+            ways: ways,
             lines: way.isEmpty ? lines : [.init(title: "Route", right: "", sub: way, subRight: "")] + lines,
             totals: totals,
             cost: parts.cost ? cost.text.map { .init(label: "\(cost.complete ? "Charging cost" : "Priced charges")\(estimate)", value: $0) } : nil,
             big: (said(parts.exact ? dist(t.trip.miles) : t.days.reduce(0) { $0 + dist($1.miles) }), "\(t.days.count) \(t.days.count == 1 ? "day" : "days")"),
-            footer: footer)
+            footer: footer,
+            mapNames: parts.places)
     }
 }

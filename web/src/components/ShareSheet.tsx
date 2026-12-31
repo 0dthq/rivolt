@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { loadPictureFonts, PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
-import { paintShareCard, shareCardBlob, shareMapBand, type ShareCardModel } from "../lib/shareCard";
-import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
+import { paintShareCard, shareCardBlob, type ShareCardModel } from "../lib/shareCard";
 import { ensureConfig } from "../lib/config";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50";
@@ -14,26 +13,20 @@ export function ShareSheet({
   fileName,
   withCostToggle,
   withOffpeakToggle = false,
-  withMapToggle = false,
   onShared,
   onClose,
 }: {
-  build: (includeCost: boolean, includeOffpeak: boolean, includeMap: boolean) => ShareCardModel;
+  build: (includeCost: boolean, includeOffpeak: boolean) => ShareCardModel;
   fileName: string;
   withCostToggle: boolean;
   // The off-peak share line has its own toggle, shown only when there is a share to show.
   withOffpeakToggle?: boolean;
-  // The route map toggle, shown only when a trimmed route is in hand.
-  withMapToggle?: boolean;
   // Called once an image was shared, saved or copied (not when the sheet is only opened or closed).
   onShared?: () => void;
   onClose: () => void;
 }) {
   const [includeCost, setIncludeCost] = useState(false);
   const [includeOffpeak, setIncludeOffpeak] = useState(false);
-  const [includeMap, setIncludeMap] = useState(false);
-  // True once the basemap could not be drawn (no tile archive, no WebGL, a tile read that failed); the card keeps the plain line.
-  const [mapFailed, setMapFailed] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -51,37 +44,9 @@ export function ShareSheet({
       cancelled = true;
     };
   }, []);
-  // The basemap under the route, drawn once per route (the same segments give the same promise) and shared by the preview and every export.
-  const maps = useRef(new Map<string[], Promise<Basemap | null>>());
-  const basemapFor = (m: ShareCardModel): Promise<Basemap | null> => {
-    const segs = m.map?.segments;
-    const band = segs && shareMapBand(m);
-    if (!segs || !band) return Promise.resolve(null);
-    let p = maps.current.get(segs);
-    if (!p) {
-      p = renderShareBasemap(segs, band.w, band.h);
-      maps.current.set(segs, p);
-    }
-    return p;
-  };
   useEffect(() => {
-    if (!canvas.current || !fonts) return;
-    const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
-    // The line first, the map as soon as its tiles are in.
-    paintShareCard(canvas.current, model);
-    setMapFailed(false);
-    // No band (a card too full to give the map room) is not a failure: the card draws no map and the note would say a line is drawn.
-    if (!model.map || !shareMapBand(model)) return;
-    let cancelled = false;
-    void basemapFor(model).then((b) => {
-      if (cancelled) return;
-      if (!b) setMapFailed(true);
-      else if (canvas.current) paintShareCard(canvas.current, model, b);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [build, includeCost, includeOffpeak, includeMap, withMapToggle, cfgReady, fonts]);
+    if (canvas.current && fonts) paintShareCard(canvas.current, build(includeCost, includeOffpeak));
+  }, [build, includeCost, includeOffpeak, cfgReady, fonts]);
   const dialog = useRef<HTMLDivElement | null>(null);
   // Focus goes into the sheet, Tab stays inside it, and closing hands focus back to what opened it.
   useEffect(() => {
@@ -111,9 +76,9 @@ export function ShareSheet({
   }, [onClose]);
 
   async function blob(): Promise<Blob> {
-    const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
-    await loadPictureFonts("card"); // the room for the map is measured with them
-    const b = await shareCardBlob(model, await basemapFor(model));
+    const model = build(includeCost, includeOffpeak);
+    await loadPictureFonts("card");
+    const b = await shareCardBlob(model);
     if (!b) throw new Error("Image export isn't available in this browser.");
     return b;
   }
@@ -169,20 +134,6 @@ export function ShareSheet({
               <span className="block text-xs text-neutral-400">Adds the percentage of home charging that ran in your off-peak hours. No rates, no dollars, no times.</span>
             </span>
           </label>
-        )}
-        {withMapToggle && (
-          <label className="flex items-start gap-2 text-sm text-neutral-200">
-            <input type="checkbox" className="mt-1 accent-emerald-500" checked={includeMap} onChange={(e) => setIncludeMap(e.target.checked)} />
-            <span>
-              Include map
-              <span className="block text-xs text-neutral-400">Adds a map of the area you drove through, without place names. The start and end are cut off, and so is the area around your saved home.</span>
-            </span>
-          </label>
-        )}
-        {withMapToggle && (
-          <p aria-live="polite" className="text-xs text-amber-300 empty:mt-0!">
-            {includeMap && mapFailed ? "Map unavailable. The card shows the route as a line." : ""}
-          </p>
         )}
         <p className="text-xs text-neutral-500">Made on your device. Nothing is uploaded or posted.</p>
         <div className="flex flex-wrap gap-2">

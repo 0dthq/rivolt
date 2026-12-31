@@ -7,14 +7,14 @@ import XCTest
 @MainActor
 final class ShellSnapshotTests: XCTestCase {
     private let tabs = [
-        ThemeTabItem(id: "now", label: "Now", icon: "now"), ThemeTabItem(id: "activity", label: "Activity", icon: "activity"),
-        ThemeTabItem(id: "money", label: "Money", icon: "money"), ThemeTabItem(id: "plan", label: "Plan", icon: "plan"),
-        ThemeTabItem(id: "truck", label: "Truck", icon: "truck"),
+        ThemeTabItem(id: "now", label: "Now", icon: .tabNow), ThemeTabItem(id: "activity", label: "Activity", icon: .tabActivity),
+        ThemeTabItem(id: "money", label: "Money", icon: .tabMoney), ThemeTabItem(id: "plan", label: "Plan", icon: .tabPlan),
+        ThemeTabItem(id: "truck", label: "Truck", icon: .tabVehicle),
     ]
 
     private func page(_ content: some View) -> some View {
         VStack(spacing: 0) {
-            ThemeTopBar { Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary) }
+            ThemeTopBar { AppIconView(.account, size: 24, relativeTo: .title3).foregroundStyle(Theme.textSecondary) }
             VStack(spacing: 16) {
                 HStack(alignment: .firstTextBaseline) { Text("Now").themeText(.hero); Spacer() }
                 content
@@ -43,7 +43,7 @@ final class ShellSnapshotTests: XCTestCase {
     private func render(_ name: String, _ content: some View) throws {
         Theme.registerFonts()
         for scheme in [ColorScheme.light, .dark] {
-            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
+            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 200)
@@ -102,7 +102,7 @@ final class ShellSnapshotTests: XCTestCase {
         let s = summary(soc: 52, power: "charging_active", kw: 7.2)
         let live = try Fixture.decode(LiveSession.self, "live_session_home")
         let whole = VStack(spacing: 0) {
-            ThemeTopBar { Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary) }
+            ThemeTopBar { AppIconView(.account, size: 24, relativeTo: .title3).foregroundStyle(Theme.textSecondary) }
             VStack(spacing: 16) {
                 ThreeThingsCard(rows: [.lease], onOpen: { _ in }, onHide: {})
                 HStack(alignment: .center) {

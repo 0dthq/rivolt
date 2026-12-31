@@ -4,6 +4,8 @@ import { backend } from "../lib/api";
 import { Card, PageHeader, Spinner } from "../components/ui";
 import { LivePanel } from "../components/LivePanel";
 import { useImpersonationTarget } from "../lib/impersonation";
+import { useDesignPreview } from "../lib/config";
+import { Icon, arrowToIcon, backIcon } from "../icons";
 
 export default function LivePage() {
   // Reflect the Rivian sign-in state on this page explicitly: the
@@ -15,6 +17,7 @@ export default function LivePage() {
     staleTime: 30_000,
   });
   const impersonating = useImpersonationTarget();
+  const liveV2 = useDesignPreview("live_v2");
 
   return (
     <div className="space-y-6">
@@ -23,11 +26,11 @@ export default function LivePage() {
         data-testid="live-back"
         className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-neutral-300 hover:text-emerald-300 pointer-fine:min-h-8"
       >
-        <span aria-hidden="true">←</span> Now
+        <Icon svg={backIcon} /> Now
       </Link>
       <PageHeader
         title="Live"
-        subtitle="Streaming vehicle state from Rivian"
+        subtitle={liveV2 ? undefined : "Streaming vehicle state from Rivian"}
       />
       {impersonating ? (
         <Card title="Live view unavailable while impersonating">
@@ -56,7 +59,7 @@ export default function LivePage() {
           <p className="text-sm text-neutral-400">
             Sign in to your Rivian account to see live state.{" "}
             <Link to="/settings" className="text-emerald-400 hover:underline">
-              Open Settings →
+              Open Settings <Icon svg={arrowToIcon} />
             </Link>
           </p>
         </Card>

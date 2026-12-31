@@ -11,8 +11,6 @@ struct ThemeSectionAction {
 /// `themeCard()`, with no outer padding of its own.
 struct ThemeSection<Content: View>: View {
     let title: String
-    /// A Pro feature: the public demo marks the title with a small "Pro" tag (nothing elsewhere).
-    var pro = false
     /// A text button at the end of the header row.
     var action: ThemeSectionAction?
     /// A control for this card alone (a period picker): at the end of the header row, or on its own line under the title when the row is too narrow.
@@ -29,7 +27,6 @@ struct ThemeSection<Content: View>: View {
                 } else {
                     heading
                 }
-                if pro { ProTag() }
                 if let action {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     // A finger's height to tap; the row keeps its own.

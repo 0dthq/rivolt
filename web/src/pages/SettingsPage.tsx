@@ -1,4 +1,5 @@
-import { UNSET_RATE_NOTE, memberSaving, networkRateSet } from "../lib/networkRates";
+import { UNSET_RATE_NOTE, memberSaving, myRate, networkRateSet } from "../lib/networkRates";
+import { EarlierSessions } from "../components/EarlierSessions";
 import { useAIEnabled, useDesignPreview, useHistoryImport, useIosAppUrl, useTripPlannerEnabled } from "../lib/config";
 import { HistoryImportCard, ImportsListCard } from "../components/HistoryImport";
 import { usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
@@ -23,8 +24,6 @@ import {
   type HomeLocation,
   type RestoreProgress,
   type PlannerPrefs,
-  type ImportResult,
-  type ImportProgress,
   type PushPreferences,
 } from "../lib/api";
 import { Card, ErrorBox, PageHeader, Spinner, Toggle } from "../components/ui";
@@ -68,6 +67,7 @@ import {
   usePreferences,
   type TemperatureUnit,
 } from "../lib/preferences";
+import { Icon, addIcon, collapseIcon, expandIcon, removeIcon, savedIcon, savedSelectedIcon } from "../icons";
 
 type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "app" | "data";
 
@@ -107,7 +107,6 @@ const HASH_TO_TAB: Record<string, TabId> = {
   "weekly-recap": "notifications",
   "onboarding-email": "notifications",
   export: "data",
-  import: "data",
   danger: "data",
   "delete-history": "data",
   "primary-vehicle": "vehicle",
@@ -357,15 +356,9 @@ function SettingsPageInner() {
       {shown === "data" && (
         <>
           <ExportCard />
-          {historyImport && (
-            <>
-              <HistoryImportCard />
-              <ImportsListCard />
-            </>
-          )}
-          <Card title="Import ElectraFi CSV" id="import">
-            <ImportPanel />
-          </Card>
+          {/* ElectraFi is offered everywhere; the other apps and the Imports list only where history import is on. */}
+          <HistoryImportCard allSources={historyImport} />
+          {historyImport && <ImportsListCard />}
           <AIFeaturesCard />
           <DeleteHistoryCard />
           <Card title="Danger zone" id="danger">
@@ -557,7 +550,7 @@ export function StatementEmailCard() {
           onClick={() => setShowPreview((v) => !v)}
           className="text-xs text-emerald-300 hover:underline"
         >
-          {showPreview ? "▾" : "▸"} Preview last month&apos;s email
+          <Icon svg={showPreview ? collapseIcon : expandIcon} /> Preview last month&apos;s email
         </button>
         {showPreview && (
           <div className="mt-2 space-y-2">
@@ -937,10 +930,21 @@ function ChargingNetworksPanel() {
         }),
       ),
     onSuccess: (saved) => {
+      // Ask about earlier sessions on each network whose own price this Save changed.
+      const was = qc.getQueryData<ChargingNetwork[]>(["charging-networks"]);
+      setAsked(
+        saved.flatMap((n) => {
+          if (!n.slug || !networkRateSet(n)) return [];
+          const old = savedRateFor(was, n.slug);
+          return !old || myRate(old) !== myRate(n) ? [n.slug] : [];
+        }),
+      );
       setRows(saved);
       qc.invalidateQueries({ queryKey: ["charging-networks"] });
     },
   });
+  // The networks to ask about, until answered.
+  const [asked, setAsked] = useState<string[]>([]);
   const update = (i: number, patch: Partial<ChargingNetwork & { locDraft?: string }>) =>
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   const remove = (i: number) =>
@@ -950,14 +954,6 @@ function ChargingNetworksPanel() {
       ...prev,
       { name: "", price_per_kwh: 0, currency: "USD" },
     ]);
-  // After a rate is saved, earlier sessions on that network can be priced at it (Money and the lists refetch).
-  const apply = useMutation({
-    mutationFn: (slug: string) => backend.applyNetworkRate(slug),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["ledger"] });
-      void qc.invalidateQueries({ queryKey: ["charges"] });
-    },
-  });
   const reset = useMutation({
     mutationFn: () => backend.resetChargingNetworks(),
     onSuccess: (defaults) => {
@@ -1032,7 +1028,7 @@ function ChargingNetworksPanel() {
                     title="Remove this network"
                     className="rounded-sm border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-500 hover:border-rose-800 hover:text-rose-300"
                   >
-                    ×
+                    <Icon svg={removeIcon} />
                   </button>
                 </div>
 
@@ -1095,26 +1091,14 @@ function ChargingNetworksPanel() {
                     {UNSET_RATE_NOTE}
                   </p>
                 )}
-                {!unset && r.slug && savedRateFor(q.data, r.slug) && (
-                  <div className="mt-2 text-xs">
-                    <button
-                      type="button"
-                      disabled={apply.isPending}
-                      onClick={() => apply.mutate(r.slug as string)}
-                      className="rounded-md border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:border-neutral-500 disabled:opacity-50"
-                    >
-                      {apply.isPending && apply.variables === r.slug ? "Pricing…" : "Price earlier sessions at this rate"}
-                    </button>
-                    <span className="ml-2 text-neutral-500">Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt.</span>
-                    {apply.isSuccess && apply.variables === r.slug && (
-                      <p role="status" data-apply-result className="mt-1 text-emerald-300">
-                        {apply.data.priced > 0 ? `Priced ${apply.data.priced} ${apply.data.priced === 1 ? "session" : "sessions"} at your ${apply.data.network} rate.` : `Nothing to update for ${apply.data.network}.`}
-                      </p>
-                    )}
-                    {apply.isError && apply.variables === r.slug && (
-                      <p role="alert" className="mt-1 text-rose-300">Couldn&apos;t price them: {apply.error instanceof Error ? apply.error.message : String(apply.error)}</p>
-                    )}
-                  </div>
+                {r.slug && savedRateFor(q.data, r.slug) && (
+                  <EarlierSessions
+                    key={`${r.slug}-${myRate(savedRateFor(q.data, r.slug)!)}`}
+                    slug={r.slug}
+                    price={myRate(savedRateFor(q.data, r.slug)!)}
+                    asked={asked.includes(r.slug)}
+                    onClose={() => setAsked((prev) => prev.filter((x) => x !== r.slug))}
+                  />
                 )}
 
                 {!r.slug && (() => {
@@ -1173,7 +1157,7 @@ function ChargingNetworksPanel() {
                           className="h-3.5 w-3.5 accent-emerald-500"
                         />
                         <span className="inline-flex items-center gap-1">
-                          {isPreferred ? "★" : "☆"} Prefer in planner
+                          <Icon svg={isPreferred ? savedSelectedIcon : savedIcon} /> Prefer in planner
                         </span>
                       </label>
                     )}
@@ -1190,7 +1174,7 @@ function ChargingNetworksPanel() {
           onClick={add}
           className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
         >
-          + Add network
+          <Icon svg={addIcon} /> Add network
         </button>
         <button
           type="submit"
@@ -1220,254 +1204,6 @@ function ChargingNetworksPanel() {
       {mut.isError && <ErrorBox title="Save failed" detail={String(mut.error)} />}
       {reset.isError && <ErrorBox title="Reset failed" detail={String(reset.error)} />}
     </form>
-  );
-}
-// import endpoint into a user-facing status line. The row loop emits
-// ~20k-row heartbeats (see electrafi.Importer.OnProgress) which is
-// what keeps the proxy from idling out on a long CSV.
-function formatImportProgress(p: ImportProgress | null): string {
-  if (!p) return "Importing…";
-  if (p.event === "start") {
-    return p.files && p.files > 1 ? `Importing ${p.files} files…` : "Importing…";
-  }
-  if (p.event === "file_start") {
-    return `Reading ${p.file ?? "…"}`;
-  }
-  if (p.event === "progress") {
-    const f = p.file ?? "";
-    if (p.phase === "persist_drives") {
-      return `Persisting ${p.rows ?? 0} drives · ${f}`;
-    }
-    if (p.phase === "persist_charges") {
-      return `Persisting ${p.rows ?? 0} charges · ${f}`;
-    }
-    return `${(p.rows ?? 0).toLocaleString()} rows · ${f}`;
-  }
-  if (p.event === "file_done") {
-    return `Finished ${p.file ?? "file"}`;
-  }
-  return "Importing…";
-}
-
-// ImportPanel lets the user drop or pick ElectraFi CSV exports and
-// streams them straight to POST /api/import/electrafi. On success we
-// invalidate the cached drives/charges/samples so the rest of the app
-// reflects the new data without a reload.
-function ImportPanel() {
-  const qc = useQueryClient();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [dragging, setDragging] = useState(false);
-  // Empty = let the server use electrafi.DefaultPackKWh (single
-  // source of truth for the default). Users on Gen 2 / Max /
-  // Standard override here.
-  const [packKWh, setPackKWh] = useState<string>("");
-  const [progress, setProgress] = useState<ImportProgress | null>(null);
-  // Picker source. Imports require a real, user-owned vehicle so we
-  // never create the legacy `electrafi-<hash>` synthetic rows that
-  // used to leak into the lease coordinator.
-  const vehiclesQ = useQuery({
-    queryKey: ["vehicles", "owned"],
-    queryFn: () => backend.listOwnedVehicles(),
-  });
-  const ownedVehicles = useMemo(() => vehiclesQ.data?.vehicles ?? [], [vehiclesQ.data]);
-  const [vehicleID, setVehicleID] = useState<string>("");
-  // Default the picker to the first available vehicle once the list
-  // loads, so the common single-vehicle case needs zero clicks.
-  useEffect(() => {
-    if (!vehicleID && ownedVehicles.length > 0) {
-      setVehicleID(ownedVehicles[0].rivian_vehicle_id);
-    }
-  }, [ownedVehicles, vehicleID]);
-
-  // pack_kwh resolution: explicit input first, then the vehicle's
-  // recorded pack capacity from /api/vehicles/owned (Rivian-reported
-  // usable capacity, not a guess). Falling back to the server's
-  // DefaultPackKWh would leave drives with EnergyUsedKWh=0 (the
-  // importer deliberately suppresses drive-energy stamping when no
-  // pack is provided), so the dashboard would render no cost / no
-  // efficiency — the exact bug the user just hit.
-  const selectedVehicle = useMemo(
-    () => ownedVehicles.find((v) => v.rivian_vehicle_id === vehicleID),
-    [ownedVehicles, vehicleID],
-  );
-  const resolvedPackKWh =
-    Number(packKWh) ||
-    (selectedVehicle?.pack_kwh && selectedVehicle.pack_kwh > 0
-      ? selectedVehicle.pack_kwh
-      : undefined);
-  const mut = useMutation({
-    mutationFn: (files: File[]) =>
-      backend.importElectrafi(
-        files,
-        vehicleID,
-        resolvedPackKWh,
-        undefined,
-        (p) => setProgress(p),
-      ),
-    onSuccess: () => {
-      setProgress(null);
-      qc.invalidateQueries({ queryKey: ["drives"] });
-      qc.invalidateQueries({ queryKey: ["charges"] });
-      qc.invalidateQueries({ queryKey: ["samples"] });
-    },
-    onError: () => setProgress(null),
-  });
-
-  const handleFiles = (fl: FileList | null) => {
-    if (!fl || fl.length === 0) return;
-    if (!vehicleID) return;
-    const files = Array.from(fl).filter((f) => /\.csv$/i.test(f.name));
-    if (files.length === 0) return;
-    mut.mutate(files);
-  };
-
-  const results: ImportResult[] = mut.data?.files ?? [];
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-1">
-        <label htmlFor="import-vehicle" className="text-xs text-neutral-400">
-          Import into vehicle
-        </label>
-        <select
-          id="import-vehicle"
-          value={vehicleID}
-          onChange={(e) => setVehicleID(e.target.value)}
-          disabled={vehiclesQ.isLoading || ownedVehicles.length === 0}
-          className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 disabled:opacity-50"
-        >
-          {ownedVehicles.length === 0 ? (
-            <option value="">No vehicles — link Rivian first</option>
-          ) : (
-            ownedVehicles.map((v) => (
-              <option key={v.rivian_vehicle_id} value={v.rivian_vehicle_id}>
-                {v.display_name || v.vin || v.rivian_vehicle_id}
-                {v.model_year ? ` · ${v.model_year}` : ""}
-                {v.model ? ` ${v.model}` : ""}
-              </option>
-            ))
-          )}
-        </select>
-        {vehiclesQ.isError && (
-          <span className="text-xs text-red-400">
-            Failed to load vehicles: {String(vehiclesQ.error)}
-          </span>
-        )}
-      </div>
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!vehicleID) return;
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          handleFiles(e.dataTransfer.files);
-        }}
-        onClick={() => {
-          if (!vehicleID) return;
-          inputRef.current?.click();
-        }}
-        className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-          !vehicleID
-            ? "border-neutral-800 bg-neutral-900/40 opacity-60 cursor-not-allowed"
-            : dragging
-            ? "border-emerald-400 bg-emerald-500/5 cursor-pointer"
-            : "border-neutral-700 hover:border-neutral-600 cursor-pointer"
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,text/csv"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            handleFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <div className="text-sm text-neutral-300">
-          {mut.isPending ? (
-            <span className="inline-flex items-center gap-2">
-              <Spinner /> {formatImportProgress(progress)}
-            </span>
-          ) : (
-            <>
-              <span className="font-medium text-neutral-200">Drop CSV files here</span>
-              <span className="text-neutral-500"> or click to browse</span>
-            </>
-          )}
-        </div>
-        <div className="mt-1 text-xs text-neutral-500">
-          ElectraFi / TeslaFi exports. Multiple files OK.
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-        <label htmlFor="pack-kwh" className="whitespace-nowrap">
-          Pack capacity
-        </label>
-        <input
-          id="pack-kwh"
-          type="number"
-          step="0.1"
-          min="0"
-          placeholder={selectedVehicle?.pack_kwh ? String(selectedVehicle.pack_kwh) : "auto"}
-          value={packKWh}
-          onChange={(e) => setPackKWh(e.target.value)}
-          className="w-20 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-200 tabular-nums"
-        />
-        <span className="min-w-0">
-          kWh · leave blank to use{" "}
-          {resolvedPackKWh ? (
-            <span className="text-emerald-400">{resolvedPackKWh} kWh from your vehicle</span>
-          ) : (
-            <span className="text-amber-400">the importer's default (drives won't get energy/cost)</span>
-          )}
-          {" "}— drives need this to populate energy, cost, and efficiency.
-        </span>
-      </div>
-
-      {mut.isError && (
-        <ErrorBox title="Import failed" detail={String(mut.error)} />
-      )}
-
-      {results.length > 0 && (
-        <div className="rounded-lg border border-neutral-800 overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-900 text-neutral-400 text-xs uppercase tracking-wide">
-              <tr>
-                <th className="text-left px-3 py-2">File</th>
-                <th className="text-right px-3 py-2">Rows</th>
-                <th className="text-right px-3 py-2">Samples</th>
-                <th className="text-right px-3 py-2">Drives</th>
-                <th className="text-right px-3 py-2">Charges</th>
-                <th className="text-right px-3 py-2">Skipped</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-800">
-              {results.map((r) => (
-                <tr key={r.File}>
-                  <td className="px-3 py-2 text-neutral-200 truncate max-w-[16rem]">
-                    {r.File}
-                  </td>
-                  <td className="px-3 py-2 text-right text-neutral-300">{r.Rows}</td>
-                  <td className="px-3 py-2 text-right text-neutral-300">{r.Samples}</td>
-                  <td className="px-3 py-2 text-right text-neutral-300">{r.Drives}</td>
-                  <td className="px-3 py-2 text-right text-neutral-300">{r.Charges}</td>
-                  <td className="px-3 py-2 text-right text-neutral-500">
-                    {r.SkippedRows}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -1738,7 +1474,7 @@ export function NotificationsPanel() {
     setPrefs(next);
     setStopNote(null);
     setErr(null);
-    if (key !== "on_plug_in_reminder" && key !== "on_milestones" && key !== "on_left_open" && key !== "on_tire_low" && key !== "on_peak_rate") {
+    if (key !== "on_plug_in_reminder" && key !== "on_milestones" && key !== "on_left_open" && key !== "on_tire_low" && key !== "on_peak_rate" && key !== "on_trip_tomorrow") {
       if (!(await enable(next))) setPrefs(before);
       return;
     }
@@ -1749,8 +1485,8 @@ export function NotificationsPanel() {
     setBusy("optin");
     try {
       await backend.pushOptin(sub.endpoint, { [key]: checked });
-      // The left-open, low-tire and peak-rate alerts need no time zone (none is scheduled), so only the other two save one.
-      if (checked && key !== "on_left_open" && key !== "on_tire_low" && key !== "on_peak_rate") {
+      // The left-open, low-tire, peak-rate and trip alerts need no time zone of the account's, so only the other two save one.
+      if (checked && key !== "on_left_open" && key !== "on_tire_low" && key !== "on_peak_rate" && key !== "on_trip_tomorrow") {
         try {
           await engagement.save({});
         } catch (e) {
@@ -1909,13 +1645,14 @@ export function NotificationsPanel() {
           [
             ["on_charging_done", "What a charge cost", "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."],
             ["on_peak_rate", "Charging at the peak rate", "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, an electricity rate you entered and your off-peak hours are set."],
+            ["on_trip_tomorrow", "Trip tomorrow: not enough charge", "A notification the evening before a saved trip leaves, if the truck doesn't have the charge the plan needs. Works for a saved trip with a departure day and time."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
             ["on_tire_low", "Low tire pressure", "A notification that repeats the truck's own low-pressure warning (or a possible puncture) when Rivolt sees it, after 30 minutes and only while the truck is in Park. It doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep. On unless you turn it off."],
           ] as const
         )
-          .filter(([key]) => (key !== "on_tire_low" || status.data?.tire_low_live) && (key !== "on_peak_rate" || prefs.on_peak_rate !== undefined))
+          .filter(([key]) => (key !== "on_tire_low" || status.data?.tire_low_live) && (key !== "on_peak_rate" || prefs.on_peak_rate !== undefined) && (key !== "on_trip_tomorrow" || prefs.on_trip_tomorrow !== undefined))
           .map(([key, label, help]) => (
           <label key={key} className="flex items-start gap-2">
             <input

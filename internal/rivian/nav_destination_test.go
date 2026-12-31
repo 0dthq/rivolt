@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,7 +86,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 	if res != NavResultOK || f == nil || f.Info == nil {
 		t.Fatalf("result %q frame %v", res, f)
 	}
-	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE"}
+	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}, StopCharges: []bool{false, false}}
 	if !reflect.DeepEqual(*f.Info, want) {
 		t.Errorf("info %+v, want %+v", *f.Info, want)
 	}
@@ -94,7 +95,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 func TestDecodeNavInfoChargeStopDestination(t *testing.T) {
 	route := fxCat(fxStops(fxChargeStop("Fast Charger", 33, -99))...)
 	f, res := decodeNavFrame(rvmNavTripInfo, fxB64(fxTripInfo(route)), navNow)
-	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 {
+	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 || !slices.Equal(f.Info.StopCharges, []bool{true}) {
 		t.Fatalf("result %q info %+v", res, f)
 	}
 }
@@ -382,7 +383,7 @@ func TestNavSentinelNeverLeaks(t *testing.T) {
 func TestNavTripIsNotReachableFromStateTypes(t *testing.T) {
 	banned := map[reflect.Type]bool{
 		reflect.TypeOf(NavTrip{}): true, reflect.TypeOf(NavInfo{}): true, reflect.TypeOf(NavProgress{}): true,
-		reflect.TypeOf(NavFrame{}): true, reflect.TypeOf(&navStore{}): true, reflect.TypeOf(navStore{}): true,
+		reflect.TypeOf(NavFrame{}): true, reflect.TypeOf(NavStop{}): true, reflect.TypeOf(&navStore{}): true, reflect.TypeOf(navStore{}): true,
 	}
 	var walk func(t reflect.Type, path string, seen map[reflect.Type]bool)
 	walk = func(rt reflect.Type, path string, seen map[reflect.Type]bool) {
@@ -519,5 +520,99 @@ func TestDecodeNavRangeNamesTheCheck(t *testing.T) {
 	}
 	if _, res, field := decodeNavFrameField(rvmNavTripProgress, fxB64(fxProgress(navNow.Add(time.Hour), 0, 10)), navNow); res != NavResultOK || field != "" {
 		t.Errorf("ok frame: result %q field %q", res, field)
+	}
+}
+
+// A trip with stops says which one is next and how far it is; on the last leg there is no next stop but the destination.
+func TestNavTripNextStop(t *testing.T) {
+	route := fxStops(fxWaypoint("Cafe", 40.1, -100.1), fxChargeStop("Charger", 40.2, -100.2), fxWaypoint("Home", 40.3, -100.3))
+	route = append(route, fxLeg(1000), fxLeg(2000), fxLeg(3000))
+	info, err := decodeNavInfo(fxTripInfo(route...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newNavStore(func() time.Time { return navNow })
+	s.apply("v", &NavFrame{Info: info})
+	for _, tc := range []struct {
+		next int
+		want *NavStop
+	}{
+		{0, &NavStop{Name: "Cafe", Metres: 500, HasDist: true}},
+		{1, &NavStop{Name: "Charger", Metres: 500, HasDist: true}},
+		{2, nil},
+	} {
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: tc.next, LegMetres: 500, HasLegDist: true}})
+		trip, ok := s.get("v")
+		if !ok || !reflect.DeepEqual(trip.NextStop, tc.want) {
+			t.Fatalf("next %d: got %+v ok=%v, want %+v", tc.next, trip.NextStop, ok, tc.want)
+		}
+	}
+}
+
+// A stop added on the way: the last progress frame counted the old list, so no next stop is named until a new one.
+func TestNavTripNextStopAfterStopsChange(t *testing.T) {
+	s := newNavStore(func() time.Time { return navNow })
+	info := func(names ...string) *NavFrame {
+		return &NavFrame{Info: &NavInfo{Name: "Home", Lat: 40, Lon: -100, Stops: len(names), LegMetres: make([]float64, len(names)), StopNames: names}}
+	}
+	progress := &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: 0, LegMetres: 500, HasLegDist: true}}
+	s.apply("v", info("Cafe", "Home"))
+	s.apply("v", progress)
+	s.apply("v", info("Charger", "Cafe", "Home"))
+	if trip, ok := s.get("v"); !ok || trip.NextStop != nil {
+		t.Fatalf("after the change: ok=%v next %+v", ok, trip.NextStop)
+	}
+	s.apply("v", progress)
+	if trip, _ := s.get("v"); trip.NextStop == nil || trip.NextStop.Name != "Charger" {
+		t.Fatalf("after new progress: next %+v", trip.NextStop)
+	}
+}
+
+// A stop whose name cannot be read is left out; the trip stays.
+func TestDecodeNavInfoUnreadableStopName(t *testing.T) {
+	for _, bad := range []string{"\xff\xfe", strings.Repeat("a", navMaxNameBytes+1), ""} {
+		route := fxStops(fxWaypoint("Via", 40.1, -100.1), fxWaypoint(bad, 40.2, -100.2), fxWaypoint("Home", 40.3, -100.3))
+		info, err := decodeNavInfo(fxTripInfo(append(route, fxLeg(1000), fxLeg(2000), fxLeg(3000))...))
+		if err != nil || !reflect.DeepEqual(info.StopNames, []string{"Via", "", "Home"}) {
+			t.Fatalf("%.8q: err %v info %+v", bad, err, info)
+		}
+		s := newNavStore(func() time.Time { return navNow })
+		s.apply("v", &NavFrame{Info: info})
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: 1, LegMetres: 500, HasLegDist: true}})
+		if trip, ok := s.get("v"); !ok || trip.Name != "Home" || trip.NextStop != nil {
+			t.Fatalf("%.8q: ok=%v trip %+v", bad, ok, trip)
+		}
+	}
+}
+
+// A charging stop hides the arrival only while it is ahead. After the stop list is edited, until the next progress frame says where the truck
+// is on it, any charging stop counts.
+func TestNavChargeAhead(t *testing.T) {
+	s := newNavStore(func() time.Time { return navNow })
+	info := func(charges ...bool) {
+		s.apply("v", &NavFrame{Info: &NavInfo{Name: "N", Lat: 40, Lon: -100, Stops: len(charges), LegMetres: make([]float64, len(charges)), StopNames: make([]string, len(charges)), StopCharges: charges}})
+	}
+	ahead := func() bool {
+		trip, ok := s.get("v")
+		if !ok {
+			t.Fatal("no trip")
+		}
+		return trip.ChargeAhead
+	}
+	at := func(next int) {
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: next}})
+	}
+	info(true, false)
+	at(0)
+	if !ahead() {
+		t.Error("a charging stop ahead")
+	}
+	at(1)
+	if ahead() {
+		t.Error("a passed charging stop still counted")
+	}
+	info(true, false, false)
+	if !ahead() {
+		t.Error("an edited list: the old progress says nothing about which stops are passed")
 	}
 }

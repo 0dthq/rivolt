@@ -1,4 +1,6 @@
 import { drivesAllQuery } from "../lib/activityLists";
+import { inLanesOf, legLanes } from "../lib/outings";
+import { loopSplit } from "../map/loopSplit";
 import { decodePolyline } from "../lib/polyline";
 import { pickAnchor } from "../lib/driveAnchor";
 import { formatMoney } from "../lib/ledger";
@@ -6,7 +8,7 @@ import { inDemo, listPath } from "../lib/demo";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { legsSummary, parkedText } from "../lib/legsSummary";
+import { legsSummary, parkedText, stopLabels } from "../lib/legsSummary";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { proLimitOf } from "../lib/proLimit";
 import { forVehicle } from "../lib/vehicleSamples";
@@ -26,6 +28,7 @@ import {
   formatDuration,
   num,
   pct,
+  socChange,
 } from "../lib/format";
 import { collapseRoundTrips, driveDurationSeconds } from "../lib/drives";
 import { cleanTrack } from "../lib/driveTrack";
@@ -33,6 +36,33 @@ import { TrailerInline } from "../components/TrailerControl";
 import { analyzeDrivePower } from "../lib/power";
 import { useGPSThresholds } from "../lib/config";
 import { usePreferences } from "../lib/preferences";
+import { Icon, arrowToIcon, backIcon, collapseIcon, expandIcon, warningIcon } from "../icons";
+
+// From this share of the route filled in from roads, the card says the GPS data was limited.
+const FILLED_NOTE_SHARE = 0.05;
+
+// A loop drive's points in their legs: leg 0 up to the turn and leg 1 from it, the turning point in both, so the two lines meet. A null turn
+// is a loop with no road shared, one leg; undefined is any other drive, left as it is.
+function inLegs<T extends { leg?: number }>(points: T[], turn: number | null | undefined): T[] {
+  if (turn === undefined) return points;
+  if (turn === null || turn < 0) return points.map((p) => ({ ...p, leg: 0 }));
+  return [...points.slice(0, turn + 1).map((p) => ({ ...p, leg: 0 })), ...points.slice(turn).map((p) => ({ ...p, leg: 1 }))];
+}
+
+// The ways of a loop drive: two, one for a loop with no road shared (a null turn), none for any other drive (undefined).
+function loopWays(turn: number | null | undefined): ("out" | "back")[] | undefined {
+  if (turn === undefined) return undefined;
+  return turn === null ? ["out"] : ["out", "back"];
+}
+
+// Without the parked frames at either end.
+function trimParked(xs: Sample[]): Sample[] {
+  let head = 0;
+  while (head < xs.length && xs[head].ShiftState === "P") head++;
+  let tail = xs.length;
+  while (tail > head && xs[tail - 1].ShiftState === "P") tail--;
+  return xs.slice(head, tail);
+}
 
 export default function DriveDetailPage() {
   const demo = inDemo();
@@ -46,6 +76,8 @@ export default function DriveDetailPage() {
   // Stored in milliseconds so it can be passed straight through as
   // the chart x-axis cursor; converted to unix seconds for the map.
   const [cursorMs, setCursorMs] = useState<number | null>(null);
+  // How much of the drawn route stands for no recorded position, as the map reports it.
+  const [filledShare, setFilledShare] = useState(0);
   // Lifted zoom window: when set, the timeline shows only this slice
   // of the drive AND the route map crops to the same window. Cleared
   // by the timeline's reset button or a double-click on the chart;
@@ -301,26 +333,19 @@ export default function DriveDetailPage() {
       if (viewWindow && (t < viewWindow[0] || t > viewWindow[1])) return false;
       return true;
     });
-    const trim = (xs: Sample[]) => {
-      let head = 0;
-      while (head < xs.length && xs[head].ShiftState === "P") head++;
-      let tail = xs.length;
-      while (tail > head && xs[tail - 1].ShiftState === "P") tail--;
-      return xs.slice(head, tail);
-    };
     // A round trip trims each leg on its own and leaves out what was recorded while parked between them, so a parked frame with a stale
     // position cannot draw a spur at a stop.
     if (legs && legs.length > 1) {
       return legs.flatMap((l) => {
         const a = new Date(l.StartedAt).getTime();
         const b = new Date(l.EndedAt).getTime();
-        return trim(inWindow.filter((p) => {
+        return trimParked(inWindow.filter((p) => {
           const t = new Date(p.At).getTime();
           return t >= a && t <= b;
         }));
       });
     }
-    return trim(inWindow);
+    return trimParked(inWindow);
   }, [drive, driveSamples, viewWindow, legs]);
 
   // Stable map points: DriveMap's effect tears the map down whenever
@@ -353,7 +378,7 @@ export default function DriveDetailPage() {
   // Where the truck parked between legs, labelled with how long: the stop is the end of the leg (its last drawn fix, else the leg's recorded end).
   const mapStops = useMemo(() => {
     if (!legs || legs.length < 2 || viewWindow) return undefined;
-    return legs.slice(0, -1).flatMap((l) => {
+    return stopLabels(legs.slice(0, -1).flatMap((l) => {
       if (l.parkedMinAfter == null) return [];
       const endMs = new Date(l.EndedAt).getTime();
       let at = { lat: l.EndLat, lon: l.EndLon };
@@ -361,15 +386,49 @@ export default function DriveDetailPage() {
         const t = new Date(p.At).getTime();
         if (t <= endMs && (p.Lat !== 0 || p.Lon !== 0)) at = { lat: p.Lat, lon: p.Lon };
       }
-      return [{ ...at, label: `Parked ${parkedText(l.parkedMinAfter)}` }];
-    });
+      return [{ ...at, min: l.parkedMinAfter }];
+    }));
   }, [legs, mapTrackSamples, viewWindow]);
+
+  // A merged round trip's legs, there or back: the map draws the two ways as lanes with arrows. Undefined when that can't be told.
+  const lanes = useMemo(() => {
+    if (!drive || !legs) return undefined;
+    const l = legLanes(drive, legs);
+    return l.length > 1 ? l : undefined;
+  }, [drive, legs]);
+  // Where each outing that is one leg by itself turned back, judged on the whole leg so a zoomed timeline keeps each stretch's way.
+  const legTurns = useMemo(
+    () =>
+      lanes?.map(({ loop }, i) => {
+        if (!loop) return null;
+        const [from, to] = [new Date(legs![i].StartedAt).getTime(), new Date(legs![i].EndedAt).getTime()];
+        const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() >= from && new Date(p.At).getTime() <= to))).map((p) => ({ lat: p.Lat, lon: p.Lon, at: p.At }));
+        if (!track.length) return null;
+        // Pinned at the leg's recorded end, at both ends (it is an outing from there and back): a first fix that came late still counts from home.
+        const l = legs![i];
+        const pin = (lat: number, lon: number, at: (typeof track)[number]) => (lat || lon ? { lat, lon } : at);
+        const turn = loopSplit([pin(l.EndLat, l.EndLon, track[0]), ...track, pin(l.EndLat, l.EndLon, track[track.length - 1])])?.turn;
+        return turn == null ? null : Math.floor(new Date(track[Math.max(0, Math.min(track.length - 1, turn - 1))].at).getTime() / 1000);
+      }),
+    [lanes, legs, driveSamples],
+  );
+  const laned = useMemo(() => {
+    if (!lanes) return undefined;
+    const ends = legs!.map((l) => Math.floor(new Date(l.EndedAt).getTime() / 1000));
+    const byLeg = mapPoints.map((p) => ({ ...p, leg: Math.max(0, ends.findIndex((e) => p.t <= e)) }));
+    return inLanesOf<(typeof byLeg)[number]>(byLeg, lanes, (own, i) => {
+      const at = legTurns?.[i];
+      return at == null ? null : own.filter((p) => p.t <= at).length - 1;
+    });
+  }, [mapPoints, lanes, legs, legTurns]);
+  const ways = laned?.ways;
+  const mapLegPoints: ((typeof mapPoints)[number] & { leg?: number })[] = laned?.points ?? mapPoints;
 
   // The pack's size as this drive's own figures imply it (energy used over the share of the battery it took), so the map's efficiency colours
   // agree with the drive's headline mi/kWh. Absent when the drive used under 5 points of battery (too coarse to say).
   const mapPackKWh = useMemo(() => {
     if (!drive) return undefined;
-    const used = drive.StartSoCPct - drive.EndSoCPct;
+    const used = socChange(drive.EndSoCPct, drive.StartSoCPct);
     return drive.EnergyUsedKWh > 0 && used >= 5 ? drive.EnergyUsedKWh / (used / 100) : undefined;
   }, [drive]);
 
@@ -378,14 +437,41 @@ export default function DriveDetailPage() {
   const legRouteKey = legRoutes.map((q) => q.data?.RoutePolyline ?? "").join("|");
   const storedRoutePoints = useMemo(
     () =>
-      (legs ? legRoutes.map((q) => q.data?.RoutePolyline) : [drive?.RoutePolyline]).flatMap((poly) =>
-        decodePolyline(poly).map(([lat, lon]) => ({ lat, lon })),
+      (legs ? legRoutes.map((q) => q.data?.RoutePolyline) : [drive?.RoutePolyline]).flatMap((poly, leg) =>
+        decodePolyline(poly).map(([lat, lon]) => ({ lat, lon, leg })),
       ),
     // legRoutes is a new array each render; its content is what legRouteKey names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [drive?.RoutePolyline, legs, legRouteKey],
   );
   const hasStoredRoute = storedRoutePoints.length >= 2;
+
+  // A single drive back to where it began is drawn as there and back too, split where it turned. Judged on the whole drive as drawn (the start
+  // and end pins with it), so a zoomed timeline keeps each stretch's way; the stored route, shown when there is no sample, has its own turn.
+  const loop = useMemo(() => {
+    if (!drive || (legs && legs.length > 1)) return null;
+    const end = new Date(drive.EndedAt).getTime();
+    const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() <= end))).map((p) => ({ lat: p.Lat, lon: p.Lon, at: p.At }));
+    if (!track.length) return null;
+    const from = pickAnchor(homeStart, track[0], { lat: drive.StartLat, lon: drive.StartLon });
+    const to = pickAnchor(homeEnd, track[track.length - 1], { lat: drive.EndLat, lon: drive.EndLon });
+    const split = loopSplit([from, ...track, to]);
+    if (!split) return null;
+    const turn = split.turn == null ? null : track[Math.max(0, Math.min(track.length - 1, split.turn - 1))];
+    return { turnAt: turn && Math.floor(new Date(turn.at).getTime() / 1000) };
+  }, [drive, legs, driveSamples, homeStart, homeEnd]);
+  const storedLoop = useMemo(() => (legs && legs.length > 1 ? null : loopSplit(storedRoutePoints)), [legs, storedRoutePoints]);
+  const routeWays = useMemo(() => ways ?? loopWays(loop?.turnAt), [ways, loop]);
+  const routePoints = useMemo(() => {
+    const turnAt = loop?.turnAt;
+    // A zoomed timeline holds only part of the drive: none of it past the turn, or none before it, is drawn as a plain line.
+    const turn = typeof turnAt === "number" ? mapLegPoints.filter((p) => p.t <= turnAt).length - 1 : turnAt;
+    return inLegs<(typeof mapLegPoints)[number] & { leg?: number }>(mapLegPoints, turn);
+  }, [mapLegPoints, loop]);
+  // The stored route's own lanes (it is shown when there are no samples, so its turns come from the route itself).
+  const storedLaned = useMemo(() => (lanes ? inLanesOf<(typeof storedRoutePoints)[number]>(storedRoutePoints, lanes, (own) => loopSplit(own)?.turn ?? null) : undefined), [storedRoutePoints, lanes]);
+  const storedWays = useMemo(() => storedLaned?.ways ?? loopWays(storedLoop?.turn), [storedLaned, storedLoop]);
+  const storedPoints = useMemo(() => storedLaned?.points ?? inLegs(storedRoutePoints, storedLoop?.turn), [storedRoutePoints, storedLaned, storedLoop]);
 
   // GNSS staleness for the map badge (seconds), or null to suppress it.
   // The modem sometimes replays a cached fix, so At runs ahead of
@@ -463,7 +549,7 @@ export default function DriveDetailPage() {
           <p className="text-sm text-neutral-400">
             That drive ID doesn't exist in this dataset.{" "}
             <Link to={listPath("drives")} className="text-emerald-400 hover:underline">
-              Back to drives →
+              Back to drives <Icon svg={arrowToIcon} />
             </Link>
           </p>
         </Card>
@@ -547,7 +633,7 @@ export default function DriveDetailPage() {
               to={listPath("drives")}
               className="text-xs text-neutral-400 hover:text-neutral-200"
             >
-              ← all drives
+              <Icon svg={backIcon} /> all drives
             </Link>
           </span>
         }
@@ -641,12 +727,12 @@ export default function DriveDetailPage() {
         title="Route"
         actions={
           <div className="flex items-center gap-2">
-            {gpsAccuracyLow ? (
+            {gpsAccuracyLow || filledShare >= FILLED_NOTE_SHARE ? (
               <span
                 className="inline-flex items-center gap-1 rounded-md border border-amber-700/50 bg-amber-900/20 px-2 py-0.5 text-[11px] font-medium text-amber-300"
-                title="GPS dropouts, stale fixes, or signal loss during this drive - the plotted route may not match the actual path."
+                title="GPS dropouts, stale fixes, or signal loss during this drive. Parts of the route are filled in from roads and may not match the actual path."
               >
-                <span aria-hidden>⚠</span>
+                <Icon svg={warningIcon} />
                 Limited GPS data
               </span>
             ) : null}
@@ -658,7 +744,7 @@ export default function DriveDetailPage() {
         ) : mapPathSamples.length === 0 ? (
           storedRoutePoints.length >= 2 ? (
             <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
-              <DriveMap points={storedRoutePoints} stops={mapStops} />
+              <DriveMap points={storedPoints} stops={mapStops} ways={storedWays} onFilledShare={setFilledShare} />
             </Suspense>
           ) : drive.LocationUnavailable ? (
             <NoLocation />
@@ -668,7 +754,8 @@ export default function DriveDetailPage() {
         ) : (
           <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
           <DriveMap
-            points={mapPoints}
+            points={routePoints}
+            ways={routeWays}
             // When the timeline is zoomed, suppress the home start/end
             // pins. Otherwise DriveMap extends the polyline from the
             // drive's true endpoints through the cropped window and
@@ -695,6 +782,7 @@ export default function DriveDetailPage() {
             fixAgeSeconds={fixAgeSeconds}
             packKWh={mapPackKWh}
             stops={mapStops}
+            onFilledShare={setFilledShare}
           />
           </Suspense>
         )}
@@ -748,7 +836,7 @@ function LegsCard({ legs }: { legs: RoundTripLeg[] }) {
         className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm"
       >
         <span className="text-neutral-200">{summary}</span>
-        <span aria-hidden className={`text-neutral-500 transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+        <Icon svg={open ? collapseIcon : expandIcon} className="text-neutral-500" />
       </button>
       <div id="round-trip-legs-list" hidden={!open} className="border-t border-neutral-800 p-4">
         <ol data-round-trip-leg-list className="space-y-1 text-sm">

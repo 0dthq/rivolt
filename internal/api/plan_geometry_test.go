@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -319,28 +320,30 @@ func (f *slowGeoRouter) RouteChecked(ctx context.Context, locs [][2]float64, o m
 // The days of a multi-day plan are routed together: every day gets its line, never more than geometryConcurrency routes are in flight,
 // and four days of three routes take about four rounds of the pause, not twelve.
 func TestWithGeometryAllRoutesDaysTogetherUnderTheCap(t *testing.T) {
-	r := &slowGeoRouter{pause: 40 * time.Millisecond}
-	ctx := withPlanGeometry(context.Background(), r, nil)
-	ins := []*rivian.TripPlan{geoPlan(3), geoPlan(3), geoPlan(3), geoPlan(3)}
-	start := time.Now()
-	outs := withGeometryAll(ctx, ins, maps.RouteOpts{})
-	took := time.Since(start)
-	for i, p := range outs {
-		for k, rt := range p.Routes {
-			if rt.Geometry == "" {
-				t.Errorf("day %d route %d has no line", i, k)
+	synctest.Test(t, func(t *testing.T) { // fake time: a loaded machine adds none
+		r := &slowGeoRouter{pause: 40 * time.Millisecond}
+		ctx := withPlanGeometry(context.Background(), r, nil)
+		ins := []*rivian.TripPlan{geoPlan(3), geoPlan(3), geoPlan(3), geoPlan(3)}
+		start := time.Now()
+		outs := withGeometryAll(ctx, ins, maps.RouteOpts{})
+		took := time.Since(start)
+		for i, p := range outs {
+			for k, rt := range p.Routes {
+				if rt.Geometry == "" {
+					t.Errorf("day %d route %d has no line", i, k)
+				}
+			}
+			if ins[i].Routes[0].Geometry != "" {
+				t.Errorf("day %d: the input was changed", i)
 			}
 		}
-		if ins[i].Routes[0].Geometry != "" {
-			t.Errorf("day %d: the input was changed", i)
+		if r.max > geometryConcurrency || r.max < 2 {
+			t.Errorf("max in flight = %d, want 2..%d", r.max, geometryConcurrency)
 		}
-	}
-	if r.max > geometryConcurrency || r.max < 2 {
-		t.Errorf("max in flight = %d, want 2..%d", r.max, geometryConcurrency)
-	}
-	if took > 8*r.pause {
-		t.Errorf("took %v for 12 routes of %v: not routed together", took, r.pause)
-	}
+		if took > 8*r.pause {
+			t.Errorf("took %v for 12 routes of %v: not routed together", took, r.pause)
+		}
+	})
 }
 
 // One budget for the whole response: routes that cannot finish inside it have no line, and the response comes back with the budget, not

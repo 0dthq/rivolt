@@ -109,8 +109,7 @@ test("key off: bolts on the map, no rings and no numbers", async ({ page }) => {
   await openSaved(page, false);
   await expect(page.locator("[data-stop-number]")).toHaveCount(0);
   await expect(page.locator("[data-charge-ring]")).toHaveCount(0);
-  const dots = await page.locator(".maplibregl-marker .trip-route-dot").allInnerTexts();
-  expect(dots.some((t) => t.includes("⚡"))).toBe(true);
+  await expect(page.locator(".maplibregl-marker [data-bolt], .maplibregl-marker[data-bolt]").first()).toBeAttached();
 });
 
 // Six stops, two of them close together, a full 0 to 100 charge and one that adds nothing: every one is a ring, in order, and the close pair stay two tappable markers.

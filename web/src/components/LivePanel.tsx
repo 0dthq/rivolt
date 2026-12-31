@@ -14,12 +14,15 @@ import { formatTemperature, usePreferences } from "../lib/preferences";
 import { useDesignPreview } from "../lib/config";
 import { chargePulseState, PulseBolt, withGlow } from "./ChargePulse";
 import { PlugPicture } from "./PlugPicture";
+import { LiveDrivingView } from "./LiveDriving";
+import { LiveStillView } from "./LiveStill";
 import { LiveChargeGraph } from "./LiveChargeGraph";
 import { LiveDriveTrail } from "./LiveDriveTrail";
 import { formatDriveMode } from "../lib/driveMode";
 import { useChargingSettings, useHomeLocation, useVehicleNow } from "../lib/useNowInputs";
-import { chargeFlavorOf, chargerLabel, computeNow, placeOfFix, type ChargeFlavor } from "../lib/nowState";
+import { chargeFlavorOf, chargerLabel, computeNow, driveLostSinceMs, placeOfFix, seenWhen, type ChargeFlavor } from "../lib/nowState";
 import { allEstimated, shownCharge, liveStats, sessionIsFree, slotView, type Stat } from "./NowSlot";
+import { Icon, lockedIcon } from "../icons";
 
 // Unit conversions. Backend speaks SI at the wire.
 const kmToMi = (km: number) => km * 0.6213711922;
@@ -143,6 +146,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
   });
   const { temperatureUnit: tempUnit } = usePreferences();
   const light = useIsLight();
+  const liveV2 = useDesignPreview("live_v2");
 
   const name = vehicle.name || vehicle.model || vehicle.id;
   const s = state.data;
@@ -157,8 +161,50 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
   const [badUrls, setBadUrls] = useState<string[]>([]);
   // Driving or charging the panel takes the whole width and there is no picture (it is not even requested); parked, asleep or offline the
   // picture stays, since it shows the open doors, frunk and tailgate. Until the first state arrives nothing is requested either.
-  const showPicture = !state.isLoading && !(s && (isCharging(s) || isDriving(s)));
+  const showPicture = !liveV2 && !state.isLoading && !(s && (isCharging(s) || isDriving(s)));
   const heroUrl = showPicture ? pickLiveImage(vehicle.images, s, light, vehicle.image_url, badUrls) : "";
+
+  // Design "live_v2": every mode has its own view of the details Now leaves out.
+  if (liveV2 && s) {
+    const driving = isDriving(s) && !isCharging(s);
+    const lostMs = driving ? driveLostSinceMs(s.at, [s.location_fix_at], Date.now()) : null;
+    const lost = lostMs != null ? seenWhen(lostMs, Date.now()) : null;
+    const pill = lost ? "offline" : driving ? "driving" : isCharging(s) ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 className="text-base font-medium text-neutral-200">{name}</h2>
+          <div className="flex items-center gap-2">
+            {!driving && (
+              <span data-testid="live-battery" className="text-sm tabular-nums text-neutral-300">
+                {[s.battery_level_pct > 0 && !isCharging(s) ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
+              </span>
+            )}
+            <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving && !lost ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
+          </div>
+        </div>
+        {lost && (
+          <p data-testid="live-last-seen" className="text-sm text-amber-300">
+            Last seen driving at {lost}. These are the last values the truck sent.
+          </p>
+        )}
+        {reconnecting && (
+          <p role="status" className="text-xs text-neutral-400">
+            Reconnecting to your vehicle. These are the last known values.
+          </p>
+        )}
+        {failed && (
+          <p role="alert" className="text-xs text-red-400">
+            {String(state.error)}. These are the last known values.
+          </p>
+        )}
+        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
+        <p data-testid="live-footer" className="text-[11px] text-neutral-500">
+          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${lost ?? new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <Card
@@ -271,10 +317,6 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             ) : null}
             <Field label="Plug" value={formatChargerStatus(s.charger_status)} />
             <Field label="Port" value={formatOpenClosed(s.charge_port_state)} />
-            <Field
-              label="Remote charging"
-              value={formatBoolish(s.remote_charging_available)}
-            />
             {/* Fault chips: derate (station throttled below nameplate)
                 and disabled-all (car refuses to charge). Each renders
                 only when truthy so the section stays clean when
@@ -373,31 +415,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             />
           </Section>
 
-          <Section title="Closures">
-            <Field label="Locked" value={formatYesNo(s.locked)} />
-            <Field label="Doors" value={formatClosed(s.doors_closed)} />
-            <Field label="Frunk" value={formatClosed(s.frunk_closed)} />
-            <Field label="Liftgate" value={formatClosed(s.liftgate_closed)} />
-            {vehicle.model === "R1T" ? (
-              <>
-                <Field label="Tailgate" value={formatClosed(s.tailgate_closed)} />
-                <Field label="Tonneau" value={formatClosed(s.tonneau_closed)} />
-              </>
-            ) : null}
-          </Section>
-
-          {/* Windows: own section, FL/FR/RL/RR labels like Tires.
-              formatWindow follows the HA Rivian integration's
-              semantics: value === "open" → "Open"; "" / "closed" →
-              "Closed"; anything else gets surfaced raw (title-cased)
-              so a future Rivian enum value we don't yet recognize
-              shows up as data rather than being silently wrong. */}
-          <Section title="Windows">
-            <Field label="FL" value={formatWindow(s.window_front_left_closed)} />
-            <Field label="FR" value={formatWindow(s.window_front_right_closed)} />
-            <Field label="RL" value={formatWindow(s.window_rear_left_closed)} />
-            <Field label="RR" value={formatWindow(s.window_rear_right_closed)} />
-          </Section>
+          <ClosureSections vehicle={vehicle} s={s} />
 
           <Section title="Tires">
             <Field
@@ -428,7 +446,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             {s.ota_install_progress > 0 ? (
               <Field label="Install" value={pct(s.ota_install_progress, 0)} />
             ) : null}
-            <Field label="Alarm" value={formatBoolish(s.alarm_sound_status)} />
+            <Field label="Alarm" value={formatAlarm(s.alarm_sound_status) || "—"} />
             <Field label="12V" value={formatTwelveVolt(s.twelve_volt_battery_health)} />
             <Field
               label="Wiper fluid"
@@ -442,6 +460,52 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
         </div>
       ) : null}
     </Card>
+  );
+}
+
+// Only what the truck reported: a door, lock or window it never said anything about is left out, and so is a group with nothing to show.
+function ClosureSections({ vehicle, s }: { vehicle: Vehicle; s: VehicleState }) {
+  const known = (name: string) => !s.closures_unreported?.includes(name);
+  const closures = (
+    [
+      ["locked", "Locked", formatYesNo(s.locked)],
+      ["doors", "Doors", formatClosed(s.doors_closed)],
+      ["frunk", "Frunk", formatClosed(s.frunk_closed)],
+      ["liftgate", "Liftgate", formatClosed(s.liftgate_closed)],
+      ...(vehicle.model === "R1T"
+        ? [
+            ["tailgate", "Tailgate", formatClosed(s.tailgate_closed)],
+            ["tonneau", "Tonneau", formatClosed(s.tonneau_closed)],
+          ]
+        : []),
+    ] as [string, string, string][]
+  ).filter(([name]) => known(name));
+  // formatWindow follows the HA Rivian integration's semantics: "open" is open, "closed" is closed, anything else is shown as it came.
+  const windows = (
+    [
+      ["FL", s.window_front_left_closed],
+      ["FR", s.window_front_right_closed],
+      ["RL", s.window_rear_left_closed],
+      ["RR", s.window_rear_right_closed],
+    ] as [string, string][]
+  ).filter(([, v]) => v.trim() !== "");
+  return (
+    <>
+      {closures.length > 0 && (
+        <Section title="Closures">
+          {closures.map(([name, label, value]) => (
+            <Field key={name} label={label} value={value} />
+          ))}
+        </Section>
+      )}
+      {windows.length > 0 && (
+        <Section title="Windows">
+          {windows.map(([label, v]) => (
+            <Field key={label} label={label} value={formatWindow(v)} />
+          ))}
+        </Section>
+      )}
+    </>
   );
 }
 
@@ -477,7 +541,7 @@ function StatusPill({ state }: { state: VehicleState }) {
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${tone}`}
     >
-      {state.locked ? <LockIcon className="h-3 w-3" /> : null}
+      {state.locked ? <Icon svg={lockedIcon} size={12} /> : null}
       {label}
     </span>
   );
@@ -512,7 +576,7 @@ export function isCharging(s: Pick<VehicleState, "charger_status" | "charger_sta
 // isPluggedIn interprets Rivian's charger_status field. The
 // connected-charging and connected-not-charging states are the only
 // ones that mean there's a physical cable in the port.
-function isPluggedIn(s: Pick<VehicleState, "charger_status">): boolean {
+export function isPluggedIn(s: Pick<VehicleState, "charger_status">): boolean {
   const st = (s.charger_status || "").toLowerCase();
   return st.startsWith("chrgr_sts_connected");
 }
@@ -616,7 +680,7 @@ function ChargingDetail({
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, cs === "charging_ready" || cs === "charging_complete");
 
   return (
-    <div data-testid="live-session-card" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+    <div data-testid="live-session-card" className={liveV2 ? undefined : "rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3"}>
       <div className="mb-2 flex items-center justify-between">
         <div className="text-[11px] uppercase tracking-wide text-emerald-300">
           Charging session
@@ -678,7 +742,7 @@ function ChargingDetail({
             </div>
           )}
           {stats.map((x) => (
-            <Figure key={x.k} stat={x} all={allEst} />
+            <Figure key={x.k} stat={x} all={allEst} stacked={liveV2} />
           ))}
           {priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
         </div>
@@ -711,7 +775,7 @@ function ChargingDetail({
           Live-session fetch failed: {String(sess.error)}
         </p>
       ) : null}
-      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} /> : null}
+      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} packShown={!!state.pack_temp_avg_c} /> : null}
     </div>
   );
 }
@@ -846,7 +910,7 @@ function ParkedSummary({
 // Uses charger_status (real-time plug indicator) not charger_state,
 // which sticks at 'charging_ready'/'charging_complete' for hours
 // after the cable is pulled — see v0.3.48 notes in isPluggedIn().
-function isPlugged(s: VehicleState): boolean {
+export function isPlugged(s: VehicleState): boolean {
   const st = (s.charger_status || "").toLowerCase();
   return st.startsWith("chrgr_sts_connected");
 }
@@ -854,7 +918,7 @@ function isPlugged(s: VehicleState): boolean {
 // timeAgo is a tiny relative-time formatter. Full localized dates
 // live in /drives and /charges; here we just want a glance at how
 // stale the last activity is.
-function timeAgo(iso: string): string {
+export function timeAgo(iso: string): string {
   const t = new Date(iso).getTime();
   if (!Number.isFinite(t) || t === 0) return "—";
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -886,8 +950,6 @@ function DrivingDetail({
     retry: 1,
   });
   const d = q.data;
-  // Design "live_v2": the drive so far on a map; "live_destination" also gives the no-drive-yet card a map.
-  const liveV2 = useDesignPreview("live_v2");
   // The destination map follows /api/live-destination: it appears when the server has a trip for this account, with or without live_v2.
   const [mapShown, setMapShown] = useState(false);
   // Current speed comes straight from vehicleState — the session
@@ -957,7 +1019,7 @@ function DrivingDetail({
           Live-drive fetch failed: {String(q.error)}
         </p>
       ) : null}
-      <LiveDriveTrail vehicleId={vehicle.id} startedAt={d.started_at} lat={state.latitude} lon={state.longitude} requireDest={!liveV2} />
+      <LiveDriveTrail vehicleId={vehicle.id} startedAt={d.started_at} lat={state.latitude} lon={state.longitude} requireDest />
     </div>
   );
 }
@@ -995,29 +1057,11 @@ function formatPrice(price: string, currency: string): string {
   return `${price} ${currency}`;
 }
 
-function LockIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
-}
-
 // The Now card's figures, in the order the Live cells have always had.
 const LIVE_ORDER = ["Rate", "Range added", "Added", "Elapsed", "Remaining", "Cost so far"];
 
 // One figure: a worked-out one reads "estimated" to a screen reader, and carries a small "est." only in a mixed group (all estimated: the heading says it once).
-function Figure({ stat: x, all }: { stat: Stat; all: boolean }) {
+function Figure({ stat: x, all, stacked }: { stat: Stat; all: boolean; stacked: boolean }) {
   const label = x.k === "Added" ? "Energy" : x.k;
   return (
     <div data-testid={`live-${label.toLowerCase().replace(/ /g, "-")}`}>
@@ -1026,7 +1070,7 @@ function Figure({ stat: x, all }: { stat: Stat; all: boolean }) {
         {x.est && <span className="sr-only">estimated </span>}
         {x.v}
         {x.est && !all && x.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-[11px] text-neutral-500">est.</span>}
-        {x.note && <span className="ml-1.5 text-[11px] text-neutral-500">{x.note}</span>}
+        {x.note && <span className={stacked ? "block whitespace-nowrap text-[11px] text-neutral-500" : "ml-1.5 text-[11px] text-neutral-500"}>{x.note}</span>}
       </div>
     </div>
   );
@@ -1050,7 +1094,7 @@ export function liveStatusLine(chargerState: string, powerKw: number): string {
   return `${formatChargerState(chargerState)} · waiting for first frame…`;
 }
 
-function formatChargerState(s: string): string {
+export function formatChargerState(s: string): string {
   switch (s) {
     case "charger_disconnected":
       return "disconnected";
@@ -1067,7 +1111,7 @@ function formatChargerState(s: string): string {
   }
 }
 
-function formatChargerStatus(s: string): string {
+export function formatChargerStatus(s: string): string {
   switch (s) {
     case "chrgr_sts_not_connected":
       return "unplugged";
@@ -1090,29 +1134,27 @@ function formatChargerStatus(s: string): string {
   }
 }
 
-function formatOpenClosed(s: string): string {
+export function formatOpenClosed(s: string): string {
   if (!s) return "—";
   return s.toLowerCase() === "open" ? "open" : "closed";
 }
 
-function formatClosed(closed: boolean): string {
+export function formatClosed(closed: boolean): string {
   return closed ? "closed" : "open";
 }
 
 // formatWindow mirrors HA's bretterer/home-assistant-rivian
 // `cover.py` semantics: value === "open" is the only state that
-// means the window is physically open. Empty / "closed" / any
-// other value reports as closed for the normal case, but we still
-// surface unrecognized strings raw so we can diagnose oddities
-// without sweeping them into "closed".
-function formatWindow(v: string): string {
+// means the window is physically open. Unrecognized strings are shown raw
+// so we can diagnose oddities without sweeping them into "closed".
+export function formatWindow(v: string): string {
   const norm = v.trim().toLowerCase();
-  if (norm === "" || norm === "closed") return "Closed";
+  if (norm === "closed") return "Closed";
   if (norm === "open") return "Open";
   return formatTitle(v);
 }
 
-function formatYesNo(v: boolean): string {
+export function formatYesNo(v: boolean): string {
   return v ? "yes" : "no";
 }
 
@@ -1122,7 +1164,7 @@ function formatYesNo(v: boolean): string {
 // flagged the time estimate as invalid (zero-confidence numbers do
 // more harm than good — better to show nothing than "12 min" that's
 // off by an hour).
-function chargingFieldsVisible(s: VehicleState): boolean {
+export function chargingFieldsVisible(s: VehicleState): boolean {
   if (s.charging_time_estimation_validity.toLowerCase() === "invalid") {
     return false;
   }
@@ -1135,7 +1177,7 @@ function chargingFieldsVisible(s: VehicleState): boolean {
 
 // formatChargeDuration renders minutes as "12 min" up to an hour,
 // "1h 23m" beyond. Time-to-end values from Rivian can be 0..600+.
-function formatChargeDuration(mins: number): string {
+export function formatChargeDuration(mins: number): string {
   if (mins < 60) return `${Math.round(mins)} min`;
   const h = Math.floor(mins / 60);
   const m = Math.round(mins % 60);
@@ -1151,7 +1193,14 @@ function isTruthyFlag(s: string): boolean {
   return v === "true" || v === "on" || v === "active" || v === "1";
 }
 
-function formatBoolish(s: string): string {
+// The truck's alarm word says whether the alarm is sounding now; a word that says neither is not shown.
+export function formatAlarm(s: string): string {
+  const v = (s || "").toLowerCase();
+  if (v === "true" || v === "on" || v === "active" || v === "1") return "Sounding";
+  return v === "false" || v === "off" || v === "inactive" || v === "0" ? "Off" : "";
+}
+
+export function formatBoolish(s: string): string {
   if (!s) return "—";
   const v = s.toLowerCase();
   if (v === "true" || v === "on" || v === "active" || v === "1") return "yes";
@@ -1159,7 +1208,7 @@ function formatBoolish(s: string): string {
   return formatTitle(s);
 }
 
-function formatTitle(s: string): string {
+export function formatTitle(s: string): string {
   if (!s) return "—";
   // Rivian publishes "undefined" / "unknown" literals for fields the
   // car hasn't reported yet (OTA status on a brand-new vehicle,
@@ -1176,7 +1225,7 @@ function formatTitle(s: string): string {
 // "P"/"D"/"R"/"N" (plus blank while the ECU is waking); anything
 // that isn't in the map falls through to the raw value so new
 // firmware values don't silently render as "—".
-function formatGear(g: string): string {
+export function formatGear(g: string): string {
   const map: Record<string, string> = {
     P: "Park",
     D: "Drive",
@@ -1192,7 +1241,7 @@ function formatGear(g: string): string {
 // build, which the raw string would otherwise surface as a confusing
 // version label. Treat both as "no update", and only echo the real
 // version back when it differs from the installed one.
-function formatOtaAvailable(available: string, current: string): string {
+export function formatOtaAvailable(available: string, current: string): string {
   if (!available || available === "0.0.0") return "no";
   if (available === current) return "up-to-date";
   return available;
@@ -1207,20 +1256,19 @@ function formatOtaAvailable(available: string, current: string): string {
 // publishes a small vocabulary ("preconditioning", "preconditioned",
 // "not_preconditioning", "undefined", "unknown") — "undefined" in
 // particular leaks out for vehicles that haven't reported yet, which
-// formatTitle would render as the literal word "Undefined". Map the
-// idle / unknown values to an em-dash and humanize the rest.
-function formatPrecondition(s: string): string {
+// formatTitle would render as the literal word "Undefined".
+export function formatPrecondition(s: string): string {
   if (!s) return "—";
   const v = s.toLowerCase();
-  if (v === "undefined" || v === "unknown" || v === "not_preconditioning") {
-    return "off";
-  }
+  // "undefined" and "unknown" say nothing about the cabin: a dash, never "off".
+  if (v === "undefined" || v === "unknown") return "—";
+  if (v === "not_preconditioning") return "off";
   if (v === "preconditioning") return "on";
   if (v === "preconditioned") return "ready";
   return formatTitle(s);
 }
 
-function formatTwelveVolt(s: string): string {
+export function formatTwelveVolt(s: string): string {
   if (!s) return "—";
   const v = s.toLowerCase();
   if (v === "normal_operation" || v === "normal") return "Normal";
@@ -1230,7 +1278,7 @@ function formatTwelveVolt(s: string): string {
   return formatTitle(s);
 }
 
-function formatPower(s: string): string {
+export function formatPower(s: string): string {
   switch (s) {
     case "":
       return "—";
@@ -1249,14 +1297,14 @@ function formatPower(s: string): string {
   }
 }
 
-function formatHeading(deg: number): string {
+export function formatHeading(deg: number): string {
   if (!Number.isFinite(deg) || deg === 0) return "—";
   const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
   const idx = Math.round(deg / 45) % 8;
   return `${dirs[idx]} · ${deg.toFixed(0)}°`;
 }
 
-function formatTire(bar: number, status: string): string {
+export function formatTire(bar: number, status: string): string {
   if (!bar) return formatTitle(status);
   const psi = barToPsi(bar);
   const st = status && status.toLowerCase() !== "normal" ? ` · ${status}` : "";

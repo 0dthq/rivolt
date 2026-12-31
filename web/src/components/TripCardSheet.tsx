@@ -28,7 +28,7 @@ export function TripCardSheet({ trip, vehicleModel, cost: figure, onClose }: { t
   const missing = [parts.places && !shown.places && "places", parts.map && !shown.map && "map"].filter(Boolean).join(" and ");
   const model = buildTripCard(trip, { model: vehicleModel, unit: distanceUnit, parts: shown, extras, cost: figure });
   return (
-    <ReceiptSheet model={model} says={tripCardSays(shown)} file={TRIP_CARD_FILE} waiting={wanted && q.isPending} choicesFirst onClose={onClose}>
+    <ReceiptSheet model={model} says={(named) => tripCardSays(shown, named)} file={TRIP_CARD_FILE} waiting={wanted && q.isPending} choicesFirst onClose={onClose}>
       <ShareChoices parts={parts} has={has} missing={wanted && !q.isPending ? missing : ""} failed={q.isError} onChoose={choose} />
     </ReceiptSheet>
   );

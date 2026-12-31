@@ -1,0 +1,1 @@
+- Live on the web is a new page. Driving shows the map and the drive's figures, charging shows the session in detail, and parked shows your truck with its tire pressures and anything open.

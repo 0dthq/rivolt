@@ -1,9 +1,11 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
 import { NO_ENERGY_TEXT } from "../lib/activityFeed";
-import { appPath, detailPath } from "../lib/demo";
+import { appPath, detailPath, inDemo } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
 import { hasOpenNetworkState } from "../lib/autoNetwork";
 import { useQuery } from "@tanstack/react-query";
+import { PriceActions, priceLine, StopActions } from "./PriceActions";
+import { chargesAllQuery } from "../lib/activityLists";
 import { backend } from "../lib/api";
 import { networkNameFromSlug } from "../lib/networkRates";
 import { createContext, useContext, useState } from "react";
@@ -21,6 +23,7 @@ import {
 } from "../lib/ledger";
 import { formatDateTime } from "../lib/format";
 import { formatDistance, usePreferences } from "../lib/preferences";
+import { Icon, arrowToIcon, warningIcon } from "../icons";
 
 // Presentational pieces for the Money tab. The rule they share: every
 // figure says where its price came from (spec §4.2, contract §10):
@@ -122,9 +125,7 @@ export function MoneyValue({
     return (
       <span className={className} title="Priced at your home rate away from home; likely wrong">
         {formatMoney(r.cost, currency)}
-        <span aria-hidden className="ml-1 text-amber-400">
-          !
-        </span>
+        <Icon svg={warningIcon} className="ml-1 text-amber-400" />
         <span className="sr-only"> (likely wrong)</span>
       </span>
     );
@@ -293,12 +294,21 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
   const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
-  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
-  const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
+  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""}` : observed ? "Set your rate" : null;
+  const confirmable = !needsRate && !unpriced && !addPrice && g !== "suspect" && confirmPending;
+  const action = needsRate || unpriced ? null : addPrice ? "Add price" : g === "suspect" ? "Fix price" : confirmPending ? "Confirm" : null;
   const target = addPrice
     ? live.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
     : live.find((x) => x.cost_source === "home_rate" && x.flags?.includes("home_rate_away"));
   const fixID = target?.charge_id ?? (confirmPending ? live.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? live[0]?.charge_id ?? parentID;
+  // "Confirm" is one tap in the row. A session that was open keeps its line after the confirm, with Undo. (The sample has
+  // nothing to write to and keeps the link.)
+  const demo = inDemo();
+  const openIDs = demo || !confirmable ? [] : live.filter((x) => hasOpenNetworkState(x)).map((x) => x.charge_id);
+  const [confirmIDs, setConfirmIDs] = useState<string[]>([]);
+  if (openIDs.some((id) => !confirmIDs.includes(id))) setConfirmIDs([...new Set([...confirmIDs, ...openIDs])]);
+  const charges = useQuery({ ...chargesAllQuery(), enabled: confirmIDs.length > 0 });
+  const panels = confirmIDs.map((id) => charges.data?.find((c) => c.ID === id)).filter((c) => c != null);
   return (
     <li className="py-1">
       <div className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-neutral-900/70">
@@ -359,7 +369,9 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                   {formatMoney(billedPart, r.sessions.find((x) => x.billed_cost != null)?.billed_currency || currency)} billed by Rivian
                 </span>
               </span>
-            ) : unpriced ? null : (
+            ) : unpriced || (panels.length > 0 && !observed) ? null : (
+              // With the Confirm button or the green mark below, a grey word would say it twice. A typical public price keeps
+              // its line: the panel does not say it is not the person's rate.
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
@@ -370,12 +382,18 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
             )}
             {rateAction && (
               <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
-                {rateAction}
+                {rateAction} <Icon svg={arrowToIcon} />
               </Link>
             )}
-            {action && (
+            {/* The link stays until the Confirm button is there: the charges may still be loading, or not come. */}
+            {action && (demo || !confirmable || openIDs.some((id) => !panels.some((c) => c.ID === id))) && (
               <Link to={`${detailPath("charges", fixID)}${!addPrice && g !== "suspect" ? "#pricing" : ""}`} className="font-medium text-amber-300 hover:text-amber-200">
-                {action}
+                {action} <Icon svg={arrowToIcon} />
+              </Link>
+            )}
+            {!demo && !unpriced && !nothing && !action && panels.length === 0 && (
+              <Link to={`${detailPath("charges", fixID)}#pricing`} className="text-neutral-400 underline underline-offset-2 hover:text-neutral-100">
+                Modify
               </Link>
             )}
             {extra > 0 && (
@@ -389,6 +407,11 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               </button>
             )}
           </div>
+          {panels.length > 1 ? (
+            <StopActions charges={panels} />
+          ) : (
+            panels.map((c) => <PriceActions key={c.ID} charge={c} line={<p className="mt-1 text-xs text-neutral-400">{priceLine(c)}</p>} />)
+          )}
           {open && extra > 0 && (
             <ul className="mt-2 space-y-1 border-l border-neutral-800 pl-3 text-[11px] text-neutral-400">
               {r.sessions.map((x) => (

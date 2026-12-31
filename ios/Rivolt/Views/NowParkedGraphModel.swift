@@ -176,7 +176,7 @@ struct NowParkedGraphModel: Equatable {
             let a = max(sl.from, s.from)
             let b = min(sl.to, to)
             guard b > a else { return nil }
-            return Sleep(x0: sx(a), x1: sx(b), label: "☾ \(bandDuration(b.timeIntervalSince(a)))")
+            return Sleep(x0: sx(a), x1: sx(b), label: bandDuration(b.timeIntervalSince(a)))
         }
         var model = NowParkedGraphModel(
             line: pts.map { Pt(x: sx($0.t), y: sy($0.soc)) },

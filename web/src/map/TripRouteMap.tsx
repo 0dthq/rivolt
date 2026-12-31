@@ -26,7 +26,8 @@ import { styleFor } from "./base";
 import { loadMapLibre } from "./loader";
 import { webglAvailable } from "./webgl";
 import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
-import { firstLabelLayer, setDriveRoute, type LatLng } from "./route";
+import { firstLabelLayer, type LatLng } from "./route";
+import { inLanes, setTurnRoute } from "./wayRoute";
 import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
@@ -52,6 +53,7 @@ import {
   positionAt,
   tripTimes,
 } from "./tripPure";
+import { Icon, chargerPinSelectedIcon, iconSvg, layersIcon, radarIcon, selectedIcon, weatherIcon } from "../icons";
 
 type AddStop = (stop: { lat: number; lon: number; label: string }) => void;
 type AddOvernight = (stop: { lat: number; lon: number; label: string; l2Kw?: number; hookup?: HookupId; campground?: boolean }) => void;
@@ -82,10 +84,11 @@ function dotElement(color: string, size: number, selected: boolean, bolt: boolea
     // A charging stop: an amber disc with a bolt, as in the mockup; the selected one is ringed and larger.
     const px = selected ? 26 : 22;
     el.className = selected ? "trip-route-dot-selected" : "trip-route-dot";
-    el.textContent = "⚡";
+    el.setAttribute("data-bolt", "");
+    el.innerHTML = iconSvg(chargerPinSelectedIcon, selected ? 15 : 13);
     el.style.cssText =
       `display:inline-flex;align-items:center;justify-content:center;width:${px}px;height:${px}px;border-radius:9999px;background:${color};color:#0a0a0a;` +
-      `font:700 ${selected ? 15 : 13}px/1 ui-sans-serif,system-ui;border:${selected ? 3 : 2}px solid ${selected ? "#fafafa" : "#0a0a0a"};box-shadow:0 0 0 ${selected ? 4 : 2}px ${color}55;`;
+      `border:${selected ? 3 : 2}px solid ${selected ? "#fafafa" : "#0a0a0a"};box-shadow:0 0 0 ${selected ? 4 : 2}px ${color}55;`;
     return el;
   }
   el.className = selected ? "trip-route-dot-selected" : "trip-route-dot";
@@ -128,6 +131,9 @@ function usePreferredSlugs(): string[] {
   }, []);
   return slugs;
 }
+
+// How long a reframe that waited for a press gives the press's click to arrive.
+const AFTER_PRESS_MS = 400;
 
 // plan_v2, map in the flow (the day cards): the chip row's rows arrive after the map loads (the campground chip, the count, the legend), so the row keeps
 // the height it ends at and nothing below moves. RouteCard's loading box (mapFallbackHeight) reserves the same.
@@ -884,9 +890,10 @@ export function TripRouteMap({
           cardOn = true;
         }
       };
+      const drawLine = () => setTurnRoute(map, track, RAMPS[flavor].speed[1], wpLatLngs, flavor, firstLabelLayer(map));
+      map.on("zoomend", () => { if (styleReadyRef.current && inLanes(map)) drawLine(); });
       const draw = () => {
-        const c = RAMPS[flavor].speed[1];
-        setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
+        drawLine();
         showCard();
         updatePills();
         drawn.markDrawn();
@@ -1152,10 +1159,34 @@ export function TripRouteMap({
       map.on("zoomstart", (e) => { if ((e as { originalEvent?: unknown }).originalEvent) touched = true; });
       const chipsEl = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
       let chipsH = chipsEl?.offsetHeight ?? 0;
+      // A press that spans a move of the map is no click (the pin has left the finger), so a reframe for the strip that falls due under a press waits.
+      // A finger's click comes some time after the finger lifts: the wait goes past it. A press that picked a stop keeps the map for that stop.
+      let pressed = false, due = false, later: number | undefined;
+      const press = () => { pressed = true; window.clearTimeout(later); };
+      const lifted = () => {
+        pressed = false;
+        window.clearTimeout(later);
+        if (due) later = window.setTimeout(() => { due = false; if (alive && mapRef.current === map && !touched) fit(fitZoom); }, AFTER_PRESS_MS);
+      };
+      const picked = (e: Event) => {
+        if (!(e.target as Element).closest(".maplibregl-marker")) return;
+        due = false;
+        window.clearTimeout(later);
+      };
+      el.addEventListener("pointerdown", press, true);
+      el.addEventListener("click", picked, true);
+      for (const ev of ["pointerup", "pointercancel"] as const) window.addEventListener(ev, lifted, true);
+      cleanups.push(() => {
+        window.clearTimeout(later);
+        el.removeEventListener("pointerdown", press, true);
+        el.removeEventListener("click", picked, true);
+        for (const ev of ["pointerup", "pointercancel"] as const) window.removeEventListener(ev, lifted, true);
+      });
       const roChips = new ResizeObserver(() => {
         if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === chipsH) return;
         chipsH = chipsEl.offsetHeight;
-        fit(fitZoom);
+        if (pressed || due) due = true;
+        else fit(fitZoom);
       });
       if (chipsEl) roChips.observe(chipsEl);
       // What floats over the map changed size (the chips' note wraps to more lines, the radar row opens): the pills are placed again round it, even when
@@ -1548,7 +1579,7 @@ export function TripRouteMap({
   const chipV2 = (on: boolean) =>
     `inline-flex items-center gap-1 border ${on ? "border-cyan-400 bg-cyan-800 font-medium text-cyan-50" : "border-neutral-600 bg-transparent text-neutral-400 hover:text-neutral-200"}`;
   const ChipCheck = () => (
-    <svg data-chip-check aria-hidden viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5.5" /></svg>
+    <Icon data-chip-check svg={selectedIcon} size={10} />
   );
   // The charger chips: floating over the map's top (fill), in the flow above it, or in the Layers panel (tight).
   const chargerChips = (panel: boolean) => (
@@ -1628,7 +1659,7 @@ export function TripRouteMap({
             title="Weather on each leg of the route"
             className={`flex h-8 w-8 items-center justify-center rounded border ${showWeather ? "border-cyan-700 bg-cyan-800 text-cyan-100" : "border-neutral-700 bg-neutral-900/90 text-neutral-400 hover:text-neutral-200"}`}
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+            <Icon svg={weatherIcon} size={16} />
           </button>
           <span role="status" className="rounded bg-neutral-950/85 px-1.5 py-0.5 text-xs text-neutral-200 empty:hidden">{weatherNote}</span>
         </div>
@@ -1644,7 +1675,7 @@ export function TripRouteMap({
             title="Live weather radar (NOAA/NWS)"
             className={`flex h-8 w-8 items-center justify-center rounded border ${showRadar ? "border-cyan-700 bg-cyan-800 text-cyan-100" : "border-neutral-700 bg-neutral-900/90 text-neutral-400 hover:text-neutral-200"}`}
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><path d="M12 12l6-6" /></svg>
+            <Icon svg={radarIcon} size={16} />
           </button>
         </div>
       )}
@@ -1664,7 +1695,7 @@ export function TripRouteMap({
           onClick={() => setLayersOpen(!layersOpen)}
           className="absolute left-1 top-1 z-[500] h-7 w-7 items-center justify-center rounded border border-neutral-700 bg-neutral-900/90 text-neutral-200"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /></svg>
+          <Icon svg={layersIcon} size={16} />
         </button>
       )}
       {layersOpen &&

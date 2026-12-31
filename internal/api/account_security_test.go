@@ -26,6 +26,7 @@ type secKratos struct {
 	mu        sync.Mutex
 	puts      []map[string]any
 	hasIdent  bool
+	role      string // the identity's role
 	rejectNew string // a new password Kratos refuses (400)
 }
 
@@ -52,7 +53,7 @@ func (k *secKratos) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(`[{"id":"kid-1","traits":{"email":"owner@x.test"}}]`))
 	case r.Method == http.MethodGet && r.URL.Path == "/admin/identities/kid-1":
-		_, _ = w.Write([]byte(`{"id":"kid-1","schema_id":"default","state":"active","traits":{"email":"owner@x.test"}}`))
+		_, _ = w.Write([]byte(`{"id":"kid-1","schema_id":"default","state":"active","traits":{"email":"owner@x.test"},"metadata_public":{"role":"` + k.role + `"}}`))
 	case r.Method == http.MethodPut && r.URL.Path == "/admin/identities/kid-1":
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)

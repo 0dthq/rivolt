@@ -207,6 +207,9 @@ export type StubOptions = {
   // Standalone demo deployment: features.demo_only + app_url in /api/config.
   demoOnly?: boolean;
   scenario?: NowScenario;
+  // Unstubbed reads answer 200 null, not 404: the app asks a failed read again a second later, and a retry that fires as a page is being
+  // left is refused by WebKit and counted as a page error (#3211). Not the default: many specs rely on the 404.
+  quietUnknown?: boolean;
   signedIn?: boolean;
   landing?: boolean;
   admin?: boolean;
@@ -249,7 +252,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
   await slowPage(page, { answers: !opts.ownTiming }); // before the first route, so every stubbed answer is slowed
-  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false } = opts;
+  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false, quietUnknown = false } = opts;
   // Away is a few miles north of home, or farKm of it.
   const awayLat = farKm ? HOME.latitude + farKm / 111.195 : 40.05;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
@@ -289,11 +292,13 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       /* no service worker support */
     }
   });
+  const unstubbed = new Set<string>();
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
     // Absolute remote URLs (the real basemap in design screenshots) pass through.
-    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    // admin-preview.rivolt.dev is the built site served under the preview's name (admin-status.pw.ts): stubbed like localhost.
+    if (!["localhost", "127.0.0.1", "admin-preview.rivolt.dev"].includes(url.hostname)) {
       // preview sends duplicate CORS headers, so fetch it here and re-serve with one.
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "range, if-match, if-none-match", "access-control-expose-headers": "content-range, content-length, etag" };
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -366,7 +371,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);
       const st = scenario === "charging" ? "charging" : scenario === "driving" ? "driving" : scenario === "asleep" ? "asleep" : "parked";
       return json(route, {
-        version: 1, at: iso(scenario === "offline" ? 3 * 3_600_000 : 8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
+        version: 1, at: iso(scenario === "offline" ? 3 * 3_600_000 : 8_000), location_fix_at: iso(st === "driving" ? 8_000 : 3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
         state_since: parkedFix ? (scenario === "parked" && parkedFix.wakes.length ? parkedFix.wakes[parkedFix.wakes.length - 1].t : parkedFix.parked_since) : iso(2 * 3_600_000), soc_at_state_start: 68, tire_pressure_min_bar: 2.8, failed_sleeps_6h: failedSleeps6h,
         charge: scenario === "charging" ? { started_at: iso(chargeCase ? chargeCase.elapsedMin * 60_000 : 3_600_000), soc_start: chargeCase ? Math.round(chargeCase.soc(0)) : 40, peak_kw: 11, ...(chargeCase ? { cost: Math.round((chargeCase.soc(chargeCase.elapsedMin) - chargeCase.soc(0)) * 1.35 * (chargeCase.kw(0) >= 50 ? 0.48 : 0.15) * 100) / 100, currency: "USD", cost_is_estimate: true, cost_source: "home_rate" } : {}) } : null,
         ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: sky, wind_kph: 16 } } : {}),
@@ -651,7 +656,10 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       const { locations } = route.request().postDataJSON() as { locations: { lat: number; lon: number }[] };
       return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
     }
-    // Anything else answers 404 like an absent feature.
+    // Anything else answers 404 like an absent feature. quietUnknown: a spec that leaves pages asks for "nothing" instead (see version-bar).
+    if (quietUnknown && route.request().method() === "GET" && !p.startsWith("/api/maps/")) return json(route, null);
+    const what = `${route.request().method()} ${p}`;
+    if (!unstubbed.has(what)) { unstubbed.add(what); console.log(`${whose()}not stubbed: ${what}`); } // the page's own error does not name it
     return json(route, { error: "not stubbed" }, 404);
   });
 }

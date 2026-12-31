@@ -1,0 +1,1 @@
+- The Live page no longer shows a door, lock or window your truck never reported. Before, it could say "Locked" or "Closed" without knowing.

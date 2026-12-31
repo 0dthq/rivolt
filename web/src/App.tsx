@@ -9,10 +9,10 @@ import { TERMS_VERSIONS } from "./lib/termsVersions";
 import { useImpersonationTarget } from "./lib/impersonation";
 
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import AppLayout from "./layout/AppLayout";
 import { ErrorBoundary, Spinner } from "./components/ui";
 import { useAdminOnly, useDemoOnly, useTripPlannerEnabled } from "./lib/config";
 import { pageLoaders } from "./lib/pageLoaders";
+import { shellWanted } from "./lib/shellWanted";
 
 // Route pages are split into their own chunks so the initial bundle
 // doesn't carry every page's deps (maps, uPlot, markdown) up front;
@@ -20,6 +20,8 @@ import { pageLoaders } from "./lib/pageLoaders";
 // The loaders are shared with AppLayout so the nav can prefetch them.
 // The accept-the-Terms screen is for new accounts only.
 const TermsGate = lazy(() => import("./components/TermsGate").then((m) => ({ default: m.TermsGate })));
+const AppLayout = lazy(pageLoaders.shell);
+if (shellWanted(window.location.pathname)) void pageLoaders.shell();
 const HomePage = lazy(pageLoaders.home);
 const DrivesPage = lazy(pageLoaders.drives);
 const DriveDetailPage = lazy(pageLoaders.driveDetail);
@@ -52,6 +54,7 @@ const LeaseCalculatorPage = lazy(() => import("./pages/LeaseCalculatorPage"));
 const ChargingCostPage = lazy(() => import("./pages/ChargingCostPage"));
 const HydraLoginPage = lazy(pageLoaders.hydraLogin);
 const SignupPage = lazy(pageLoaders.signup);
+const PasswordResetPage = lazy(pageLoaders.passwordReset);
 const OnboardingPage = lazy(pageLoaders.onboarding);
 const NotFoundPage = lazy(pageLoaders.notFound);
 const LandingPage = lazy(pageLoaders.landing);
@@ -158,6 +161,7 @@ export default function App() {
         no API calls before the user is identified.
       */}
       <Route path="auth/hydra/login" element={<HydraLoginPage />} />
+      <Route path="reset-password" element={<PasswordResetPage />} />
       <Route path="signup" element={<SignupPage />} />
       <Route path="signup/full" element={<SignupPage />} />
       <Route path="onboarding" element={<OnboardingPage />} />

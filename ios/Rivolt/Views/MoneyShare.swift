@@ -12,16 +12,13 @@ struct MoneyShareCard: Equatable {
         let value: String
     }
 
-    static let footer = ["Made with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
+    static let footer = ["Made with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."]
 
     let eyebrow: String
     let title: String
     let subtitle: String
     let stats: [Stat]
     let notes: [String]
-    /// The trip card's opt-in map: the server's trimmed route (`GET /api/drives/{id}/postcard`, both ends and the saved home
-    /// already cut off) as polyline6 segments, drawn as a bare line. Empty on every card that has no map.
-    var routeSegments: [String] = []
 
     /// "rivolt-month-2026-10.png": the kind and the month, never a truck or a place.
     static func fileName(_ m: LedgerMonth) -> String { "rivolt-month-\(m.period).png" }
@@ -71,20 +68,11 @@ struct MoneyShareCard: Equatable {
 
 /// The card painted as the web paints it: a fixed 1080 x 1080 dark image in the system font, the same positions and
 /// sizes as `paintShareCard` (pixels of the exported image, not the app's type scale).
-/// Carries the map band's height out of the canvas (the layout decides it; the render is synchronous).
-final class BandProbe {
-    var height: CGFloat?
-}
-
 struct MoneyShareCardCanvas: View {
     let card: MoneyShareCard
     /// Six longer rows (the year card): painted a little smaller and closer so a value never meets its label. It is how the card
     /// is painted, not part of what the card says, so it is not on the model.
     var compact = false
-    /// The trip card's basemap (design-preview key `share_map`), drawn under the line in its band; nil draws the bare line.
-    var basemap: ShareBasemap.Picture?
-    /// Told the height of the band the card leaves for the map (nil when it leaves none), so the picture is framed at that size.
-    var probe: BandProbe?
 
     static let side: CGFloat = 1080
     private static let column: CGFloat = side - 160
@@ -94,34 +82,17 @@ struct MoneyShareCardCanvas: View {
             let w = Self.side
             ctx.fill(Path(CGRect(x: 0, y: 0, width: w, height: w)), with: .color(Theme.shareCardBackground))
             Self.text(ctx, card.eyebrow, size: 44, weight: .medium, color: Theme.shareCardMuted, x: 80, baseline: 140)
-            // With a map the header and rows tighten so the line gets a band of its own between the subtitle and the stats.
-            let paths = card.routeSegments.map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
-            let withMap = !paths.isEmpty
-            var size: CGFloat = withMap ? 130 : 190
+            var size: CGFloat = 190
             while size > 64 && Self.width(ctx, card.title, size: size, weight: .bold) > Self.column { size -= 8 }
             // A card with no figures (the milestone) is a headline and a sentence: centre that block between the label
             // and the footer rather than leave the lower half empty.
-            var y: CGFloat = withMap ? 270 : card.stats.isEmpty && card.notes.isEmpty ? 480 : 330
+            var y: CGFloat = card.stats.isEmpty && card.notes.isEmpty ? 480 : 330
             Self.text(ctx, card.title, size: size, weight: .bold, color: Theme.shareCardTitle, x: 80, baseline: y)
-            y = Self.wrap(ctx, card.subtitle, size: 44, color: Theme.shareCardMuted, x: 80, baseline: y + (withMap ? 70 : 80), lineHeight: 56, maxLines: 3)
+            y = Self.wrap(ctx, card.subtitle, size: 44, color: Theme.shareCardMuted, x: 80, baseline: y + 80, lineHeight: 56, maxLines: 3)
             let rows = Array(card.stats.prefix(6))
-            let step: CGFloat = withMap ? 52 : compact ? 66 : 78
-            if withMap {
-                // The band ends above the rows, the notes and the footer.
-                let footerTop = w - 70 - CGFloat(MoneyShareCard.footer.count - 1) * 44 - 36
-                let below = CGFloat(rows.count) * step + CGFloat(card.notes.count) * 44 + 24
-                let bandH = min(300, footerTop - below - y - 20)
-                probe?.height = bandH >= 120 ? bandH : nil
-                if bandH >= 120 {
-                    Self.drawRoute(ctx, paths, x: 80, y: y, w: w - 160, h: bandH, basemap: basemap)
-                    y += bandH + 50
-                } else {
-                    y += 30
-                }
-            } else {
-                y += 30
-            }
-            let rowSize: CGFloat = withMap ? 38 : compact ? 40 : 44
+            let step: CGFloat = compact ? 66 : 78
+            y += 30
+            let rowSize: CGFloat = compact ? 40 : 44
             for s in rows {
                 Self.text(ctx, s.label, size: rowSize, weight: .medium, color: Theme.shareCardMuted, x: 80, baseline: y)
                 Self.text(ctx, s.value, size: rowSize, weight: .medium, color: Theme.shareCardValue, x: w - 80, baseline: y, trailing: true)
@@ -142,54 +113,35 @@ struct MoneyShareCardCanvas: View {
         .accessibilityHidden(true)
     }
 
-    /// The map picture filling the box, with the route it was framed to over it and the credit in the corner. The trip receipt draws its map with it too.
-    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+    /// The receipts' map: the picture filling the box, with the route it was framed to over it and the credit in the corner.
+    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, ways: [String] = [], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
         let dy = (h - basemap.size.height) / 2
         let box = CGRect(x: x, y: y, width: w, height: h)
         var c = ctx
         c.clip(to: Path(roundedRect: box, cornerRadius: 12))
         c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
-        for casing in [true, false] {
-            for p in basemap.lines {
-                var line = Path()
-                for (i, pt) in p.enumerated() {
-                    let q = CGPoint(x: x + pt.x, y: y + dy + pt.y)
-                    if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-                }
-                c.stroke(line, with: .color(casing ? Theme.shareCardBackground : Theme.shareCardValue),
-                         style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
+        // On a there and back, a drive that is neither way lies grey under the two lanes.
+        let order = basemap.lines.indices.sorted { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }
+        let onPage = basemap.lines.map { $0.map { CGPoint(x: x + $0.x, y: y + dy + $0.y) } }
+        // The line, casing and credit of the paper the map is under (the web's RECEIPT_COLORS).
+        let theme: ReceiptTheme = basemap.light ? .light : .dark
+        func pick(_ p: ThemeTokens.Pair) -> Color { Theme.fixed(basemap.light ? p.light : p.dark) }
+        let casingInk = pick(ThemeTokens.receiptMapCasing)
+        let plain = pick(ThemeTokens.receiptWayOut)
+        let laid = ways.isEmpty ? onPage : WayLanes.cardLanes(onPage, tags: ways)
+        // With names on the map the lines are already in the picture, under them.
+        for casing in basemap.routed ? [] : [true, false] {
+            for n in order {
+                let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n], theme) : nil
+                c.stroke(WayLanes.path(laid[n]), with: .color(casing ? casingInk : way ?? (ways.isEmpty ? plain : TripReceiptCanvas.betweenInk)),
+                         style: StrokeStyle(lineWidth: ways.isEmpty ? (casing ? 13 : 7) : (casing ? WayLanes.card.casing : WayLanes.card.line), lineCap: .round, lineJoin: .round))
             }
         }
-        text(c, "© OpenStreetMap", size: 22, weight: .regular, color: Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)
-    }
-
-    /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the
-    /// cut-off stretches are never joined. Bare: no marker or label. With a basemap the picture fills the box (cropped evenly top and
-    /// bottom when the box is shorter) and the same segments run over it in its own pixels, light on a dark casing, with the credit
-    /// in the corner.
-    private static func drawRoute(_ ctx: GraphicsContext, _ paths: [[DriveRoute.Point]], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
-                                  basemap: ShareBasemap.Picture? = nil) {
-        if let basemap {
-            drawBasemap(ctx, basemap, x: x, y: y, w: w, h: h)
-            return
-        }
-        let all = paths.flatMap { $0 }
-        guard let minLat = all.map(\.lat).min(), let maxLat = all.map(\.lat).max(),
-              let minLon = all.map(\.lon).min(), let maxLon = all.map(\.lon).max() else { return }
-        let kx = cos((minLat + maxLat) / 2 * .pi / 180)
-        let spanX = max((maxLon - minLon) * kx, 1e-6)
-        let spanY = max(maxLat - minLat, 1e-6)
-        let k = min(w / spanX, h / spanY)
-        let ox = x + (w - spanX * k) / 2
-        let oy = y + (h - spanY * k) / 2
-        for p in paths {
-            var line = Path()
-            for (i, pt) in p.enumerated() {
-                let q = CGPoint(x: ox + (pt.lon - minLon) * kx * k, y: oy + (maxLat - pt.lat) * k)
-                if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-            }
-            ctx.stroke(line, with: .color(Theme.shareCardValue), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-        }
+        if !ways.isEmpty { WayLanes.drawArrows(c, laid, tags: ways, theme: theme) }
+        let credit = "© OpenStreetMap"
+        let cw = width(c, credit, size: 22, weight: .regular)
+        c.fill(Path(CGRect(x: x + w - cw - 24, y: y + h - 36, width: cw + 24, height: 36)), with: .color(pick(ThemeTokens.receiptCreditGround)))
+        text(c, credit, size: 22, weight: .regular, color: pick(ThemeTokens.receiptCreditInk), x: x + w - 12, baseline: y + h - 11, trailing: true)
     }
 
     private static func resolved(_ ctx: GraphicsContext, _ s: String, size: CGFloat, weight: Font.Weight, color: Color) -> GraphicsContext.ResolvedText {
@@ -236,8 +188,8 @@ struct MoneyShareCardCanvas: View {
 
     /// The card as a PNG, made on the phone.
     @MainActor
-    static func png(_ card: MoneyShareCard, compact: Bool = false, basemap: ShareBasemap.Picture? = nil, probe: BandProbe? = nil) -> Data? {
-        let r = ImageRenderer(content: MoneyShareCardCanvas(card: card, compact: compact, basemap: basemap, probe: probe))
+    static func png(_ card: MoneyShareCard, compact: Bool = false) -> Data? {
+        let r = ImageRenderer(content: MoneyShareCardCanvas(card: card, compact: compact))
         r.scale = 1
         return r.uiImage?.pngData()
     }

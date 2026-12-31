@@ -1,0 +1,1 @@
+- On the Truck page, the cards below Parked drain shift much less when it loads.

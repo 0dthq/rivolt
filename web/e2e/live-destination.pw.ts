@@ -4,8 +4,8 @@ import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState, type NowScenario, type StubOptions } from "./stub";
 import { quiet } from "./settle";
 
-// While driving, the Live page's map shows where the truck's navigation is going (a pin and the planned route) and a row
-// "To {name}: {n} mi left, arrive {time}". It follows the endpoint's own answer (404 = off for the account), not a design key.
+// While driving, the Live page's map shows where the truck's navigation is going (a pin and the planned route); the page without
+// live_v2 also says it in a row, "To {name}: {n} mi left, arrive {time}" (with live_v2, Now says it). It follows the endpoint's own answer (404 = off for the account), not a design key.
 // No trip, or off, is the Live page users have today.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
@@ -38,10 +38,17 @@ async function twoPolls(page: import("@playwright/test").Page) {
 }
 const shown = async (page: import("@playwright/test").Page) => (await page.getByTestId("live-destination").count()) > 0;
 
-test("a trip: the row says where, how far and when; the pin is on the map", async ({ page }) => {
+test("a trip: the pin is on the map, and Now's own row is not repeated", async ({ page }) => {
   await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
   await page.goto("/live");
   await expect(page.getByTestId("live-drive-map")).toBeVisible();
+  await expect(page.getByTitle("Destination: Test Depot")).toBeVisible();
+  await expect(page.getByTestId("live-destination")).toHaveCount(0);
+});
+
+test("the old Live page: the row says where, how far and when", async ({ page }) => {
+  await stub(page, "driving", { designPreview: [], liveDestination: "trip" });
+  await page.goto("/live");
   await expect(page.getByTestId("live-destination")).toContainText(/^To Test Depot: 12 mi left, arrive \d{1,2}:\d{2}/);
   await expect(page.getByTitle("Destination: Test Depot")).toBeVisible();
 });
@@ -92,7 +99,7 @@ test("the map keeps the truck and the pin in frame when the truck moves out of t
 
 test("the row follows the distance unit", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: "km" })));
-  await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
+  await stub(page, "driving", { designPreview: [], liveDestination: "trip" });
   await page.goto("/live");
   await expect(page.getByTestId("live-destination")).toContainText("20 km left");
   await expect(page.getByTestId("live-destination")).not.toContainText(" mi");
@@ -155,26 +162,24 @@ for (const [w, h] of [[393, 852], [1280, 900]] as const) {
     await page.setViewportSize({ width: w, height: h });
     await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
     await page.goto("/live");
-    await expect(page.getByTestId("live-destination")).toBeVisible();
+    await expect(page.getByTitle("Destination: Test Depot")).toBeVisible();
     await quiet(page);
     await page.getByTestId("live-drive-map").scrollIntoViewIfNeeded();
     await page.getByTestId("live-drive-map").screenshot({ path: path.join(SHOTS, `live-destination-${w}.png`) });
   });
 }
 
-test("no drive record yet (live-drive 204): the row and the pin are still there", async ({ page }) => {
+test("no drive record yet (live-drive 204): the map and the pin are still there", async ({ page }) => {
   await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
   await page.route(`**/api/live-drive/${VEHICLE_ID}`, (r) => r.fulfill({ status: 204 }));
   await page.goto("/live");
-  await expect(page.getByTestId("live-destination")).toContainText(/^To Test Depot: 12 mi left/);
+  await expect(page.getByTestId("live-drive-map")).toBeVisible();
   await expect(page.getByTitle("Destination: Test Depot")).toBeVisible();
-  // The map is up, so the "waiting" line goes.
-  await expect(page.getByText(/waiting for first frame/)).toHaveCount(0);
 });
 
 test("three failed reads in a row drop the trip; the next good read brings it back", async ({ page }) => {
   test.setTimeout(90_000);
-  await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
+  await stub(page, "driving", { designPreview: [], liveDestination: "trip" });
   let n = 0;
   await page.route(`**/api/live-destination/${VEHICLE_ID}`, (r) => {
     n++;
@@ -193,7 +198,7 @@ test("three failed reads in a row drop the trip; the next good read brings it ba
 });
 
 test("feature off: the waiting card keeps its line and draws no map", async ({ page }) => {
-  await stub(page, "driving", { designPreview: ["live_v2"] });
+  await stub(page, "driving", { designPreview: [] });
   await page.route(`**/api/live-drive/${VEHICLE_ID}`, (r) => r.fulfill({ status: 204 }));
   await page.goto("/live");
   await expect(page.getByText(/waiting for first frame/)).toBeVisible();
@@ -203,7 +208,7 @@ test("feature off: the waiting card keeps its line and draws no map", async ({ p
 
 test("a 429 is not off: the trip stays and it keeps asking", async ({ page }) => {
   test.setTimeout(90_000);
-  await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
+  await stub(page, "driving", { designPreview: [], liveDestination: "trip" });
   let n = 0;
   await page.route(`**/api/live-destination/${VEHICLE_ID}`, (r) => {
     n++;

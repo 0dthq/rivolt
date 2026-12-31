@@ -49,3 +49,33 @@ func TestURLReadsTheSetting(t *testing.T) {
 		t.Fatalf("got %q", URL())
 	}
 }
+
+func TestCampaign(t *testing.T) {
+	const store = "https://apps.apple.com/us/app/rivolt/id1234567890"
+	t.Setenv(EnvProviderToken, "987654")
+	if got, want := Campaign(store, "short"), store+"?ct=short&mt=8&pt=987654"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+	// A name outside the fixed list, a TestFlight link and an unacceptable link are not marked.
+	if got, want := Campaign(store, "setup"), store+"?ct=setup&mt=8&pt=987654"; got != want {
+		t.Errorf("setup: %q", got)
+	}
+	for _, c := range [][2]string{{store, "x"}, {store, ""}, {"https://testflight.apple.com/join/AbCdEf12", "short"}} {
+		if got := Campaign(c[0], c[1]); got != c[0] {
+			t.Errorf("%q %q: got %q, want it unchanged", c[0], c[1], got)
+		}
+	}
+	if got := Campaign("https://evil.example/app/id1", "short"); got != "" {
+		t.Errorf("refused link: got %q", got)
+	}
+	// No token, or one that is not digits: the link stays as it is.
+	for _, pt := range []string{"", " ", "12a4", "1&ct=x"} {
+		t.Setenv(EnvProviderToken, pt)
+		if got := Campaign(store, "short"); got != store {
+			t.Errorf("token %q: got %q", pt, got)
+		}
+		if ProviderToken() != "" {
+			t.Errorf("token %q should read as unset", pt)
+		}
+	}
+}

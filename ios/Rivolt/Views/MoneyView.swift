@@ -38,12 +38,11 @@ struct MoneyView: View {
             ScrollView {
                 Group {
                     if let vehiclesError, model.month == nil {
-                        MoneyMessage(icon: "exclamationmark.triangle", text: vehiclesError)
+                        MoneyMessage(icon: .warning, text: vehiclesError)
                     } else if selected?.proLocked == true {
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else {
                         VStack(spacing: 16) {
-                            if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history).frame(maxWidth: .infinity, alignment: .leading) }
                             VehicleScopeNote(vehicles: vehicles)
                             YearCardView(answer: yearAnswer)
                             OffpeakPromptView(schedule: offpeak) { editingOffpeak = true }
@@ -112,7 +111,7 @@ struct MoneyView: View {
                     .presentationDetents([.medium, .large])
                     .followsAppearance()
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await reload() } }) }
                     titleRow
@@ -138,7 +137,7 @@ struct MoneyView: View {
                         ForEach(vehicles) { v in Text(VehicleChoice.label(v)).tag(v.id) }
                     }
                 } label: {
-                    Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Switch vehicle")
@@ -196,12 +195,12 @@ struct MoneyView: View {
 
 /// A centred line for a screen with nothing else to show.
 private struct MoneyMessage: View {
-    let icon: String
+    let icon: AppIcon
     let text: String
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.title)
+            AppIconView(icon, size: 32, relativeTo: .title)
             Text(text).themeText(.value, color: Theme.textSecondary).multilineTextAlignment(.center)
         }
         .foregroundStyle(Theme.textSecondary)
@@ -268,14 +267,14 @@ struct MoneyContent: View {
                     }
                 }
             } else if model.unavailable {
-                MoneyMessage(icon: "creditcard", text: "Money isn't available for this account on this server yet.")
+                MoneyMessage(icon: .payment, text: "Money isn't available for this account on this server yet.")
             } else if let limit = model.limit {
                 VStack(alignment: .leading, spacing: 12) {
                     ProLimitNote(limit: limit)
                     if let onThisMonth { Button("Back to this month", action: onThisMonth).buttonStyle(ThemeSecondaryButtonStyle()) }
                 }
             } else if let e = model.error {
-                MoneyMessage(icon: "exclamationmark.triangle", text: "Couldn't load this month. \(e)")
+                MoneyMessage(icon: .warning, text: "Couldn't load this month. \(e)")
             } else {
                 ProgressView().controlSize(.large).padding(.top, 80)
             }
@@ -365,8 +364,13 @@ struct MoneyContent: View {
             MoneyFlow(spacing: 16, lineSpacing: 4, alignment: .lastTextBaseline) {
                 Text(MoneyLogic.money(st.headline, st.currency)).themeText(.hero).accessibilityLabel("Spent on charging: \(MoneyLogic.money(st.headline, st.currency))")
                 if let d = st.delta {
-                    Text("\(d > 0 ? "▲" : "▼") \(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)")
-                        .themeText(.value, color: d > 0 ? Theme.estimate : Theme.accent)
+                    HStack(spacing: 3) {
+                        AppIconView(d > 0 ? .trendUp : .trendDown, size: 16)
+                        Text("\(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)").themeText(.value, color: d > 0 ? Theme.estimate : Theme.accent)
+                    }
+                    .foregroundStyle(d > 0 ? Theme.estimate : Theme.accent)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(d > 0 ? "Up" : "Down") \(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)")
                 }
             }
             exportButtons(st)
@@ -379,12 +383,13 @@ struct MoneyContent: View {
             }
             if let n = st.toConfirm, n > 0 {
                 Button { filter = .confirm } label: {
-                    Text("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm →")
+                    Text("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm \(AppIcon.arrowTo.inText)")
                         .themeText(.subline, color: Theme.estimate).fontWeight(.medium)
                         .padding(.horizontal, 2.5 * Theme.unit).padding(.vertical, Theme.unit)
                         .background(Theme.estimateFill.opacity(0.1), in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.estimateFill.opacity(0.4), lineWidth: 1))
                 }
+                .accessibilityLabel("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm")
                 .buttonStyle(.plain)
                 .padding(.top, 4)
             }
@@ -634,7 +639,7 @@ struct MoneyContent: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(priced ? MoneyLogic.money(c.cost, cur) : "Unpriced").themeText(.value, color: Theme.textPrimary)
-                Text(strong ? "Please confirm →" : "Estimated · confirm →").themeText(.caption, color: strong ? Theme.estimate : Theme.textTertiary)
+                Text("\(strong ? "Please confirm" : "Estimated · confirm") \(AppIcon.arrowTo.inText)").themeText(.caption, color: strong ? Theme.estimate : Theme.textTertiary)
             }
         }
         .padding(.vertical, 6)
@@ -885,11 +890,13 @@ private struct MoneyReceiptRow: View {
                 MoneyFlow(spacing: 12, lineSpacing: 2) {
                     priceLabel(line.label)
                     if let a = line.rateAction, let u = url(.networkRates) {
-                        Link(destination: u) { Text(a).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                        Link(destination: u) { Text("\(a) \(AppIcon.arrowTo.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                            .accessibilityLabel(a)
                     }
                     if let a = line.action, case .charge(let ref) = a.to, let openCharge {
-                        Button { openCharge(ref) } label: { Text(a.label).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                        Button { openCharge(ref) } label: { Text("\(a.label) \(AppIcon.arrowTo.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(a.label)
                     }
                     if line.extra > 0 {
                         Button { open.toggle() } label: {

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArcGauge } from "./ArcGauge";
 import { PlugPicture } from "./PlugPicture";
-import { CarSketch } from "./CarSketch";
 import { useColdRange } from "./AmbientTempLine";
 import { pickImageForNow, useIsLight, type PlacedImage } from "../lib/vehicleImage";
 import { useAmbientTemp } from "../lib/ambientTemp";
@@ -12,6 +11,7 @@ import { useChargePending } from "./NowChargeGraph";
 import { chargeAnswer, driveAnswer, parkedAnswer, rangeAtLimit, type NowAnswer } from "../lib/nowAnswer";
 import { destinationLeft, type LiveDestination } from "../lib/liveDestination";
 import { conditionItems, type CondItem, type SlotWeather } from "./NowSlot";
+import { Icon, forwardIcon, infoIcon } from "../icons";
 
 // The redesigned Now hero (design_preview "now_v2"): a status chip, then one card with the gauge, the range,
 // one line of context and the temperatures. Same data as the card it replaces; only the layout is new.
@@ -25,6 +25,7 @@ export function nowChip(
 ): string {
   if (v.kind === "asleep" && asleepSinceMs != null)
     return `Asleep · since ${clock(asleepSinceMs)}`;
+  if (v.lastSeenDriving) return `Last seen driving · ${v.lastSeenDriving}`;
   // An old charge or drive says how old it is, where its state stood.
   if (v.stale && (v.kind === "charging" || v.kind === "driving")) return pillText;
   // Plugged in on a charge with no power (starting, or paused): the iPhone's words, and nothing says it is charging.
@@ -54,9 +55,7 @@ function LiveLink({ pulse }: { pulse: boolean }) {
       <span className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-neutral-600 bg-neutral-800 px-3 text-xs font-medium text-neutral-100 shadow-sm transition-colors group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:scale-95 group-active:bg-neutral-600">
         {pulse && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
         Live
-        <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m9 5 7 7-7 7" />
-        </svg>
+        <Icon svg={forwardIcon} size={14} className="max-[359px]:hidden" />
       </span>
     </Link>
   );
@@ -77,7 +76,6 @@ export default function NowHeroV2({
   telemetryLink,
   critical,
   images,
-  model,
   stateSlot,
   nowMs = 0,
   asleepTodayS = null,
@@ -106,9 +104,8 @@ export default function NowHeroV2({
   footer: React.ReactNode;
   telemetryLink: boolean;
   critical: boolean;
-  // The vehicle's Rivian images; without any the line-art sketch of the model shows instead.
+  // The vehicle's Rivian images; without one, or when it fails to load, the card has no picture.
   images?: PlacedImage[];
-  model?: string | null;
   // Design "now_slot": the state's figures in place of the picture (null keeps the picture).
   stateSlot?: React.ReactNode;
   nowMs?: number;
@@ -168,7 +165,7 @@ export default function NowHeroV2({
       ? `Full charge today ${fullCharge} ${distanceUnit}`
       : null;
   const carUrl = pickImageForNow(images, view.kind, light);
-  // A Rivian image that fails to load (moved or blocked) gives way to the drawn truck instead of a broken picture.
+  // A Rivian image that fails to load (moved or blocked) leaves the card without a picture instead of a broken one.
   const [failedUrl, setFailedUrl] = useState("");
   const [info, setInfo] = useState(false);
   const chipEl = (
@@ -203,14 +200,11 @@ export default function NowHeroV2({
         onClick={() => setInfo((o) => !o)}
         className="pointer-events-auto -my-4 -ml-2 -mr-4 inline-flex p-4 text-neutral-500 hover:text-neutral-300"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v6M12 7.5v.5" strokeLinecap="round" />
-        </svg>
+        <Icon svg={infoIcon} size={14} />
       </button>
     );
   const picture =
-    stateSlot ? null : carUrl && carUrl !== failedUrl ? (
+    !stateSlot && carUrl && carUrl !== failedUrl ? (
       view.kind === "plugged" || view.kind === "charging" ? (
         <PlugPicture kw={view.powerKw} className="w-full">
           <img data-testid="now-car" src={carUrl} alt="" loading="lazy" onError={() => setFailedUrl(carUrl)} className="max-h-32 w-full object-contain object-left min-[900px]:max-h-60 min-[900px]:object-center" />
@@ -218,9 +212,7 @@ export default function NowHeroV2({
       ) : (
         <img data-testid="now-car" src={carUrl} alt="" loading="lazy" onError={() => setFailedUrl(carUrl)} className="max-h-32 w-full object-contain object-left min-[900px]:max-h-60 min-[900px]:object-center" />
       )
-    ) : (
-      <CarSketch model={model} charging={charging} className="min-[900px]:mx-auto min-[900px]:max-w-[440px]" />
-    );
+    ) : null;
   if (soft) {
     const driving = view.kind === "driving";
     const live = !offline && !view.stale;

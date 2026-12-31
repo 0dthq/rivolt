@@ -1,0 +1,1 @@
+- Web: The Pro page no longer mentions a free tier; it lists what Pro includes.

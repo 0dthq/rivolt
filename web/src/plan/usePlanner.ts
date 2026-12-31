@@ -2,7 +2,7 @@ import { mergeReplan, requestAfter } from "./replan";
 import { DEFAULT_OVERNIGHT_KW, hookupById } from "./hookups";
 import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { buildDays, stopKey, type OvernightOptions } from "./days";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { departureMoment, departureWire, departureZoneName, type DepartureClock } from "./zones";
 import type { StayChoice } from "./MultidayResult";
@@ -20,7 +20,7 @@ import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type Planned
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
-import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
+import { DRAFT_EVENT, keepPlannerDraft, savePlannerDraft, takeKeptDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
 import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
@@ -50,6 +50,14 @@ type OpenTrip = {
   version?: string;
 };
 const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan: false };
+
+// The mutation library takes a render's new functions only in an effect, after the screen already shows that render: a press in between
+// planned the form as it was one render earlier. This one is always the newest.
+function useNewest<F extends (...args: never[]) => unknown>(fn: F): F {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args: never[]) => ref.current(...args), []) as F;
+}
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -251,10 +259,32 @@ export function usePlanner() {
     const save = () => {
       if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: plannedByItselfRef.current ? "tell" : "again" } : {}) });
     };
-    window.addEventListener(DRAFT_EVENT, save);
-    return () => window.removeEventListener(DRAFT_EVENT, save);
+    // The page stays usable until the server answers the reload. A plan still being made then, or asked in that wait, is cut off
+    // with the page and can fail before it goes, so the form is saved again as the page goes, still saying a plan is wanted.
+    const beforeReload = () => {
+      reloadingRef.current = true;
+      planWantedRef.current = planUpRef.current;
+      save();
+    };
+    const gone = () => {
+      if (!reloadingRef.current) return;
+      if (planWantedRef.current) planUpRef.current = true;
+      save();
+    };
+    window.addEventListener(DRAFT_EVENT, beforeReload);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      window.removeEventListener(DRAFT_EVENT, beforeReload);
+      window.removeEventListener("pagehide", gone);
+      // Left for Settings, by whichever link: connecting a truck is there. The address is already the new one when the planner goes.
+      const who = qcEarly.getQueryData<{ user_id?: string }>(["auth", "me"])?.user_id;
+      if (!demo && who && draftRef.current && window.location.pathname === "/settings") keepPlannerDraft(draftRef.current, who);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once; both are fixed for the life of the planner
   }, []);
   const planUpRef = useRef(false);
+  const reloadingRef = useRef(false);
+  const planWantedRef = useRef(false);
   // The plan was made again after a reload and the person has not asked for one since: the next reload says so instead of asking once more.
   // The planner keeps this itself; asset-guard's count of reloads starts over after two minutes.
   const plannedByItselfRef = useRef(false);
@@ -294,7 +324,7 @@ export function usePlanner() {
   useEffect(() => {
     if (lastTripApplied) return;
     if (homeQuery.isLoading) return;
-    const draft = takePlannerDraft();
+    const draft = takePlannerDraft() ?? (demo ? null : takeKeptDraft(qcEarly.getQueryData<{ user_id?: string }>(["auth", "me"])?.user_id));
     setLastTripApplied(true);
     if (tripRef.current.seq > 0) return;
     if (draft) {
@@ -488,13 +518,14 @@ export function usePlanner() {
   };
   const planMutation = useMutation({
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
-    onMutate: () => {
+    onMutate: useNewest(() => {
       preloadTripMap();
+      if (reloadingRef.current) planWantedRef.current = true;
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
-    },
-    mutationFn: async () => {
+    }),
+    mutationFn: useNewest(async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
@@ -539,7 +570,7 @@ export function usePlanner() {
         learnZone(origin, r.start_tz);
         return r;
       });
-    },
+    }),
     onSuccess: (plan, _, { asked, target }) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
@@ -599,16 +630,17 @@ export function usePlanner() {
     };
   };
   const multidayMutation = useMutation({
-    onMutate: () => {
+    onMutate: useNewest(() => {
       preloadTripMap();
+      if (reloadingRef.current) planWantedRef.current = true;
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
-    },
+    }),
     onSuccess: (days, _, { asked, target }) => {
       endPlanOffer();
       showAnswer(asked, target, { days });
     },
-    mutationFn: async () => {
+    mutationFn: useNewest(async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
@@ -631,7 +663,7 @@ export function usePlanner() {
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
-    },
+    }),
   });
 
   // Auto-replan trigger: when extraStops grows from the map (preview

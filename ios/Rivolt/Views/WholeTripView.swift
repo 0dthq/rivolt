@@ -56,7 +56,7 @@ struct WholeTripView: View {
         }
         .background(ThemePageBackground().ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .themeTitleBar { header }
         .task(id: "\(opened)|\(state.pricingRevision)") {
             let revision = state.pricingRevision
             guard readAt != revision || model.trip == nil else { return }
@@ -120,19 +120,17 @@ struct WholeTripView: View {
                     Spacer(minLength: 8)
                     actions
                 }
-                VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                    heading.lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    heading.lineLimit(3).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     HStack(spacing: 16) { actions }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2 * Theme.unit)
-            .background(Theme.background)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+            .themeTitleBacking()
         }
     }
 
     private var heading: some View {
-        Text(title).themeText(.hero).accessibilityAddTraits(.isHeader).accessibilityIdentifier("trip-title")
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader).accessibilityIdentifier("trip-title")
     }
 
     @ViewBuilder private var actions: some View {
@@ -141,7 +139,7 @@ struct WholeTripView: View {
             action("Share") { sharing = true }.accessibilityIdentifier("trip-share")
         }
         Button { dismiss() } label: {
-            Label("all activity", systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+            Label { Text("all activity") } icon: { AppIconView(.back, size: 18) }.font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                 .padding(.vertical, 13).contentShape(Rectangle())
         }
         .padding(.vertical, -13)
@@ -179,7 +177,8 @@ private struct WholeTripContent<Own: View>: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         own
-        WholeTripMap(routes: model.routes, stops: model.stops, failed: model.mapFailed)
+        WholeTripMap(routes: model.routes, stops: model.stops, failed: model.mapFailed,
+                     wayNames: [.out: WholeTripLogic.wayLabel(trip, "out"), .back: WholeTripLogic.wayLabel(trip, "back")])
         PairGrid(items: WholeTripLogic.totals(trip, cost: cost, metric: metric)) { KpiTileView(tile: $0) }
             .accessibilityElement(children: .contain).accessibilityIdentifier("trip-totals")
         insights(metric: metric)
@@ -334,15 +333,16 @@ private struct WholeTripMap: View {
     let routes: [ActivityMapModel.Drive]?
     let stops: [MapCharge]
     let failed: Bool
+    let wayNames: [TripWay: String]
 
     var body: some View {
         if let routes {
             if !routes.isEmpty || !stops.isEmpty {
-                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this trip")
+                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this trip", wayNames: wayNames)
                     .allowsHitTesting(false)
                     .frame(height: 300)
                     .opensFullScreenMap(enabled: true, title: "Trip", recenterLabel: "Recenter on the trip") { recenter in
-                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this trip")
+                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this trip", wayNames: wayNames)
                     }
                     .accessibilityIdentifier("trip-map")
             }
@@ -414,7 +414,7 @@ private struct WholeTripDayCard: View {
                 Text(WholeTripLogic.distance(d.distanceMi, metric: NowFormat.usesMetric)).themeText(.value, color: Theme.textPrimary).fixedSize()
             case .charge(let c):
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(ActivityLogic.chargeTitle(c)), \(Int(c.startSocPct.rounded()))% to \(Int(c.endSocPct.rounded()))%").themeText(.value, color: Theme.textSecondary)
+                    Text(ActivityLogic.chargeTitle(c) + (c.startSocPct > 0 && c.endSocPct > 0 ? ", \(Int(c.startSocPct.rounded()))% to \(Int(c.endSocPct.rounded()))%" : "")).themeText(.value, color: Theme.textSecondary)
                     if unpriced.contains(c.id) { Text("No price").themeText(.subline, color: Theme.estimate) }
                 }
                 Spacer(minLength: 8)

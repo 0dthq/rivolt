@@ -60,7 +60,7 @@ func TestChargeSplitThroughTheRouter(t *testing.T) {
 	}
 	for name, u := range map[string]string{
 		"bad time":    "https://rivolt.dev/api/charge-split?until=nope",
-		"too wide":    "https://rivolt.dev/api/charge-split?since=2024-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
+		"too wide":    "https://rivolt.dev/api/charge-split?since=1900-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
 		"bad vehicle": "https://rivolt.dev/api/charge-split?vehicle_id=a%20b",
 	} {
 		if w := get(u, true); w.Code != http.StatusBadRequest {

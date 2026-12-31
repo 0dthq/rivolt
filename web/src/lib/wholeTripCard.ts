@@ -10,9 +10,9 @@ import { tripDates, wayLabel, type CostView, type TripCardExtras, type WholeTrip
 export const TRIP_CARD_FILE = "rivolt-trip.png";
 
 /** What the image reveals, in plain words, for the parts that are really on it. */
-export function tripCardSays(p: TripCardParts): string {
+export function tripCardSays(p: TripCardParts, mapNamed = false): string {
   const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
-  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the end and your stops, except fast chargers.` : "";
+  const map = p.map ? `${mapNamed ? " The map names states or larger cities. It" : " The map"} leaves out the area around home, the start, the end and your stops, except fast chargers.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${saysNot(p)}`;
 }
 
@@ -76,6 +76,6 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
     big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), n > 0 ? `${n} driving ${n === 1 ? "day" : "days"}` : ""],
-    footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
+    footer: ["Recorded with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."],
   };
 }

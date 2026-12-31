@@ -34,10 +34,10 @@ struct PulseBolt: View {
         switch state {
         case .none: EmptyView()
         case .plugged:
-            Image(systemName: "powerplug").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            AppIconView(.pluggedIn, size: 16, relativeTo: .footnote).foregroundStyle(Theme.textSecondary)
                 .accessibilityHidden(true).accessibilityIdentifier("charge-pulse-bolt-plugged")
         case .charging:
-            Image(systemName: "bolt.fill").font(.footnote.weight(.semibold)).foregroundStyle(ChargePulse.green(scheme))
+            AppIconView(.charging, size: 16, relativeTo: .footnote, on: true).foregroundStyle(ChargePulse.green(scheme))
                 .opacity(dim ? 0.5 : 1).pulsing($dim, reduceMotion: reduceMotion)
                 .accessibilityHidden(true).accessibilityIdentifier("charge-pulse-bolt")
         }

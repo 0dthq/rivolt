@@ -333,7 +333,11 @@ type RateLimiter interface {
 // ErrRateLimited is returned by checkUpstream when the global
 // upstream token bucket is empty. Carries the retry-after so the
 // api layer can map it to a 503 Retry-After.
-type ErrRateLimited struct{ RetryAfter time.Duration }
+type ErrRateLimited struct {
+	RetryAfter time.Duration
+	// Sent: an earlier request of the same call had already reached Rivian (the resend after a csrf refresh was refused).
+	Sent bool
+}
 
 func (e *ErrRateLimited) Error() string {
 	return "rivian: rate limit exceeded; retry after " + e.RetryAfter.String()
@@ -670,7 +674,16 @@ func doGraphQL[T any](ctx context.Context, c *LiveClient, req graphQLRequest, ex
 	}
 	// retriedCSRF makes the inner call skip the heal path and mark on
 	// its own if it still fails.
-	return doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, c.authHeaders())
+	return afterSend(doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, c.authHeaders()))
+}
+
+// afterSend marks a limiter refusal of a resend: Rivian was already asked once.
+func afterSend[T any](out T, err error) (T, error) {
+	var rl *ErrRateLimited
+	if errors.As(err, &rl) {
+		rl.Sent = true
+	}
+	return out, err
 }
 
 // sessionHeaders reads the session headers under the client lock, for a call made
@@ -724,7 +737,7 @@ func doGraphQLDetached[T any](ctx context.Context, c *LiveClient, req graphQLReq
 	if fresh["a-sess"] == "" || fresh["csrf-token"] == "" {
 		return out, err
 	}
-	return doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, fresh)
+	return afterSend(doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, fresh))
 }
 
 // forceRefreshCSRFLocked discards the current a-sess/csrf pair and mints
@@ -1445,10 +1458,10 @@ const qVehicleState = `query GetVehicleState($vehicleID: String!) {
     otaAvailableVersion { value }
     otaStatus { value }
     otaInstallProgress { value }
-    tirePressureStatusFrontLeft { value }
-    tirePressureStatusFrontRight { value }
-    tirePressureStatusRearLeft { value }
-    tirePressureStatusRearRight { value }
+    tirePressureStatusFrontLeft { timeStamp value }
+    tirePressureStatusFrontRight { timeStamp value }
+    tirePressureStatusRearLeft { timeStamp value }
+    tirePressureStatusRearRight { timeStamp value }
     doorFrontLeftClosed { value }
     doorFrontRightClosed { value }
     doorRearLeftClosed { value }
@@ -1475,6 +1488,13 @@ type vsValue[T any] struct {
 	TimeStamp string `json:"timeStamp"`
 }
 
+func tireStatusAt(stamps ...string) (at [4]time.Time) {
+	for i, s := range stamps {
+		at[i] = parseGNSSFixTime(s)
+	}
+	return at
+}
+
 // permissiveString accepts string|number|bool|null and stores it as text,
 // so a single Rivian schema flip can't blow up the whole decode.
 type permissiveString string
@@ -1497,6 +1517,20 @@ func (p *permissiveString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// speedMps is the frame's speed in m/s, 0 when it carries none.
+func (d vehicleStateData) speedMps() float64 {
+	v, _ := d.sentSpeed()
+	return v
+}
+
+// sentSpeed is the speed the frame carries; false when it has no number (no field, {} or a null value).
+func (d vehicleStateData) sentSpeed() (float64, bool) {
+	if s := d.VehicleState.GNSSSpeed; s != nil && s.Value != nil {
+		return *s.Value, true
+	}
+	return 0, false
+}
+
 type vehicleStateData struct {
 	VehicleState struct {
 		GNSSLocation struct {
@@ -1504,7 +1538,7 @@ type vehicleStateData struct {
 			Longitude float64 `json:"longitude"`
 			TimeStamp string  `json:"timeStamp"`
 		} `json:"gnssLocation"`
-		GNSSSpeed                       vsValue[float64]          `json:"gnssSpeed"`
+		GNSSSpeed                       *vsValue[*float64]        `json:"gnssSpeed"` // nil, or a nil value: the frame says nothing about speed
 		GNSSBearing                     vsValue[float64]          `json:"gnssBearing"`
 		GNSSAltitude                    vsValue[float64]          `json:"gnssAltitude"`
 		BatteryLevel                    vsValue[float64]          `json:"batteryLevel"`
@@ -1726,7 +1760,7 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 	at := time.Now().UTC()
 	fixAt := parseGNSSFixTime(vs.GNSSLocation.TimeStamp)
 	ps := func(s permissiveString) string { return string(s) }
-	return &State{
+	st := &State{
 		At:                 at,
 		LocationFixAt:      fixAt,
 		VehicleID:          vehicleID,
@@ -1747,7 +1781,7 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 		Latitude:                vs.GNSSLocation.Latitude,
 		Longitude:               vs.GNSSLocation.Longitude,
 		// gnssSpeed is m/s; convert to kph at the boundary.
-		SpeedKph:   vs.GNSSSpeed.Value * 3.6,
+		SpeedKph:   data.speedMps() * 3.6,
 		HeadingDeg: vs.GNSSBearing.Value,
 		AltitudeM:  vs.GNSSAltitude.Value,
 		Locked: aggregateLocked(
@@ -1792,11 +1826,14 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 		TirePressureStatusFR:       ps(vs.TirePressureStatusFrontRight.Value),
 		TirePressureStatusRL:       ps(vs.TirePressureStatusRearLeft.Value),
 		TirePressureStatusRR:       ps(vs.TirePressureStatusRearRight.Value),
+		TireStatusAt:               tireStatusAt(vs.TirePressureStatusFrontLeft.TimeStamp, vs.TirePressureStatusFrontRight.TimeStamp, vs.TirePressureStatusRearLeft.TimeStamp, vs.TirePressureStatusRearRight.TimeStamp),
 		// Charging-context + driver + special-mode + windows are
 		// subscription-only. The REST vehicleState query above
 		// doesn't return them populated; only stateFromVehicleStateData
 		// (ws.go) sets them. Leaving zero here matches that.
-	}, nil
+	}
+	st.markUnreportedClosures(data)
+	return st, nil
 }
 
 // aggregateLocked: locked iff none of vs equals "unlocked". All-empty → locked.

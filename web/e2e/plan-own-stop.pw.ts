@@ -27,7 +27,7 @@ async function open(page: import("@playwright/test").Page, more?: () => Promise<
   await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   const bar = page.locator("[data-plan-bar]");
-  await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+  await bar.getByRole("button", { name: "Add an overnight" }).click();
   await bar.getByPlaceholder("Search city or place…").fill("Mono Lake");
   await page.getByRole("button", { name: /Mono Lake Campground/ }).first().click();
   return bar;

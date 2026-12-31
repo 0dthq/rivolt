@@ -132,7 +132,7 @@ struct ChargingRatesContent: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Currency").themeText(.label)
                 if staticControls {
-                    HStack(spacing: 4) { Text(currency); Image(systemName: "chevron.up.chevron.down").font(.caption2) }
+                    HStack(spacing: 4) { Text(currency); AppIconView(.pickerMenu, size: 13, relativeTo: .caption2) }
                         .themeText(.value, color: Theme.textPrimary).frame(minHeight: 44)
                 } else {
                     Picker("Currency", selection: $currency) {
@@ -174,14 +174,14 @@ struct ChargingRatesContent: View {
             }
         case .saved(let r):
             VStack(alignment: .leading, spacing: 4) {
-                Label("Saved: \(ChargingRatesForm.summary(r))", systemImage: "checkmark.circle")
+                Label { Text("Saved: \(ChargingRatesForm.summary(r))") } icon: { AppIconView(.done, size: 20) }
                     .themeText(.value, color: Theme.textPrimary)
                     .accessibilityLabel("Saved. \(ChargingRatesForm.spokenSummary(r))")
                 Text(ChargingRatesForm.afterSave).themeText(.caption, color: Theme.textTertiary)
             }
         case .failed(let e):
             VStack(alignment: .leading, spacing: 8) {
-                Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
+                Label { Text(e.message) } icon: { AppIconView(.warning, size: 20) }.themeText(.value, color: Theme.estimate)
                 if e == .unknown { Button("Reload", action: onReload).buttonStyle(ThemeSecondaryButtonStyle()) }
             }
         }

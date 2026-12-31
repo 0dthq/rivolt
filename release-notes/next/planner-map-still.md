@@ -1,0 +1,1 @@
+- A press on a stop is no longer lost when the planner map moves to make room above it.

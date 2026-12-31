@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,5 +89,34 @@ func TestChangelogAnswersHEAD(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), ct) {
 			t.Errorf("HEAD %s: %d %q", path, rec.Code, rec.Header().Get("Content-Type"))
 		}
+	}
+}
+
+// The notes are published at the tag, before the release is live: a server lists none later than it runs (the fixture's is v0.36.21).
+func TestChangelogStopsAtTheRunningVersion(t *testing.T) {
+	for version, want := range map[string]int{"0.36.20": 0, "0.36.21": 1, "v0.36.22-rc.1": 1, "dev": 1} {
+		rec := httptest.NewRecorder()
+		New(Deps{Changelog: changelogSource(t, false), Version: version}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/changelog", nil))
+		var out struct {
+			Releases []changelog.Release `json:"releases"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Releases) != want {
+			t.Errorf("running %s: %d releases, want %d (%s)", version, len(out.Releases), want, rec.Body.String())
+		}
+	}
+}
+
+// Prod runs a retagged main build: its stamp is the next dev version, so the deployed image tag decides what is held back.
+func TestChangelogGoesByTheDeployedTag(t *testing.T) {
+	old := imageTagFile
+	t.Cleanup(func() { imageTagFile = old })
+	imageTagFile = filepath.Join(t.TempDir(), "image-tag")
+	if err := os.WriteFile(imageTagFile, []byte("0.36.20\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	New(Deps{Changelog: changelogSource(t, false), Version: "v1.6.0-dev.7+sha-6dc87c0"}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/changelog", nil))
+	if strings.Contains(rec.Body.String(), "v0.36.21") {
+		t.Errorf("a release later than the deployed tag is listed: %s", rec.Body.String())
 	}
 }

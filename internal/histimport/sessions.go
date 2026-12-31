@@ -4,6 +4,8 @@ import (
 	"errors"
 	"math"
 	"time"
+
+	"github.com/apohor/rivolt/internal/soc"
 )
 
 // sessions reads a table with one drive or charge per row.
@@ -91,6 +93,14 @@ func (p *parser) chargeRow(row []string) error {
 	}
 	if c.EndedAt, err = p.when(row, FEnd); err != nil {
 		return p.timeErr(err)
+	}
+	if p.val(row, FChargingSecs) != "" && p.val(row, FChargingStart) != "" && p.val(row, FChargingEnd) != "" {
+		if c.StartedAt, err = p.when(row, FChargingStart); err != nil {
+			return p.timeErr(err)
+		}
+		if c.EndedAt, err = p.when(row, FChargingEnd); err != nil {
+			return p.timeErr(err)
+		}
 	}
 	var energy float64
 	var hasEnergy bool
@@ -215,15 +225,15 @@ func (p *parser) deriveDrive(d *Drive) {
 	if d.AvgSpeedMph == 0 && hours > 0 {
 		d.AvgSpeedMph = d.DistanceMi / hours
 	}
-	if d.EnergyUsedKWh == 0 && p.o.PackKWh > 0 && d.StartSoCPct > d.EndSoCPct {
-		d.EnergyUsedKWh = (d.StartSoCPct - d.EndSoCPct) / 100 * p.o.PackKWh
+	if d.EnergyUsedKWh == 0 && p.o.PackKWh > 0 && soc.Change(d.EndSoCPct, d.StartSoCPct) > 0 {
+		d.EnergyUsedKWh = soc.Change(d.EndSoCPct, d.StartSoCPct) / 100 * p.o.PackKWh
 		d.EnergyEstimated = true
 	}
 }
 
 func (p *parser) deriveCharge(c *Charge) {
-	if c.EnergyAddedKWh == 0 && c.EnergyEstimated && p.o.PackKWh > 0 && c.EndSoCPct > c.StartSoCPct {
-		c.EnergyAddedKWh = (c.EndSoCPct - c.StartSoCPct) / 100 * p.o.PackKWh
+	if c.EnergyAddedKWh == 0 && c.EnergyEstimated && p.o.PackKWh > 0 && soc.Change(c.StartSoCPct, c.EndSoCPct) > 0 {
+		c.EnergyAddedKWh = soc.Change(c.StartSoCPct, c.EndSoCPct) / 100 * p.o.PackKWh
 	} else {
 		c.EnergyEstimated = false
 	}

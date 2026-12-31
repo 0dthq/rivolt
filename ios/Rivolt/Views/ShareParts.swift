@@ -26,8 +26,10 @@ struct ShareParts: Codable, Equatable {
     func isFull(has: ShareParts) -> Bool { Self.all.allSatisfy { !has[keyPath: $0.part] || self[keyPath: $0.part] } }
 
     /// One switch turned. A name or cost left on from another trip is dropped with it when this trip has none: its switch isn't there to see.
-    func turning(_ part: WritableKeyPath<ShareParts, Bool>, _ on: Bool, has: ShareParts) -> ShareParts {
+    /// On a drive, moving any switch leaves Full details: the time of day comes only from that button.
+    func turning(_ part: WritableKeyPath<ShareParts, Bool>, _ on: Bool, has: ShareParts, drive: Bool = false) -> ShareParts {
         var p = self
+        if drive { p.exact = false }
         p.name = name && has.name
         p.cost = cost && has.cost
         p[keyPath: part] = on
@@ -48,19 +50,24 @@ struct ShareParts: Codable, Equatable {
         return "\(has.dropLast().joined(separator: ", ")) and \(last)"
     }
 
+    /// The sentence under a receipt once its map is drawn: a map that carries names says so (the web's words).
+    static func mapSays(_ says: String, named: Bool) -> String {
+        named ? says.replacingOccurrences(of: " The map leaves out", with: " The map names states or larger cities. It leaves out") : says
+    }
+
     /// Why a part that is on is not on the image; nil when nothing is missing ("map", "places", "places and map").
-    static func missingSays(_ missing: String, failed: Bool) -> String? {
+    static func missingSays(_ missing: String, failed: Bool, what: String = "trip") -> String? {
         guard !missing.isEmpty else { return nil }
         let them = missing == "map" ? "it" : "them"
         return failed ? "The \(missing) couldn't be loaded, so the image leaves \(them) out."
-            : "This trip has no \(missing) that can be shared, so the image leaves \(them) out."
+            : "This \(what) has no \(missing) that can be shared, so the image leaves \(them) out."
     }
 }
 
 /// The last choice, on this phone and for this account only: another account on it starts at Private, and so does an unreadable note.
 enum ShareMemory {
-    /// The two images with these choices; each keeps its own.
-    enum Card: String { case trip = "tripCard", receipt = "tripReceipt" }
+    /// The images with these choices; each keeps its own.
+    enum Card: String { case trip = "tripCard", receipt = "tripReceipt", driveReceipt }
 
     private static func key(_ card: Card, _ userID: String) -> String { "rivolt.\(card.rawValue).\(userID)" }
 
@@ -81,20 +88,24 @@ struct ShareChoices: View {
     let has: ShareParts
     /// Why a part that is on is not on the image.
     var missing: String?
+    /// One drive: Full details is the button only, and places are towns (there are no chargers on a drive).
+    var drive = false
     let choose: (ShareParts) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 preset("Private", .priv, on: parts.isPrivate)
-                preset("Full details", .full, on: parts.isFull(has: has))
+                preset("Full details", .full, on: drive ? DriveReceiptLogic.isFull(parts, has: has) : parts.isFull(has: has))
             }
             ForEach(ShareParts.all.filter { has[keyPath: $0.part] }, id: \.key) { p in
-                Toggle(isOn: Binding(get: { parts[keyPath: p.part] }, set: { choose(parts.turning(p.part, $0, has: has)) })) {
-                    Text(p.label).themeText(.value, color: Theme.textPrimary)
+                Toggle(isOn: Binding(get: { parts[keyPath: p.part] }, set: { choose(parts.turning(p.part, $0, has: has, drive: drive)) })) {
+                    Text(drive && p.key == "places" ? "Places: towns" : p.label).themeText(.value, color: Theme.textPrimary)
                 }
                 .tint(Theme.accentButton)
                 .frame(minHeight: 40)
+                // The system switch draws a little past its own frame: keep its edge in line with the boxes and Share.
+                .padding(.trailing, 2)
                 .accessibilityIdentifier("share-part-\(p.key)")
             }
             if let missing {
@@ -116,6 +127,19 @@ struct ShareChoices: View {
     }
 }
 
+/// Light or dark paper (the web's lib/receiptTheme.ts): the one last chosen on this phone; light until one is chosen.
+enum ReceiptTheme: String, CaseIterable {
+    case light, dark
+
+    private static let key = "rivolt.receiptTheme"
+
+    static func remembered(_ defaults: UserDefaults = .standard) -> ReceiptTheme {
+        defaults.string(forKey: key).flatMap(ReceiptTheme.init(rawValue:)) ?? .light
+    }
+
+    func remember(_ defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.key) }
+}
+
 /// The share sheet of a receipt image: the choices and what the image shows, the preview, and Share. The image is made on the phone; it makes no
 /// link and uploads nothing. Nothing can be shared until the preview is the image: while a part is still coming, or the map is being drawn, Share waits.
 struct ReceiptShareSheet<Choices: View>: View {
@@ -125,6 +149,7 @@ struct ReceiptShareSheet<Choices: View>: View {
     let says: String
     let fileName: String
     let previewTitle: String
+    var title = "Share this trip"
     /// Why there is no image. `refused`: for good, so no choices are offered.
     var error: String?
     var refused = false
@@ -135,14 +160,21 @@ struct ReceiptShareSheet<Choices: View>: View {
     @Environment(AppState.self) private var state
 
     /// The picture on screen and the model it was made from; `done` once its map is in (or could not be drawn).
-    private struct Painted { var model: TripReceiptModel; var png: Data; var done: Bool }
+    private struct Painted { var model: TripReceiptModel; var theme: ReceiptTheme; var png: Data; var done: Bool }
     @State private var painted: Painted?
     @State private var unpaintable = false
     /// The last map drawn, kept while other parts change.
-    @State private var map: (segments: [String], picture: ShareBasemap.Picture?)?
+    @State private var map: (segments: [String], theme: ReceiptTheme, names: Bool, picture: ShareBasemap.Picture?)?
+    /// Light or dark paper: the preview is drawn with it, and so is what is shared.
+    @State private var theme = ReceiptTheme.remembered()
 
     /// The preview is the image of the choices as they are now.
-    private var ready: Bool { !waiting && error == nil && model != nil && painted?.model == model && painted?.done == true }
+    private var ready: Bool { !waiting && error == nil && model != nil && painted?.model == model && painted?.theme == theme && painted?.done == true }
+
+    /// The map under the preview carries a state's or a city's name.
+    private var named: Bool { model?.map != nil && map?.segments == model?.map && map?.theme == theme && map?.names == model?.mapNames && map?.picture?.named == true }
+
+    private struct Ask: Equatable { var model: TripReceiptModel?; var theme: ReceiptTheme }
 
     var body: some View {
         NavigationStack {
@@ -150,12 +182,13 @@ struct ReceiptShareSheet<Choices: View>: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if !refused {
                         choices()
+                        paper
                         if error == nil, !unpaintable, !ready { Text("Adding to the image…").themeText(.subline).accessibilityIdentifier("share-waiting") }
-                        if let segments = model?.map, let map, map.segments == segments, map.picture == nil {
+                        if let segments = model?.map, let map, map.segments == segments, map.theme == theme, map.names == model?.mapNames, map.picture == nil {
                             Text("The map couldn't be drawn, so the image shows the route as a line.").themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
                         }
                         if error == nil {
-                            Text("\(says) Made on your device. Nothing is uploaded or posted, and no link is made.")
+                            Text("\(ShareParts.mapSays(says, named: named)) Made on your device. Nothing is uploaded or posted, and no link is made.")
                                 .themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("share-says")
                         }
                     }
@@ -169,10 +202,31 @@ struct ReceiptShareSheet<Choices: View>: View {
             }
             .background(ThemePageBackground().ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { if !refused { share } }
-            .navigationTitle("Share this trip")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(refused ? "Close" : "Cancel") { dismiss() }.accessibilityIdentifier("trip-receipt-close") } }
-            .task(id: model) { await paint() }
+            .task(id: Ask(model: model, theme: theme)) { await paint() }
+        }
+    }
+
+    private var paper: some View {
+        HStack(spacing: 8) {
+            ForEach(ReceiptTheme.allCases, id: \.self) { t in
+                let on = theme == t
+                Button {
+                    theme = t
+                    t.remember()
+                } label: {
+                    Text(t == .light ? "Light" : "Dark").font(Theme.sans(ThemeTokens.typeValue, on ? .semibold : .regular, relativeTo: .body))
+                        .foregroundStyle(on ? Theme.textPrimary : Theme.textBody)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(on ? Theme.accent : Theme.borderStrong, lineWidth: on ? 2 : 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("share-paper-\(t.rawValue)")
+            }
         }
     }
 
@@ -211,21 +265,24 @@ struct ReceiptShareSheet<Choices: View>: View {
 
     private func paint() async {
         guard let model else { return }
+        let theme = theme
         let segments = model.map
-        let known = segments == nil || map?.segments == segments
-        guard let first = TripReceiptCanvas.png(model, basemap: known && segments != nil ? map?.picture : nil) else {
+        let names = model.mapNames
+        let known = segments == nil || (map?.segments == segments && map?.theme == theme && map?.names == names)
+        guard let first = TripReceiptCanvas.png(model, basemap: known && segments != nil ? map?.picture : nil, theme: theme) else {
             unpaintable = true
             return
         }
         unpaintable = false
-        painted = Painted(model: model, png: first, done: known)
+        painted = Painted(model: model, theme: theme, png: first, done: known)
         guard !known, let segments else { return }
         let picture = await ShareBasemap.render(segments: segments, width: Double(TripReceiptCanvas.mapSize.width), height: Double(TripReceiptCanvas.mapSize.height),
-                                                server: state.mapServer, token: state.mapToken)
+                                                server: state.mapServer, token: state.mapToken, light: theme == .light,
+                                                names: names, ways: model.ways?.tags ?? [])
         if Task.isCancelled { return }
-        let final = picture == nil ? nil : TripReceiptCanvas.png(model, basemap: picture)
+        let final = picture == nil ? nil : TripReceiptCanvas.png(model, basemap: picture, theme: theme)
         // No map, or no image with it: the route stays a line, and the sheet says so.
-        map = (segments, final == nil ? nil : picture)
-        painted = Painted(model: model, png: final ?? first, done: true)
+        map = (segments, theme, names, final == nil ? nil : picture)
+        painted = Painted(model: model, theme: theme, png: final ?? first, done: true)
     }
 }

@@ -16,7 +16,7 @@ import (
 func chartGet(t *testing.T, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	handleChartPoints(nil, nil)(w, httptest.NewRequest(http.MethodGet, "/api/chart-points"+query, nil))
+	handleChartPoints(nil, nil, 0)(w, httptest.NewRequest(http.MethodGet, "/api/chart-points"+query, nil))
 	return w
 }
 
@@ -53,6 +53,24 @@ func TestChartPointsRefusesBadWindows(t *testing.T) {
 	}
 	if w := chartGet(t, "?since="+f(-399*24*time.Hour)+"&until="+f(0)+"&vehicle_id=rv-1"); w.Code != http.StatusOK {
 		t.Errorf("a 399-day window: %d", w.Code)
+	}
+}
+
+// Years of days are answered from the first build with full history up, and to no other caller.
+func TestChartPointsFullHistoryBuild(t *testing.T) {
+	const q = "/api/chart-points?since=2020-01-01T00:00:00Z&until=2026-01-01T00:00:00Z"
+	for _, c := range []struct {
+		build    string
+		fullFrom int
+		want     int
+	}{{"200", 200, 200}, {"199", 200, 400}, {"", 200, 400}, {"200", 0, 400}} {
+		req := httptest.NewRequest(http.MethodGet, q, nil)
+		req.Header.Set(appBuildHeader, c.build)
+		w := httptest.NewRecorder()
+		handleChartPoints(nil, nil, c.fullFrom)(w, req)
+		if w.Code != c.want {
+			t.Errorf("build %q, full history from %d: %d, want %d", c.build, c.fullFrom, w.Code, c.want)
+		}
 	}
 }
 

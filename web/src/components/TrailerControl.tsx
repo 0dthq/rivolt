@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { backend, type Drive } from "../lib/api";
 import { driveHasTrailer } from "../lib/drives";
+import { Icon, selectedIcon } from "../icons";
 
 // What the user can say about a drive's trailer: nothing (use what the truck reported), yes, or no.
 type Choice = "auto" | "yes" | "no";
@@ -148,7 +149,7 @@ export function TrailerInline({
                   className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                 >
                   <span>{label}</span>
-                  {value === c && <span aria-hidden>✓</span>}
+                  {value === c && <Icon svg={selectedIcon} />}
                 </button>
               ))}
             </div>

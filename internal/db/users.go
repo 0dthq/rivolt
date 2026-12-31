@@ -525,6 +525,7 @@ func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, er
 		`(SELECT min(created_at) FROM push_notifications WHERE user_id = $1)`,
 		`(SELECT min(episode_started_at) FROM left_open_alerts WHERE user_id = $1)`,
 		`(SELECT min(sent_at) FROM peak_rate_alerts WHERE user_id = $1)`,
+		`(SELECT min(sent_at) FROM trip_tomorrow_alerts WHERE user_id = $1)`,
 		`(SELECT min(short_at) FROM next_stop_alerts WHERE user_id = $1)`,
 	}
 	for _, t := range copies {
@@ -565,6 +566,7 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,
 		`DELETE FROM peak_rate_alerts WHERE user_id = $1 AND sent_at < $2`,
+		`DELETE FROM trip_tomorrow_alerts WHERE user_id = $1 AND sent_at < $2`,
 		`DELETE FROM next_stop_alerts WHERE user_id = $1 AND short_at < $2`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, uid, cutoff); err != nil {

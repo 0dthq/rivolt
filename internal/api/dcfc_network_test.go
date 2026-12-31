@@ -127,6 +127,49 @@ func TestConfirmChargeNetwork(t *testing.T) {
 	}
 }
 
+type fakeUnconfirmer struct {
+	row  *charges.Charge
+	undo int64
+}
+
+func (f *fakeUnconfirmer) UnconfirmNetwork(_ context.Context, _ string, _ float64) (int64, error) {
+	if f.row != nil && f.undo > 0 {
+		f.row.NetworkState = "estimated"
+	}
+	return f.undo, nil
+}
+
+func (f *fakeUnconfirmer) GetByExternalID(context.Context, string) (*charges.Charge, error) {
+	return f.row, nil
+}
+
+func TestUnconfirmChargeNetwork(t *testing.T) {
+	call := func(f *fakeUnconfirmer) int {
+		r := chi.NewRouter()
+		r.Post("/charges/{id}/pricing/unconfirm", handleUnconfirmChargeNetwork(f, nil, nil))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/charges/c-1/pricing/unconfirm", nil))
+		return rec.Code
+	}
+	row := func(state, src string) *charges.Charge {
+		return &charges.Charge{ID: "c-1", CostSource: src, NetworkState: state, StartedAt: time.Now(), EndedAt: time.Now()}
+	}
+	for _, tc := range []struct {
+		name string
+		f    *fakeUnconfirmer
+		want int
+	}{
+		{"undone", &fakeUnconfirmer{row: row("confirmed", "network_estimate"), undo: 1}, http.StatusOK},
+		{"repeat", &fakeUnconfirmer{row: row("estimated", "network_estimate")}, http.StatusOK},
+		{"a typed price", &fakeUnconfirmer{row: row("", "user")}, http.StatusConflict},
+		{"unknown charge", &fakeUnconfirmer{}, http.StatusNotFound},
+	} {
+		if got := call(tc.f); got != tc.want {
+			t.Errorf("%s = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestDecorateChargeNetworkFieldsNull(t *testing.T) {
 	b, _ := json.Marshal(decorateCharge(charges.Charge{ID: "x"}, settings.ChargingConfig{}, nil))
 	var m map[string]any
@@ -141,7 +184,7 @@ func TestDecorateChargeNetworkFieldsNull(t *testing.T) {
 func TestLedger_SummaryToConfirmCounts(t *testing.T) {
 	uid := uuid.New()
 	la := (&fakeLedgerData{}).api(time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC))
-	la.toConfirmCount = func(context.Context, uuid.UUID) (int, int, error) { return 5, 2, nil }
+	la.toConfirmCount = func(context.Context, uuid.UUID, ledger.Config) (int, int, error) { return 5, 2, nil }
 	h := ledgerRouter(la)
 	rec := ledgerGET(t, h, uid, "/api/ledger/summary?months=1")
 	var sum ledgerSummaryResponse
@@ -177,13 +220,24 @@ func TestLedgerReceiptCarriesNetworkState(t *testing.T) {
 }
 
 type fakeApplier struct {
-	calls []string
-	n     int64
+	calls  []string
+	n      int64
+	choice charges.RateChoice
+	err    error
 }
 
-func (f *fakeApplier) ApplyNetworkRate(_ context.Context, slug, network, currency string, rate float64) (int64, error) {
+func (f *fakeApplier) ApplyNetworkRate(_ context.Context, slug, network, currency string, rate float64, choice charges.RateChoice) (string, int64, error) {
 	f.calls = append(f.calls, slug+"|"+network+"|"+currency+"|"+strings.TrimRight(strings.TrimRight(strconvF(rate), "0"), "."))
-	return f.n, nil
+	f.choice = choice
+	return "b1", f.n, f.err
+}
+
+func (f *fakeApplier) PreviewNetworkRate(_ context.Context, slug, network string, rate float64) (charges.RatePreview, error) {
+	return charges.RatePreview{Typical: charges.RateGroup{Count: 2, Before: 63.6, After: 100 * rate}, Token: "t1"}, nil
+}
+
+func (f *fakeApplier) UndoNetworkRate(context.Context, string) (int64, int64, error) {
+	return 2, 1, nil
 }
 
 func strconvF(v float64) string {
@@ -215,6 +269,39 @@ func TestApplyNetworkRate(t *testing.T) {
 	}
 	if len(f.calls) != 1 || f.calls[0] != slug+"|"+name+"|USD|0.55" {
 		t.Errorf("calls = %v, want the user's 0.55 for %s", f.calls, name)
+	}
+
+	// The preview writes nothing and names the rate a yes would use.
+	f = &fakeApplier{}
+	rec := httptest.NewRecorder()
+	applyNetworkRate(f, func(context.Context) []dcfcrates.NetworkOverride {
+		return []dcfcrates.NetworkOverride{{Slug: slug, GuestRate: 0.55}}
+	})(rec, httptest.NewRequest(http.MethodGet, "/charges/apply-rate?network_slug="+slug, nil))
+	for _, want := range []string{`"price_per_kwh":0.55`, `"token":"t1"`, `"count":2`} {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("preview = %d %s, want %s", rec.Code, rec.Body.String(), want)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("preview wrote: %v", f.calls)
+	}
+
+	// The token and the choice reach the store; a changed set is a 409.
+	f = &fakeApplier{err: charges.ErrRateSetChanged}
+	code, _ = run(f, []dcfcrates.NetworkOverride{{Slug: slug, GuestRate: 0.55}}, `{"network_slug":"`+slug+`","token":"t1","include_earlier":true}`)
+	if code != http.StatusConflict || f.choice != (charges.RateChoice{Token: "t1", Earlier: true}) {
+		t.Errorf("stale token = %d, choice %+v", code, f.choice)
+	}
+
+	rec = httptest.NewRecorder()
+	handleUndoApplyRate(f)(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"batch":"3f0c1a52-9a5e-4a0e-8d0a-0f6f3b0f9a11"}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"undone":2`) || !strings.Contains(rec.Body.String(), `"left":1`) {
+		t.Errorf("undo = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	handleUndoApplyRate(f)(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"batch":"x"}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("undo of a bad batch = %d", rec.Code)
 	}
 
 	// Member rate wins when the membership is active, as for one session.

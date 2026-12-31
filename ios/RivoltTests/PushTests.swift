@@ -131,6 +131,29 @@ final class LaunchOrderTests: XCTestCase {
         await launch.value
         state.stopStoreUpdates()
     }
+
+    /// A purchase started in the App Store must not wait for the notification service either: iOS may answer late, or never.
+    func testAPromotedPurchaseStartsWhileTheNotificationServiceIsStillAnswering() async throws {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [LaunchStub.self]
+        let system = HeldSystem()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "rivolt.tests.launch.\(UUID().uuidString)"))
+        let manager = NotificationManager(system: system, defaults: defaults, environment: "sandbox", installID: { "test-install-id" })
+        let state = AppState(tokens: LaunchToken(), defaults: defaults, notifications: manager, session: URLSession(configuration: c))
+        var bought: [String] = []
+        state.promoted.facts = { PromotedFacts(billingEnabled: true, iapAvailable: true, paidViaStripe: false, plan: .free) }
+        state.promoted.buy = { bought.append($0) }
+        state.promoted.say = { _ in }
+        await state.promoted.receive(PromotedIntent(productID: "dev.rivolt.test.pro.month"))  // from the App Store, before sign-in: held
+        let launch = Task { await state.bootstrap() }
+        for _ in 0..<500 where !system.asked || bought.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(system.asked, "the launch got as far as notifications")
+        XCTAssertEqual(bought, ["dev.rivolt.test.pro.month"], "while iOS has not answered")
+        system.release()
+        await launch.value
+        XCTAssertEqual(bought, ["dev.rivolt.test.pro.month"], "and only once")
+        state.stopStoreUpdates()
+    }
 }
 
 @MainActor
@@ -425,6 +448,12 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(on.peakRateKnown && on.onPeakRate)
     }
 
+    func testTripTomorrowIsHiddenUntilTheServerSendsIt() throws {
+        XCTAssertFalse(try decode(#"{"on_charging_done":true}"#).tripTomorrowKnown)
+        let on = try decode(#"{"on_trip_tomorrow":true}"#)
+        XCTAssertTrue(on.tripTomorrowKnown && on.onTripTomorrow)
+    }
+
     func testTireLowIsHiddenUntilTheServerSendsIt() throws {
         let old = try decode(#"{"on_charging_done":true}"#)
         XCTAssertFalse(old.onTireLow)
@@ -443,7 +472,8 @@ final class PushPreferencesTests: XCTestCase {
     }
 
     func testEveryKindHasItsWebWordingAndWireKey() {
-        XCTAssertEqual(PushKind.allCases.count, 6)
+        XCTAssertEqual(PushKind.allCases.count, 7)
+        XCTAssertEqual(PushKind.tripTomorrow.wireKey, "on_trip_tomorrow")
         XCTAssertEqual(PushKind.peakRate.wireKey, "on_peak_rate")
         XCTAssertEqual(PushKind.chargingDone.title, "What a charge cost")
         XCTAssertEqual(PushKind.plugInReminder.wireKey, "on_plug_in_reminder")
@@ -456,6 +486,7 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertEqual(p.onMilestones, true)
         XCTAssertEqual(p.onLeftOpen, true)
         XCTAssertEqual(p.onPeakRate, true)
+        XCTAssertEqual(p.onTripTomorrow, true)
         XCTAssertEqual(p.onTireLow, true)
     }
 }

@@ -221,9 +221,9 @@ type Metrics struct {
 	// WeatherRequestsTotal counts calls to the Open-Meteo forecast and archive APIs (ours or the public one) by endpoint (forecast, archive) and
 	// outcome (ok, error, skipped_old: a self-hosted client declined a time older than its server keeps). No coordinates, no user.
 	WeatherRequestsTotal *prometheus.CounterVec
-	// HandoffGapSeconds is the hand-off gap of a vehicle that changed pods by a release, from the group being released to the first frame on the new
-	// pod, by what the vehicle was doing at that frame (driving, charging, idle). It is two same-clock parts added: the wait (release to acquire,
-	// both the database's clock; HandoffWaitSeconds) and the acquire to the first frame (this pod's clock). The old pod's stop before its release is
+	// HandoffGapSeconds is the hand-off gap of a vehicle that changed pods by a release, from the group being released to the first data on the new
+	// pod (REST seed read or pushed frame), by what the vehicle was doing at that frame (driving, charging, idle). It is two same-clock parts added: the wait (release to acquire,
+	// both the database's clock; HandoffWaitSeconds) and the acquire to the first data (this pod's clock). The old pod's stop before its release is
 	// HandoffStopSeconds; the plan's gate adds the two. A group free for over 10 minutes and expired takeovers are not in it. The gate is its
 	// driving and charging p95.
 	HandoffGapSeconds *prometheus.HistogramVec
@@ -386,7 +386,7 @@ type Metrics struct {
 	NavFramesTotal     *prometheus.CounterVec
 	NavFrameBytesTotal *prometheus.CounterVec
 	// SignupTokenLookupsTotal counts signup link lookups by step (get: the page prefill, post: the sign-up itself) and result (ok, not_found, used, expired, not_approved, canceled, error); SignupMailTotal counts
-	// approval mails by path (admin, auto) and result (sent, failed). No address, token or user label.
+	// sign-up mails by path (admin, auto: the link; existing: "you already have an account") and result (sent, failed). No address, token or user label.
 	SignupTokenLookupsTotal *prometheus.CounterVec
 	SignupMailTotal         *prometheus.CounterVec
 	// NavRejectedTotal counts times the server refused a subscription that carried the navigation topics, which were then dropped. Created at 0.
@@ -703,7 +703,7 @@ func New() *Metrics {
 		}, []string{"state"}),
 		HandoffGapSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "rivolt_handoff_gap_seconds",
-			Help:    "Seconds from the previous holder releasing a vehicle's group to the first frame on the new pod, by state at that frame (driving, charging, idle).",
+			Help:    "Seconds from the previous holder releasing a vehicle's group to the first data on the new pod (REST seed read or pushed vehicleState frame), by state at the first pushed frame (driving, charging, idle).",
 			Buckets: []float64{2, 4, 6, 8, 10, 12, 15, 20, 30, 45, 60, 120},
 		}, []string{"state"}),
 		HandoffWaitSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -872,7 +872,7 @@ func New() *Metrics {
 		}),
 		HistoryImportAttempts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_history_import_attempts_total",
-			Help: "History-import previews of an upload, by source (tezlab, abrp).",
+			Help: "History-import previews of an upload, by source (tezlab, abrp, rivnly, csv).",
 		}, []string{"source"}),
 		HistoryImportRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_history_import_rejected_total",
@@ -1196,7 +1196,7 @@ func New() *Metrics {
 		}, []string{"step", "result"}),
 		SignupMailTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_signup_mail_total",
-			Help: "Signup approval mails by path (admin, auto) and result (sent, failed).",
+			Help: "Sign-up mails by path (admin and auto: the link, existing: the address has an account already) and result (sent, failed).",
 		}, []string{"path", "result"}),
 		NavRejectedTotal: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rivolt_nav_rejected_total",
@@ -1608,7 +1608,7 @@ func New() *Metrics {
 			m.SignupTokenLookupsTotal.WithLabelValues(step, res).Add(0)
 		}
 	}
-	for _, path := range []string{"admin", "auto"} {
+	for _, path := range []string{"admin", "auto", "existing"} {
 		for _, res := range []string{"sent", "failed"} {
 			m.SignupMailTotal.WithLabelValues(path, res).Add(0)
 		}
@@ -1669,7 +1669,7 @@ var IngestMoveReasons = []string{"idle", "awake", "charging", "drive_end", "cap"
 var LeaseShedChoices = []string{"idle", "awake", "deferred"}
 
 // ImportSources are the source label values of the rivolt_history_import_* counters; "unknown" is a refusal before the form named a source.
-var ImportSources = []string{"tezlab", "abrp", "electrafi", "unknown"}
+var ImportSources = []string{"tezlab", "abrp", "rivnly", "csv", "electrafi", "unknown"}
 
 // ImportRejectReasons are the reason label values of rivolt_history_import_rejected_total.
 var ImportRejectReasons = []string{"unknown_header", "bad_row", "size", "parse"}

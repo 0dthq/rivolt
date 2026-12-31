@@ -62,10 +62,10 @@ const qVehicleStateSubscription = `subscription VehicleState($vehicleID: String!
     tirePressureFrontRight { value }
     tirePressureRearLeft { value }
     tirePressureRearRight { value }
-    tirePressureStatusFrontLeft { value }
-    tirePressureStatusFrontRight { value }
-    tirePressureStatusRearLeft { value }
-    tirePressureStatusRearRight { value }
+    tirePressureStatusFrontLeft { timeStamp value }
+    tirePressureStatusFrontRight { timeStamp value }
+    tirePressureStatusRearLeft { timeStamp value }
+    tirePressureStatusRearRight { timeStamp value }
     doorFrontLeftClosed { value }
     doorFrontRightClosed { value }
     doorRearLeftClosed { value }
@@ -394,6 +394,7 @@ func subscriptionTopics(vars map[string]any) int {
 // stay compact while the ws path handles the full field set including
 // tire pressures (which REST can't query).
 func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
+	speed, sentSpeed := data.sentSpeed()
 	vs := data.VehicleState
 	// At = wall clock; LocationFixAt = GPS fix age. See live.go for
 	// the rationale (a stale GNSS timestamp on State.At fragmented
@@ -401,7 +402,7 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 	at := time.Now().UTC()
 	fixAt := parseGNSSFixTime(vs.GNSSLocation.TimeStamp)
 	ps := func(s permissiveString) string { return string(s) }
-	return &State{
+	st := &State{
 		At:              at,
 		LocationFixAt:   fixAt,
 		VehicleID:       vehicleID,
@@ -422,7 +423,8 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		Longitude:               vs.GNSSLocation.Longitude,
 		// gnssSpeed is m/s (standard GNSS) — convert to kph at the boundary.
 		// See live.go for the same fix / rationale.
-		SpeedKph:   vs.GNSSSpeed.Value * 3.6,
+		SpeedKph:   speed * 3.6,
+		speedZero:  sentSpeed && speed == 0,
 		HeadingDeg: vs.GNSSBearing.Value,
 		AltitudeM:  vs.GNSSAltitude.Value,
 		Locked: aggregateLocked(
@@ -466,6 +468,7 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		TirePressureStatusFR:       ps(vs.TirePressureStatusFrontRight.Value),
 		TirePressureStatusRL:       ps(vs.TirePressureStatusRearLeft.Value),
 		TirePressureStatusRR:       ps(vs.TirePressureStatusRearRight.Value),
+		TireStatusAt:               tireStatusAt(vs.TirePressureStatusFrontLeft.TimeStamp, vs.TirePressureStatusFrontRight.TimeStamp, vs.TirePressureStatusRearLeft.TimeStamp, vs.TirePressureStatusRearRight.TimeStamp),
 		// Charging-context: subscription-only fields. The REST
 		// vehicleState query doesn't return these populated.
 		TimeToEndMins:                  vs.TimeToEndOfCharge.Value,
@@ -488,6 +491,8 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		WindowRearLeftClosed:   ps(vs.WindowRearLeftClosed.Value),
 		WindowRearRightClosed:  ps(vs.WindowRearRightClosed.Value),
 	}
+	st.markUnreportedClosures(data)
+	return st
 }
 
 // Compile-time guard — the mutex on LiveClient must be held by the

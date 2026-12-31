@@ -1,0 +1,1 @@
+- iPhone: page titles sit straight on the page without a frame and are one size on every tab, like the website.

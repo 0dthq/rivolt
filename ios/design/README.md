@@ -8,7 +8,8 @@ value it needs, resolved from the web's own CSS for **dark** and **light**:
 - `literals`: colours written straight into a rule or a component: glows, the
   gauge's gradients, card shadows and sheen, the solid bars.
 - `scalars`: type sizes, tracking, spacing, radii, motion, gauge geometry, tab bar.
-- `icons`: the tab bar's own SVG paths.
+- Icons are not tokens: they are the SVG files in `web/src/icons/set`, built into `Rivolt/Icons.xcassets` by
+  `python3 ios/design/generate_icons.py` (`--check` fails when the two differ) and drawn by `AppIconView`.
 
 Each colour carries its CSS `oklch`, an sRGB `hex` (clamped to sRGB) and `alpha`, plus
 the `source` it came from.
@@ -57,7 +58,7 @@ Role names, in case you think in other words: "text" = `textPrimary`, "secondary
 | **Charging-power sparkline** (NowCard) | line `roles.accentFill`, `literals.glowSparkLine`; last point `glowSparkDot` |
 | **Charts** (`components/charts.tsx`, `SocTrendChart.tsx`, `IdleAwakeTile.tsx`, `pages/TruckPage.tsx`) | fixed sRGB, same in both themes: miles per day `literals.chartMilesBar`; charge level `chartSocCharge` (charging) and `chartSocDrive` (driving), limit line `chartSocLimit` dashed 4/3; idle awake `chartIdleAwakeBar`, tile `chartIdleAwakeTile`. Gridlines `roles.border` at 55%; axis text `type.caption` `roles.textTertiary`; numbers tabular, tracking −0.012 em |
 | **Logo and wordmark** (`components/Logo.tsx`, `layout/AppLayout.tsx` header) | colour `roles.brandMark` (emerald-400, light remaps it); 22 pt (`logo.size`); in a 64-unit box: frame inset 4, 56 × 56, corner 12, stroke 3.5, no fill, opacity 0.9 (`logo.frame*`); bolt `brandBolt.path`, filled, solid. "Rivolt" next to it, 8 pt gap, semibold, tracking −0.025 em, `roles.textPrimary`. The web's hover colour (the text turns `accent`) has no iPhone equivalent |
-| **Bottom tab bar** (`layout/TabShell.tsx`) | `literals.bar`, top border 1 px `roles.border`; item height `tabBar.minHeight` (56) + home-indicator inset; icon 22 pt from `icons.paths` (24 × 24, stroke 1.8, round caps and joins, no fill); label `type.caption` weight 500; active `roles.accent`, inactive `roles.textTertiary` |
+| **Bottom tab bar** (`layout/TabShell.tsx`) | `literals.bar`, top border 1 px `roles.border`; item height `tabBar.minHeight` (56) + home-indicator inset; icon 22 pt, `AppIcon.tab*` (the filled `-on` drawing on the active tab); label `type.caption` weight 500; active `roles.accent`, inactive `roles.textTertiary` |
 | **Buttons** | solid: `roles.accentButton` with white text, radius `radius.inner` (8) |
 | **Estimates** (Money, costs) | `roles.estimate`, written with "about" / "(estimate)" as on the web |
 

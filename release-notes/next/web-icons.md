@@ -1,0 +1,1 @@
+- Web: one set of icons in one style across every page.

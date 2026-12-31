@@ -93,7 +93,8 @@ struct NowCard: View {
     }
 
     var body: some View {
-        if v2 { heroV2 } else { classic }
+        Group { if v2 { heroV2 } else { classic } }
+            .onChange(of: tabActive && scenePhase == .active) { _, shown in retry.looked(shown) }
     }
 
     private var classic: some View {
@@ -154,7 +155,7 @@ struct NowCard: View {
     /// The driving graph's numbers; the ring's value is the change's end.
     private var driveModel: NowDriveGraphModel? {
         guard let series = driveSeries, let start = series.startedAt else { return nil }
-        return NowDriveGraphModel.make(samples: series.samples, startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric, asOf: isLive ? nil : asOf)
+        return NowDriveGraphModel.make(samples: LostContact.upToLastSeen(series.samples, until: summary.lastSeenDriving), startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric, asOf: isLive ? nil : asOf)
     }
 
     private var heroV2: some View {
@@ -247,7 +248,7 @@ struct NowCard: View {
                 .accessibilityLabel(spoken)
             case .older:
             VStack(alignment: .leading, spacing: 12) {
-                heroGaugeV2(pictureShown: slot == nil)
+                heroGaugeV2(pictureShown: slot == nil && retry.shows(carURL))
                 // Now keeps the drive's summary (speed, figures, graph with the destination line); the route map and the destination block are Live's,
                 // so the two screens no longer show the same frame. Without a graph the destination is one block of text, no map.
                 if tidy, driving, let trip {
@@ -412,7 +413,7 @@ struct NowCard: View {
                 if (charging || driving) && isLive { PulseDot(pulsing: charging && pulseOn) }
                 Text("Live").font(Theme.sans(ThemeTokens.typeSubline, .medium, relativeTo: .footnote)).foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.textSecondary)
+                AppIconView(.forward, size: 14, relativeTo: .caption).foregroundStyle(Theme.textSecondary)
             }
             // Drawn 30 pt tall so it does not outweigh the chip beside it; the touch area stays 44 pt.
             .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 30)
@@ -447,7 +448,9 @@ struct NowCard: View {
 
     /// The chip already says the state and since when, so the footer shows only when the picture is old or the link is down.
     var freshnessNote: String? {
-        ageOnChip ? nil : (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
+        // A lost drive's chip already says when.
+        let lostSaid = tidy && summary.lastSeenDriving != nil && summary.freshness != .needsReconnect && summary.freshness != .paused
+        return ageOnChip || lostSaid ? nil : (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
     }
 
     /// Added and Cost so far remain while charging; Power and Time left repeat the chip.
@@ -455,31 +458,27 @@ struct NowCard: View {
         charging && (summary.chargeAddedPct != nil || ChargingDetail.make(summary: summary, session: session, charge: charge)?.cost != nil)
     }
 
+    @State private var retry = PictureRetry()
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
+
     private var carURL: URL? { VehiclePicture.forNow(images, kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, light: colorScheme == .light, plugPicture: plugAnim) }
 
-    /// Rivian's picture; with none, or one that fails to load, the drawn truck of the web's Now card (`CarSketch`) takes its place.
+    /// Rivian's picture. With none, or one that fails to load, the card has no picture and keeps no room for one.
+    @ViewBuilder
     private func car(maxHeight: CGFloat) -> some View {
-        Group {
-            if let url = carURL {
-                LoadedPicture(url: url) { phase in
-                    switch phase {
-                    case .loaded(let image): Self.carImage(image, maxHeight: maxHeight)
-                    case .failed: sketch(maxHeight: maxHeight)
-                    case .loading: Color.clear.frame(height: 1)
-                    }
+        if let url = carURL {
+            LoadedPicture(url: url) { phase in
+                switch phase {
+                case .loaded(let image): Self.carImage(image, maxHeight: maxHeight)
+                case .failed: Color.clear.frame(height: 0).onAppear { retry.failed(url) }
+                case .loading: Color.clear.frame(height: 1)
                 }
-            } else {
-                sketch(maxHeight: maxHeight)
             }
+            // Ideal width 0: the picture takes the room it is given and never decides the ring-beside-range fit by its natural width.
+            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .plugPicture(PlugPicture.state(kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, enabled: plugAnim))
         }
-        // Ideal width 0: the picture takes the room it is given and never decides the ring-beside-range fit by its natural width.
-        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .plugPicture(PlugPicture.state(kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, enabled: plugAnim))
-    }
-
-    private func sketch(maxHeight: CGFloat) -> some View {
-        CarSketch(model: vehicle.model, charging: charging)
-            .frame(maxWidth: .infinity, maxHeight: maxHeight, alignment: .leading)
     }
 
     /// Zero ideal width keeps a loaded picture out of ViewThatFits' measurement, so the ring-beside-range form is chosen by the text alone.
@@ -542,7 +541,7 @@ struct NowCard: View {
                 Text(temperaturesLine(outside: outside) ?? " ").themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 if outside, summary.outsideTempC != nil {
                     Button { outsideInfo.toggle() } label: {
-                        Image(systemName: "info.circle").font(.body).foregroundStyle(Theme.textTertiary).frame(width: 44, height: 44)
+                        AppIconView(.info, size: 20).foregroundStyle(Theme.textTertiary).frame(width: 44, height: 44)
                     }
                     .padding(.vertical, -12)
                     .accessibilityLabel("About the outside temperature")
@@ -926,4 +925,14 @@ struct NoDataCard: View {
         .themeCard(padding: 5 * Theme.unit)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// A Now picture that did not load: its place is dropped until another address comes, or Now is looked at again.
+struct PictureRetry {
+    private var lost: URL?
+
+    mutating func failed(_ url: URL) { lost = url }
+    /// Now is looked at, or left: a tab switch only hides the card, so nothing disappears to say so.
+    mutating func looked(_ shown: Bool) { if shown { lost = nil } }
+    func shows(_ url: URL?) -> Bool { url != nil && url != lost }
 }

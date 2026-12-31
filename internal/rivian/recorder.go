@@ -191,6 +191,8 @@ type liveDrive struct {
 	speedN     int
 	// trailer integrates the trailer connector's state over the drive (trailer.go).
 	trailer trailerAcc
+	// pieces is the battery at the end of every whole piece of the drive (drive_pieces.go).
+	pieces pieceMarks
 
 	// locFixes counts the distinct location fixes the drive's driving frames carried (locKey is the last one's key: the GNSS fix
 	// time when the frame has one, else the position). A truck that sends no live location repeats one stale fix, or none, however far
@@ -743,11 +745,7 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// return ok=false so the column lands NULL. The next sample
 		// on the now-warm tile gets a real altitude. We never block
 		// the WS hot path on a network round trip.
-		if m.elevation != nil && (curr.Latitude != 0 || curr.Longitude != 0) {
-			if alt, ok := m.elevation.Lookup(curr.Latitude, curr.Longitude); ok {
-				s.AltitudeM = &alt
-			}
-		}
+		s.AltitudeM = storedAltitude(m.elevation, curr)
 		// Tire pressure: persist the minimum of the four corners
 		// (in bar). Drop zeros — the gateway emits 0 when the
 		// TPMS sensor hasn't been polled recently or after a
@@ -945,7 +943,7 @@ func (s *liveSessions) lifecycleView(curr *State, m *StateMonitor) *State {
 	if !isDrivingGear(curr.Gear) || !(isChargingCS(curr.ChargerState) && s.plugged(curr)) {
 		return curr
 	}
-	moving := curr.SpeedKph*kphToMi > driveCloseSpeedMph
+	moving := max(curr.SpeedKph, curr.heldKph)*kphToMi > driveCloseSpeedMph
 	if c := s.charge; c != nil && c.startOdoMi > 0 && curr.OdometerKm > 0 &&
 		curr.OdometerKm*kmToMi-c.startOdoMi >= switchMovedMi {
 		moving = true
@@ -1073,6 +1071,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 				noteRoutePointRefused("fix_offglobe", s.drive.id)
 			}
 		}
+		s.drive.notePieces()
 		m.upsertLiveDrive(ctx, curr.VehicleID, s.drive)
 		return s.drive.number
 	}
@@ -1105,6 +1104,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			}
 			s.drive.endOdoMi = odoMi
 		}
+		s.drive.notePieces()
 		s.drive.noteMotion(curr)
 		// A driving frame cancels any pending (uncorroborated) close —
 		// the P that started it was a phantom blip.
@@ -2860,4 +2860,19 @@ func (m *StateMonitor) seedGearOnly(curr *State, s *liveSessions) bool {
 			"vehicle", shortVehicle(curr.VehicleID), "gear", curr.Gear)
 	}
 	return true
+}
+
+// storedAltitude is the altitude a sample keeps: the terrain lookup's, or a simulated drive's own where the lookup has none. A truck's own
+// figure is not kept.
+func storedAltitude(elevation ElevationLookup, curr *State) *float64 {
+	if elevation != nil && (curr.Latitude != 0 || curr.Longitude != 0) {
+		if alt, ok := elevation.Lookup(curr.Latitude, curr.Longitude); ok {
+			return &alt
+		}
+	}
+	if curr.SampleAltitude {
+		alt := curr.AltitudeM
+		return &alt
+	}
+	return nil
 }

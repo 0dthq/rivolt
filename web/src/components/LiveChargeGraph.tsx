@@ -77,7 +77,8 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
   return { open, startedMs, pending, failed, waited, kept, ...data };
 }
 
-export function LiveChargeGraph({ vehicleId }: { vehicleId: string }) {
+// `packShown`: the page already gives the battery's temperature, from the truck's own state; one value, in one place.
+export function LiveChargeGraph({ vehicleId, packShown = false }: { vehicleId: string; packShown?: boolean }) {
   const { temperatureUnit } = usePreferences();
   const { open, ...data } = useOpenChargeSeries(vehicleId);
   if (!open || data.soc.length < 2) return null;
@@ -87,12 +88,12 @@ export function LiveChargeGraph({ vehicleId }: { vehicleId: string }) {
   const fmt = (c: number | undefined) => formatTemperature(c ?? null, temperatureUnit, 0);
 
   return (
-    <div data-testid="live-charge-graph" className="mt-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3">
+    <div data-testid="live-charge-graph" className="mt-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="text-[11px] uppercase tracking-wide text-neutral-400">This charge so far</div>
-        {data.pack ? (
-          <div data-testid="live-pack-temp" className="text-xs text-neutral-300" title="Battery pack temperature: average, with the coolest and warmest cell group">
-            <span className="text-neutral-500">Pack </span>
+        {data.pack && !packShown ? (
+          <div data-testid="live-pack-temp" className="text-xs text-neutral-300" title="Battery temperature: average, with the coolest and warmest cell group">
+            <span className="text-neutral-500">Battery temperature </span>
             <span className="tabular-nums font-medium text-neutral-100">{fmt(data.pack.avg)}</span>
             {data.pack.min !== undefined && data.pack.max !== undefined && data.pack.max !== 0 ? (
               <span className="tabular-nums text-neutral-500"> · {fmt(data.pack.min)} to {fmt(data.pack.max)}</span>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
-
-const DISMISS_KEY = "rivolt:ios-install-banner:dismissed";
+import { Icon, closeIcon, installAppIcon } from "../icons";
+import { backend } from "../lib/api";
+import { INSTALL_BANNER_SEEN, markInstallBannerSeen } from "../lib/installBanner";
 
 // IOSInstallBanner nudges iPhone Safari users to add Rivolt to the
 // home screen. Web Push on iOS requires the PWA to be installed
@@ -15,44 +17,43 @@ const DISMISS_KEY = "rivolt:ios-install-banner:dismissed";
 //   - not iOS Safari (other platforms don't have the requirement)
 //   - already running in standalone PWA mode (navigator.standalone)
 //   - it has been shown before, or the user dismissed it
+//   - no truck is connected yet: a new account has something else to do first
+//   - the person came from the iPhone app (AppSignup marks it seen)
 //   - the screen is not Now
+function wanted(): boolean {
+  // iOS Safari detection. iPadOS 13+ reports as MacIntel + touch,
+  // so include that path too.
+  const ua = navigator.userAgent;
+  const isIPad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!/iPhone|iPod/i.test(ua) && !isIPad) return false;
+  // Already installed? matchMedia is the modern way; navigator.standalone is iOS's own.
+  if ((navigator as Navigator & { standalone?: boolean }).standalone) return false;
+  if (window.matchMedia?.("(display-mode: standalone)").matches) return false;
+  try {
+    return localStorage.getItem(INSTALL_BANNER_SEEN) !== "1";
+  } catch {
+    return true; // private-mode storage
+  }
+}
+
 export default function IOSInstallBanner() {
-  const [visible, setVisible] = useState(false);
+  const [open, setOpen] = useState(wanted);
   const onNow = useLocation().pathname === "/";
+  // Shares its cache with the page's own status query.
+  const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus(), staleTime: 30_000, enabled: open && onNow });
+  const visible = open && onNow && !!status.data?.authenticated;
 
+  // Seen now: it does not come back on a later visit.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    // iOS Safari detection. iPadOS 13+ reports as MacIntel + touch,
-    // so include that path too.
-    const ua = navigator.userAgent;
-    const isIPhone = /iPhone|iPod/i.test(ua);
-    const isIPad =
-      /iPad/i.test(ua) ||
-      (navigator.platform === "MacIntel" && (navigator as Navigator & { maxTouchPoints?: number }).maxTouchPoints! > 1);
-    if (!isIPhone && !isIPad) return;
-    // Already installed?
-    const nav = navigator as Navigator & { standalone?: boolean };
-    if (nav.standalone) return;
-    // matchMedia is the modern way; fallback is the legacy
-    // navigator.standalone above (which is iOS-specific).
-    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return;
-    // Shown or dismissed before?
-    try {
-      if (localStorage.getItem(DISMISS_KEY) === "1") return;
-      // Seen now: it does not come back on a later visit.
-      localStorage.setItem(DISMISS_KEY, "1");
-    } catch {
-      /* private-mode storage; ignore */
-    }
-    setVisible(true);
-  }, []);
+    if (visible) markInstallBannerSeen();
+  }, [visible]);
 
-  if (!visible || !onNow) return null;
+  if (!visible) return null;
 
   return (
     <div className="sticky top-0 z-1200 border-b border-emerald-900/60 bg-emerald-950">
       <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 text-xs text-emerald-100">
-        <span aria-hidden>📲</span>
+        <Icon svg={installAppIcon} />
         <span className="flex-1 leading-snug">
           For push notifications and a real app feel, tap{" "}
           <strong className="text-emerald-200">Share</strong> →{" "}
@@ -60,18 +61,11 @@ export default function IOSInstallBanner() {
         </span>
         <button
           type="button"
-          onClick={() => {
-            try {
-              localStorage.setItem(DISMISS_KEY, "1");
-            } catch {
-              /* ignore */
-            }
-            setVisible(false);
-          }}
+          onClick={() => setOpen(false)}
           className="rounded-sm px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 hover:text-emerald-100"
           aria-label="Dismiss"
         >
-          ✕
+          <Icon svg={closeIcon} />
         </button>
       </div>
     </div>

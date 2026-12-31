@@ -44,6 +44,35 @@ func Clean(raw string) string {
 	return u.String()
 }
 
+// EnvProviderToken is App Store Connect's provider token (digits, public: it is part of every campaign link).
+const EnvProviderToken = "RIVOLT_IOS_APP_PT"
+
+var providerToken = regexp.MustCompile(`^\d{1,12}$`)
+
+// The places Rivolt links to the app from. Fixed: never a name taken from a request. Apple shows a campaign only after five
+// downloads, so there are few. The web's copy is web/src/lib/appLink.ts.
+var campaigns = map[string]bool{"site": true, "trip": true, "short": true, "setup": true}
+
+// ProviderToken is the configured token, or "" when unset or not digits.
+func ProviderToken() string {
+	if t := strings.TrimSpace(os.Getenv(EnvProviderToken)); providerToken.MatchString(t) {
+		return t
+	}
+	return ""
+}
+
+// Campaign is the link marked as an App Store campaign link (developer.apple.com, "Campaign links"), so App Store Connect can say
+// which place a download came from. The link comes back unchanged without a token, for TestFlight and for a name not in the list;
+// an unacceptable link comes back as "".
+func Campaign(link, name string) string {
+	link = Clean(link)
+	pt := ProviderToken()
+	if link == "" || pt == "" || !campaigns[name] || AppStoreID(link) == "" {
+		return link
+	}
+	return link + "?" + url.Values{"pt": {pt}, "ct": {name}, "mt": {"8"}}.Encode()
+}
+
 // AppStoreID is the numeric app id of an apps.apple.com link ("" for TestFlight or anything
 // else), for the Smart App Banner.
 func AppStoreID(link string) string {

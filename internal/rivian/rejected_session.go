@@ -7,6 +7,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/soc"
 )
 
 // Rejected live sessions (overlap guard, migrations 0041/0043).
@@ -59,7 +60,7 @@ func trimDrive(row *drives.Drive, t *sessionTrim, packKWh float64) {
 	if t.startSoC > 0 {
 		row.StartSoCPct = t.startSoC
 		row.EnergyUsedKWh = 0
-		if used := t.startSoC - row.EndSoCPct; used > 0 && packKWh > 0 {
+		if used := soc.Change(row.EndSoCPct, t.startSoC); used > 0 && packKWh > 0 {
 			row.EnergyUsedKWh = used / 100 * packKWh
 		}
 	}

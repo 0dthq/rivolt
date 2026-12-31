@@ -22,7 +22,13 @@ func handleAdminDeployConfig(d *sql.DB) http.HandlerFunc {
 			serverError(w, r, "admin deploy config", err)
 			return
 		}
+		expected, err := deployconfig.ReadExpected(deployconfig.ExpectedDir)
+		if err != nil {
+			serverError(w, r, "admin deploy config: expected", err)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
+			"expected": expected, "expected_release": deployconfig.ReadRelease(deployconfig.ExpectedDir),
 			"reports": reports, "keep_days": int(deployconfig.Keep.Hours() / 24), "max": deployconfig.MaxReports,
 		})
 	}

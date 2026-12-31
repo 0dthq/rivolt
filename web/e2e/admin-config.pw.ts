@@ -14,6 +14,8 @@ const ago = (ms: number) => new Date(e2eNow() - ms).toISOString();
 const mk = (id: string, name: string, role = "user") => ({ id, username: `${name.toLowerCase()}@example.com`, email: `${name.toLowerCase()}@example.com`, display_name: name, role, disabled: false, created_at: ago(900 * H), vehicle_count: 1, drive_count: 1, import_count: 0, rivian_connected: true, needs_reauth: false });
 const U1 = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-222222222222";
 const USERS = [mk(U1, "Owner", "admin"), mk(U2, "Ann")];
+const truck = (rivian_id: string, user_id: string, model: string, model_year: number) => ({ id: `v-${rivian_id}`, rivian_id, user_id, model, model_year, created_at: ago(900 * H), streaming: true, open_charge: false, driving: false, sleep_safe: false, quiet: false });
+const TRUCKS = [truck("01-000000001", U1, "R1S", 2023), truck("01-000000002", U2, "R1T", 2022)];
 // A version with microseconds, as Postgres keeps it: a JS Date would drop the last three digits.
 const V = "2026-12-01T10:00:00.123456Z";
 
@@ -24,14 +26,14 @@ const ITEMS = () => [
   { ...base, name: "rivian_receipts", label: "Rivian charging receipts", group: "Features", description: "Syncs what Rivian billed.", shape: "audience", value: { all: true, note: "x" }, effective: { all: true }, warnings: ['json: unknown field "note"'] },
   { ...base, name: "dcfc_auto_network", label: "DC fast charge network detection", group: "Features", description: "Detects the network.", shape: "audience", value: { users: [U2] }, effective: { users: [U2] } },
   // Doesn't decode: the code reads it as off.
-  { ...base, name: "sleep_safe_vehicles", label: "Sleep-safe vehicles", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", shape: "vehicle_set", value: { all: "yes" }, effective: {}, malformed: true, updated_by: "psql" },
-  { ...base, name: "wake_safety", label: "Wake safety (battery drain experiment)", group: "Vehicles", description: "Experiment switches.", affects: "vehicles", shape: "wake_safety", value: { hold_max: "3h" }, effective: { capture_off: {}, rest_quiet: {}, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "2h0m0s" }, warnings: ["hold_max: must be between 5m0s and 2h0m0s"] },
+  { ...base, name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", shape: "vehicle_set", value: { all: "yes" }, effective: {}, malformed: true, updated_by: "psql" },
+  { ...base, name: "wake_safety", label: "Don't ask Rivian while a truck sleeps", group: "Vehicles", description: "Skips the check while asleep.", affects: "vehicles", shape: "wake_safety", value: { rest_quiet: { vehicles: ["01-000000001", "01-000000099"] } }, effective: { capture_off: {}, rest_quiet: { vehicles: ["01-000000001", "01-000000099"] }, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "30m0s" } },
   { ...base, name: "inactive_account_purge", label: "Inactive account purge", group: "Accounts", description: "Deletes accounts.", risk: "high", shape: "inactive_purge", value: { dry_run: true, all: true }, effective: { dry_run: true, all: true } },
 ];
 
 type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string; revert_of?: number } };
 
-type Opts = { extra?: Record<string, unknown>[]; conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean; to?: string; audit?: unknown[]; history?: Record<string, unknown> };
+type Opts = { extra?: Record<string, unknown>[]; conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; to?: string; audit?: unknown[]; history?: Record<string, unknown> };
 async function open(page: Page, opts: Opts = {}) {
   const puts: Put[] = [];
   const items = ITEMS() as Record<string, unknown>[];
@@ -41,16 +43,14 @@ async function open(page: Page, opts: Opts = {}) {
     if (i >= 0) items[i] = x;
     else items.push(x);
   }
-  if (opts.wakeCaps) {
-    Object.assign(items.find((x) => x.name === "wake_safety")!, {
-      value: { Hold_Max: "1h" },
-      effective: { capture_off: {}, rest_quiet: {}, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "1h0m0s" },
-      warnings: undefined,
-    });
-  }
   if (opts.purgeOff) Object.assign(items.find((x) => x.name === "inactive_account_purge")!, { value: {}, effective: {} });
   await stubApi(page);
   await stubAdminUsers(page, USERS);
+  // Two pages, so the picker is shown to follow the cursor.
+  await page.route("**/api/admin/vehicles?*", (r) => {
+    const after = new URL(r.request().url()).searchParams.get("after");
+    return r.fulfill({ json: after ? { vehicles: TRUCKS.slice(1) } : { vehicles: TRUCKS.slice(0, 1), next: "p2" } });
+  });
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: opts.audit ?? [], next_before: null } }));
   await page.route("**/api/admin/config/history/*", (r) => {
     const h = opts.history?.[new URL(r.request().url()).pathname.split("/").pop()!];
@@ -66,9 +66,6 @@ async function open(page: Page, opts: Opts = {}) {
     // Like the server: a save with a version that is no longer the row's is refused.
     if (!opts.conflict && body.if_updated_at !== (it.updated_at ?? "")) {
       return r.fulfill({ status: 409, json: { error: "someone changed this setting after you loaded it; review the current value", current: it } });
-    }
-    if (name === "wake_safety" && (body.value as { hold_max?: string }).hold_max === "3h") {
-      return r.fulfill({ status: 400, json: { error: "invalid value: hold_max: must be between 5m0s and 2h0m0s" } });
     }
     if (opts.conflict) {
       const current = { ...it, value: {}, effective: {}, updated_at: "2026-12-01T11:00:00.654321Z" };
@@ -149,16 +146,42 @@ test("a high-risk setting needs its name typed", async ({ page }) => {
   expect(puts).toEqual([{ name: "inactive_account_purge", body: { value: { all: true }, if_updated_at: V, confirm: "inactive_account_purge" } }]);
 });
 
-test("an unreadable value can be replaced; vehicle ids are typed one per line", async ({ page }) => {
+test("an unreadable value can be replaced; trucks are picked by owner and model", async ({ page }) => {
   const puts = await open(page);
   const r = row(page, "sleep_safe_vehicles");
-  await r.getByRole("button", { name: "Change Sleep-safe vehicles" }).click();
-  await r.getByRole("textbox", { name: "Vehicles: vehicle ids" }).fill("01-000000002\n01-000000001\n01-000000002");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("radio", { name: "Only the trucks I pick" })).toBeChecked();
+  await r.getByRole("searchbox", { name: "Search trucks for Let parked trucks sleep" }).fill("r1t");
+  await expect(r.getByRole("checkbox")).toHaveCount(1);
+  await r.getByRole("checkbox", { name: "Ann · R1T 2022" }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText(["Vehicles: No vehiclesVehicles: 2 vehicleschanges", "Vehicles added: 01-000000001, 01-000000002changes"]);
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Trucks: No trucksTrucks: 1 truckchanges", "Trucks added: Ann · R1T 2022changes"]);
   await r.getByRole("button", { name: "Save change" }).click();
-  await expect(r.locator("[data-setting-state]")).toHaveText("2 vehicles");
-  expect(puts[0].body.value).toEqual({ vehicles: ["01-000000001", "01-000000002"] });
+  await expect(r.locator("[data-setting-state]")).toHaveText("1 truck");
+  expect(puts[0].body.value).toEqual({ vehicles: ["01-000000002"] });
+});
+
+test("every truck, except the ones picked: new trucks are covered, and a truck that is gone can be taken out", async ({ page }) => {
+  const puts = await open(page, { extra: [{ name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", risk: "normal", editable: true, shape: "vehicle_set", value: { all: true, except: ["01-000000099"] }, effective: { all: true, except: ["01-000000099"] }, updated_at: V }] });
+  // The state line reads the same before and after this save: a slow one shows the test waits for the save itself.
+  await page.route("**/api/admin/config/flags/*", async (x) => { await new Promise((ok) => setTimeout(ok, 800)); await x.fallback(); });
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("radio", { name: "Every truck, except…" })).toBeChecked();
+  // Its row is there only while it is picked: unticking takes it off the list.
+  await r.getByRole("checkbox", { name: "A removed truck (01-000000099)" }).click();
+  await expect(r.getByRole("checkbox", { name: /A removed truck/ })).toHaveCount(0);
+  await r.getByRole("checkbox", { name: "Owner · R1S 2023" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("tr[data-changed]")).toHaveText([/Except removed: 01-000000099/, "Except added: Owner · R1S 2023changes"]);
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect(r.locator("[data-setting-state]")).toHaveText("Every truck, except 1 truck");
+  // The state line reads the same before and after the save, so the row says that the change went through.
+  await expect(r.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(r.getByRole("status")).toHaveText("Saved.");
+  expect(puts[0].body.value).toEqual({ all: true, except: ["01-000000001"] });
 });
 
 test("a change made meanwhile is refused and shown, never overwritten", async ({ page }) => {
@@ -174,32 +197,41 @@ test("a change made meanwhile is refused and shown, never overwritten", async ({
   expect(puts[0].body.if_updated_at).toBe(V);
 });
 
-test("wake safety shows the clamped hold and the server's refusal of an out-of-range one", async ({ page }) => {
+test("don't-ask-while-asleep is one row of trucks, changed like the sleep setting; a removed truck is named as one", async ({ page }) => {
   const puts = await open(page);
   const r = row(page, "wake_safety");
-  // Stored as 3h, applied as 2h: the page shows what is applied, and says why.
-  await expect(r.locator("[data-setting-state]")).toHaveText("Off");
-  await expect(r.locator("[data-setting-warning]")).toContainText("hold_max");
-  await r.getByRole("button", { name: /^Change Wake safety/ }).click();
-  await expect(r.getByRole("textbox", { name: /Longest hold/ })).toHaveValue("2h0m0s");
-  await r.getByRole("checkbox", { name: "Every vehicle" }).nth(2).check();
-  await r.getByRole("textbox", { name: /Longest hold/ }).fill("3h");
-  await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText([
-    "Hold the subscription while asleep: No vehiclesHold the subscription while asleep: Every vehiclechanges",
-    "Longest hold: 2h0m0sLongest hold: 3hchanges",
-  ]);
-  await r.getByRole("button", { name: "Save change" }).click();
-  await expect(r.getByRole("alert")).toContainText("hold_max: must be between");
-  await r.getByRole("textbox", { name: /Longest hold/ }).fill("1h");
+  await expect(r.locator("[data-setting-state]")).toHaveText("1 truck, and 1 removed truck");
+  await r.getByRole("button", { name: "Change Don't ask Rivian while a truck sleeps" }).click();
+  await expect(r.getByRole("radio", { name: "Only the trucks I pick" })).toBeChecked();
+  await expect(r.getByRole("checkbox", { name: "Owner · R1S 2023" })).toBeChecked();
+  await expect(r.getByRole("checkbox", { name: "A removed truck (01-000000099)" })).toBeChecked();
+  await expect(r.getByRole("textbox")).toHaveCount(0);
+  await r.getByRole("checkbox", { name: "Ann · R1T 2022" }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
   await r.getByRole("button", { name: "Save change" }).click();
-  await expect(r.locator("[data-setting-state]")).toHaveText("Hold the subscription while asleep: Every vehicle");
-  // The check interval was never set: it stays the default, not written into the stored value.
-  expect(puts.map((p) => p.body.value)).toEqual([
-    { hold_asleep: { all: true }, hold_max: "3h" },
-    { hold_asleep: { all: true }, hold_max: "1h" },
-  ]);
+  await expect(r.getByRole("status")).toHaveText("Saved.");
+  await expect(r.locator("[data-setting-state]")).toHaveText("2 trucks, and 1 removed truck");
+  expect(puts.map((p) => p.body.value)).toEqual([{ rest_quiet: { vehicles: ["01-000000001", "01-000000002", "01-000000099"] } }]);
+});
+
+test("reverting a change that only touched retired switches says so; a save that drops a stored timing lists it", async ({ page }) => {
+  const same = { vehicles: ["01-000000001"] };
+  const stored = { rest_quiet: same, hold_max: "45m" };
+  const effective = { capture_off: {}, rest_quiet: same, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "45m0s" };
+  const item = { ...(ITEMS() as Record<string, unknown>[]).find((x) => x.name === "wake_safety")!, value: stored, effective };
+  const before = { rest_quiet: same };
+  await open(page, {
+    to: "/admin/settings?revert=42", extra: [item],
+    history: { "42": { audit_id: 42, name: "wake_safety", at: "2026-12-01T09:00:00Z", before, before_missing: false, before_effective: { ...effective, hold_max: "30m0s" }, after: stored, changed_since: false, item } },
+  });
+  const r = row(page, "wake_safety");
+  await expect(r.locator("[data-setting-revert]")).toContainText("That change only touched switches that are retired, so there is nothing to revert.");
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
+  await r.getByRole("button", { name: "Close" }).click();
+  await r.getByRole("button", { name: "Change Don't ask Rivian while a truck sleeps" }).click();
+  await r.getByRole("checkbox", { name: "Ann · R1T 2022" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("[data-setting-review] tr[data-changed]").filter({ hasText: "Retired timings" })).toHaveText(/Retired timings: stored\s*Retired timings: removed/);
 });
 
 test("a save carries the version the editor opened with, even after the list reloads", async ({ page }) => {
@@ -297,18 +329,6 @@ test("focus returns to Review change… after Back or Cancel, and to Change… a
   await p.getByRole("button", { name: "Review change…" }).click();
   await p.locator("[data-typed-confirm]").getByRole("button", { name: "Cancel" }).click();
   await expect(p.getByRole("button", { name: "Review change…" })).toBeFocused();
-});
-
-test("a wake duration stored with other capitals is kept, not dropped", async ({ page }) => {
-  const puts = await open(page, { wakeCaps: true });
-  const r = row(page, "wake_safety");
-  await r.getByRole("button", { name: /^Change Wake safety/ }).click();
-  await expect(r.getByRole("textbox", { name: /Longest hold/ })).toHaveValue("1h0m0s");
-  await r.getByRole("checkbox", { name: "Every vehicle" }).nth(2).check();
-  await r.getByRole("button", { name: "Review change…" }).click();
-  await r.getByRole("button", { name: "Save change" }).click();
-  await expect.poll(() => puts.length).toBe(1);
-  expect(puts[0].body.value).toEqual({ hold_asleep: { all: true }, hold_max: "1h0m0s" });
 });
 
 // Revert from the audit log: a settings change whose value before is kept shows Revert…, which opens that
@@ -439,11 +459,11 @@ test("the status line names an unreadable setting first and its button opens tha
   const line = page.locator("[data-admin-settings] [data-status-line]");
   await expect(line).toHaveAttribute("data-status-line", "unknown");
   await expect(line.getByRole("heading")).toHaveText("1 setting's stored value can't be read");
-  await expect(line).toContainText("Sleep-safe vehicles: the running code doesn't use it.");
-  await line.getByRole("button", { name: "Fix Sleep-safe vehicles" }).click();
+  await expect(line).toContainText("Let parked trucks sleep: the running code doesn't use it.");
+  await line.getByRole("button", { name: "Fix Let parked trucks sleep" }).click();
   await expect(page).toHaveURL(/\?edit=sleep_safe_vehicles$/);
   await expect(row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" })).toBeVisible();
-  await expect(line.getByRole("button", { name: "Fix Sleep-safe vehicles" })).toHaveCount(0);
+  await expect(line.getByRole("button", { name: "Fix Let parked trucks sleep" })).toHaveCount(0);
   await row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/settings$/); // closing takes ?edit off
 });
@@ -473,4 +493,48 @@ test("with every setting readable and calls flowing, the line is OK", async ({ p
   const line = page.locator("[data-admin-settings] [data-status-line]");
   await expect(line).toHaveAttribute("data-status-line", "ok");
   await expect(line.getByRole("heading")).toHaveText(`All ${items.length} settings read cleanly`);
+});
+
+test("a truck two accounts share is one row naming both", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/admin/vehicles?*", (r) => r.fulfill({ json: { vehicles: [...TRUCKS, { ...TRUCKS[0], id: "v-shared", user_id: U2 }] } }));
+  await page.reload(); // the rows read the truck list when the page opens
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("checkbox")).toHaveCount(2);
+  await r.getByRole("checkbox", { name: "Ann, Owner · R1S 2023" }).check();
+  await expect(r.getByText("1 selected")).toBeVisible();
+});
+
+test("the truck picker and the Vehicles page keep their own lists: moving between them by the menu breaks neither", async ({ page }) => {
+  await open(page, { to: "/admin/fleet/vehicles" });
+  await expect(page.locator("[data-admin-vehicles]")).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).first().click();
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("checkbox", { name: "Owner · R1S 2023" })).toBeVisible();
+  await page.getByRole("link", { name: "Fleet", exact: true }).first().click();
+  await page.getByRole("link", { name: "Vehicles", exact: true }).first().click();
+  await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toBeVisible();
+});
+
+test("Saved. goes when the editor is opened again, by any button", async ({ page }) => {
+  const items = MOVED().map((x) => (x.name === "rivian_upstream_paused" ? { ...x, value: { paused: true }, effective: { paused: true } } : x));
+  await open(page, { extra: items });
+  const ks = row(page, "rivian_upstream_paused");
+  await ks.getByRole("button", { name: "Change Rivian kill switch" }).click();
+  await ks.getByRole("textbox", { name: /Reason/ }).fill("Rivian is blocking us");
+  await ks.getByRole("button", { name: "Review change…" }).click();
+  await ks.locator("[data-typed-confirm] input").fill("rivian_upstream_paused");
+  await ks.getByRole("button", { name: "Save change" }).click();
+  await expect(ks.getByRole("status")).toHaveText("Saved.");
+  // Fix the unreadable setting first, so the status line turns to the kill switch.
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await r.getByRole("checkbox", { name: "Owner · R1S 2023" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await r.getByRole("button", { name: "Save change" }).click();
+  await page.getByRole("button", { name: "Resume Rivian calls…" }).click();
+  await ks.getByRole("button", { name: "Close" }).click();
+  await expect(ks.getByRole("status")).toHaveCount(0);
 });

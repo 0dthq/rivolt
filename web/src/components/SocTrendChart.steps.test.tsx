@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { SocTrendChart, boxesMeet, limitLabelAt, limitSteps, textBox } from "./SocTrendChart";
+import { SocTrendChart, boxesMeet, limitSteps, textBox } from "./SocTrendChart";
 
 const DAY = 86_400_000;
 const OCT = new Date(2026, 9, 1).getTime();
@@ -63,7 +63,7 @@ describe("SocTrendChart", () => {
     expect(container.querySelector("[data-testid='soc-max']")!.textContent).toBe("97% · Oct 9");
     expect(container.querySelector("[data-testid='soc-min']")!.textContent).toBe("3% · Oct 12");
     const limit = container.querySelector("[data-testid='soc-limit']")!;
-    expect(limit.textContent).toBe("Limit 70%");
+    expect(limit.textContent).toBe("70%");
     expect(limit.querySelectorAll("line")).toHaveLength(1);
     // It runs from the last limit change to now, not across the whole month.
     const line = limit.querySelector("line")!;
@@ -73,7 +73,7 @@ describe("SocTrendChart", () => {
     // No legend, no bars or strip.
     expect(container.querySelector("[data-soc-legend]")).toBeNull();
     expect(container.querySelector("[data-band]")).toBeNull();
-    expect(container.querySelector("[data-soc-caption]")!.textContent).toBe("Band: each day’s range · line: end of day · ticks: charged");
+    expect(container.querySelector("[data-soc-caption]")!.textContent).toBe("Band: each day’s range · line: end of day · ticks: charged · orange: charge limit");
     // One sentence for a screen reader.
     expect(container.querySelector("svg[role='img']")!.getAttribute("aria-label")).toMatch(/^Battery level by day\. \d+ days with readings\. Lowest 3 percent on Oct 12; highest 97 percent on Oct 9\./);
   });
@@ -81,7 +81,7 @@ describe("SocTrendChart", () => {
   it("a past month names the last limit known in it, and none when there isn't one", () => {
     vi.useFakeTimers({ now: new Date(2026, 10, 12).getTime(), toFake: ["Date"] });
     const withLimit = render(<SocTrendChart trend={trend} charges={charges} domain={[OCT, NOV]} limit={null} />);
-    expect(withLimit.container.querySelector("[data-testid='soc-limit']")!.textContent).toBe("Limit 80%");
+    expect(withLimit.container.querySelector("[data-testid='soc-limit']")!.textContent).toBe("80%");
     withLimit.unmount();
     const none = render(<SocTrendChart trend={trend} charges={[charge(3, null)]} domain={[OCT, NOV]} limit={null} />);
     expect(none.container.querySelector("[data-testid='soc-limit']")).toBeNull();
@@ -112,24 +112,35 @@ describe("SocTrendChart", () => {
 });
 
 describe("where names go", () => {
-  const X = (x: number) => x, Y = (y: number) => 200 - y * 2;
   it("textBox and boxesMeet see names that lie on each other", () => {
     expect(boxesMeet(textBox(10, 50, "80% · Nov 1", "start"), textBox(14, 52, "Limit 80%", "start"))).toBe(true);
     expect(boxesMeet(textBox(10, 50, "80% · Nov 1", "start"), textBox(10, 80, "65% · Nov 1", "start"))).toBe(false);
     expect(textBox(100, 50, "abc", "end").x1).toBe(100);
   });
-  it("the limit's name takes the first spot that is free", () => {
-    const seg = { x1: 40, pct: 80 };
-    const free = limitLabelAt(seg, X, Y, 300, false, []);
-    expect(free).toEqual({ x: 45, y: Y(80) + 3.5, anchor: "start" });
-    // Something sits right after the line's end: it goes above the end instead.
-    const blocker = textBox(48, Y(80) + 3.5, "80% · Nov 1", "start");
-    const moved = limitLabelAt(seg, X, Y, 300, false, [blocker]);
-    expect(moved.anchor).toBe("end");
-    expect(boxesMeet(textBox(moved.x, moved.y, "Limit 80%", moved.anchor), blocker)).toBe(false);
-    // Never cut off at the chart's edge: above a line end 40 px from the left there is no room for it, so it goes to the plot's right edge.
-    expect(textBox(moved.x, moved.y, "Limit 80%", moved.anchor).x0).toBeGreaterThanOrEqual(0);
-    expect(moved).toEqual({ x: 300, y: Y(80) - 4, anchor: "end" });
+  it("a name in the low zone is outlined in the zone's tint, one above it in the card's colour", () => {
+    const day = new Date(2026, 9, 3, 12).getTime();
+    const trend = [{ x: day, y: 90 }, { x: day + 10 * DAY, y: 11 }];
+    const domain: [number, number] = [new Date(2026, 9, 1).getTime(), new Date(2026, 10, 1).getTime()];
+    const { container } = render(<SocTrendChart trend={trend} charges={[]} domain={domain} limit={null} />);
+    const outline = (id: string) => (container.querySelector(`[data-testid='${id}']`) as SVGElement).style.stroke;
+    expect(outline("soc-max")).toBe("var(--color-neutral-900)");
+    expect(outline("soc-min")).toContain("#f43f5e 4.5%");
+  });
+  it("the limit's value is on the left axis, in place of a grey one it would lie on, and the caption says what orange is", () => {
+    const day = new Date(2026, 9, 3, 12).getTime();
+    const trend = [{ x: day, y: 60 }, { x: day + DAY, y: 70 }];
+    const domain: [number, number] = [new Date(2026, 9, 1).getTime(), new Date(2026, 10, 1).getTime()];
+    const axis = (limit: number) => {
+      const { container } = render(<SocTrendChart trend={trend} charges={[{ x0: day, x1: day + 3_600_000, limit }]} domain={domain} limit={null} />);
+      return { grey: Array.from(container.querySelectorAll("svg text.fill-neutral-400[text-anchor='end']")).map((e) => e.textContent).filter((t) => t!.endsWith("%")), container };
+    };
+    const at80 = axis(80);
+    expect(at80.grey).toEqual(["50%", "100%"]);
+    const label = at80.container.querySelector("[data-testid='soc-limit'] text")!;
+    expect([label.textContent, label.getAttribute("text-anchor")]).toEqual(["80%", "end"]);
+    expect(at80.container.querySelector("[data-soc-caption]")!.textContent).toContain("orange: charge limit");
+    cleanup();
+    expect(axis(100).grey).toEqual(["50%"]);
   });
 });
 

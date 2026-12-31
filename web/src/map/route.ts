@@ -1,5 +1,5 @@
 // The drive route as map data: GeoJSON built from a recorded or road-snapped trace, and the layers that draw it (a soft glow under a crisp
-// line coloured by speed band, routed gap-fills in neutral, dashed connectors where nothing connects). Pure data, then one function that adds
+// line coloured by speed band, dashed connectors where nothing connects). Pure data, then one function that adds
 // the source and layers to a MapLibre map; the layers go on top of whatever style is loaded and are re-added after a style change.
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import { SPEED_BUCKETS, speedBucketIndex } from "../lib/speedBuckets";
@@ -9,7 +9,7 @@ export type LatLng = [number, number]; // [lat, lon] as the rest of the app hold
 export type RouteFeature = {
   type: "Feature";
   geometry: { type: "LineString"; coordinates: [number, number][] }; // [lon, lat], GeoJSON order
-  properties: { kind: "speed" | "routed" | "gap"; color: string };
+  properties: { kind: "speed" | "gap"; color: string };
 };
 export type RouteData = { type: "FeatureCollection"; features: RouteFeature[] };
 
@@ -51,11 +51,8 @@ export function speedRuns(latlngs: LatLng[], speeds?: (number | undefined)[]): R
   return out;
 }
 
-export function routeData(parts: { runs: RouteFeature[]; routedGaps?: LatLng[][]; gaps?: { from: LatLng; to: LatLng }[] }): RouteData {
+export function routeData(parts: { runs: RouteFeature[]; gaps?: { from: LatLng; to: LatLng }[] }): RouteData {
   const features = [...parts.runs];
-  for (const r of parts.routedGaps ?? []) {
-    if (r.length > 1) features.push({ type: "Feature", geometry: { type: "LineString", coordinates: r.map(lonlat) }, properties: { kind: "routed", color: ROUTE_NEUTRAL } });
-  }
   for (const g of parts.gaps ?? []) {
     features.push({ type: "Feature", geometry: { type: "LineString", coordinates: [lonlat(g.from), lonlat(g.to)] }, properties: { kind: "gap", color: ROUTE_NEUTRAL } });
   }
@@ -72,10 +69,10 @@ export function boundsOf(points: LatLng[]): [[number, number], [number, number]]
   return Number.isFinite(w) ? [[w, s], [e, n]] : null;
 }
 
-// ---- the drive map's route: one gradient-coloured track, with the dashed/routed fills over it ----
+// ---- the drive map's route: one gradient-coloured track, with the holes nothing explains drawn over it ----
 
 export const TRACK_SOURCE = "rivolt-track";
-const DRIVE_LAYERS = ["rivolt-track-glow", "rivolt-track-casing", "rivolt-track-main", "rivolt-drive-gapcase", "rivolt-drive-routed", "rivolt-drive-gap"];
+const DRIVE_LAYERS = ["rivolt-track-glow", "rivolt-track-casing", "rivolt-track-main", "rivolt-drive-gapcase", "rivolt-drive-gap"];
 export const CASING = { dark: "#06080C", light: "#FFFFFF" } as const;
 
 export type DriveRoute = {
@@ -83,8 +80,7 @@ export type DriveRoute = {
   track: LatLng[];
   // A line-gradient expression's [progress, colour, ...] stops along the track (metrics.gradientStops).
   stops: (number | string)[];
-  // Where the match gave up: road-routed fills (solid) and true dropouts (dashed), drawn neutral over the track.
-  routedGaps?: LatLng[][];
+  // True dropouts, which no road route explains: straight lines, drawn over the track.
   gaps?: { from: LatLng; to: LatLng }[];
   // Where the dropouts fall along the track, as [from, to] line progress. When set, the track is cleared there and each dropout is
   // drawn solid in the colour the route has at that point, faded, instead of the neutral dashes.
@@ -188,7 +184,13 @@ export function gapProgress(track: LatLng[], gaps: { from: LatLng; to: LatLng }[
   });
 }
 
-const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["linear"], ["line-progress"], ...stops] as never;
+export const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["linear"], ["line-progress"], ...stops] as never;
+
+/** Takes setDriveRoute's line off the map (the two-lane layers, which share its main layer's id, stay). */
+export function clearDriveRoute(map: MLMap): void {
+  if (!map.getLayer(DRIVE_LAYERS[0])) return;
+  for (const id of [...DRIVE_LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+}
 
 // setDriveRoute puts the drive's route on the map, creating its sources and layers on first use and replacing the data and gradient after. Safe to
 // call again after a style change. The layers go below `beforeId` (the basemap's first label) so place names stay readable over the line.
@@ -198,7 +200,7 @@ export function setDriveRoute(map: MLMap, r: DriveRoute, flavor: "dark" | "light
     features: r.track.length >= 2 ? [{ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: r.track.map(lonlat) }, properties: {} }] : [],
   };
   const dim = !!r.gapRanges && r.gapRanges.length > 0;
-  const fills = routeData({ runs: [], routedGaps: r.routedGaps, gaps: r.gaps });
+  const fills = routeData({ runs: [], gaps: r.gaps });
   if (dim) {
     // One line per run of chained dropouts, in the colour where its first one is.
     fills.features = fills.features.filter((x) => x.properties.kind !== "gap");
@@ -218,7 +220,7 @@ export function setDriveRoute(map: MLMap, r: DriveRoute, flavor: "dark" | "light
   const grad = gradientExpr(cleared);
   const casingGrad = dim ? gradientExpr(clearRanges([0, CASING[flavor], 1, CASING[flavor]], r.gapRanges!)) : undefined;
   // The layers are made before the dropouts are known (they come with the road match), so a change in whether any are dimmed rebuilds them.
-  if (map.getLayer(DRIVE_LAYERS[5]) && dim !== (dimmed.get(map) ?? false)) {
+  if (map.getLayer(DRIVE_LAYERS[4]) && dim !== (dimmed.get(map) ?? false)) {
     for (const id of [...DRIVE_LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
   }
   dimmed.set(map, dim);
@@ -227,10 +229,9 @@ export function setDriveRoute(map: MLMap, r: DriveRoute, flavor: "dark" | "light
     map.addLayer({ id: DRIVE_LAYERS[0], type: "line", source: TRACK_SOURCE, layout: round, paint: { "line-width": 14, "line-blur": 9, "line-opacity": dark ? 0.5 : 0.3, "line-gradient": grad } }, beforeId);
     map.addLayer({ id: DRIVE_LAYERS[1], type: "line", source: TRACK_SOURCE, layout: round, paint: { "line-width": 8, ...(casingGrad ? { "line-gradient": casingGrad } : { "line-color": CASING[flavor] }), "line-opacity": 0.92 } }, beforeId);
     map.addLayer({ id: DRIVE_LAYERS[2], type: "line", source: TRACK_SOURCE, layout: round, paint: { "line-width": 4.6, "line-gradient": grad } }, beforeId);
-    map.addLayer({ id: DRIVE_LAYERS[3], type: "line", source: ROUTE_SOURCE, filter: dim ? ["==", ["get", "kind"], "routed"] : ["in", ["get", "kind"], ["literal", ["routed", "gap"]]], layout: round, paint: { "line-width": 7, "line-color": CASING[flavor], "line-opacity": 0.92 } }, beforeId);
-    map.addLayer({ id: DRIVE_LAYERS[4], type: "line", source: ROUTE_SOURCE, filter: ["==", ["get", "kind"], "routed"], layout: round, paint: { "line-color": ROUTE_NEUTRAL, "line-width": 2.5, "line-opacity": 0.8 } }, beforeId);
+    map.addLayer({ id: DRIVE_LAYERS[3], type: "line", source: ROUTE_SOURCE, filter: dim ? ["==", ["get", "kind"], "none"] : ["==", ["get", "kind"], "gap"], layout: round, paint: { "line-width": 7, "line-color": CASING[flavor], "line-opacity": 0.92 } }, beforeId);
     map.addLayer({
-      id: DRIVE_LAYERS[5], type: "line", source: ROUTE_SOURCE, filter: ["==", ["get", "kind"], "gap"],
+      id: DRIVE_LAYERS[4], type: "line", source: ROUTE_SOURCE, filter: ["==", ["get", "kind"], "gap"],
       ...(dim ? { layout: round } : {}),
       paint: dim ? { "line-color": ["get", "color"], "line-width": 4.6, "line-opacity": 0.35 } : { "line-color": ROUTE_NEUTRAL, "line-width": 2, "line-opacity": 0.8, "line-dasharray": [3, 3] },
     } as never, beforeId);
@@ -247,7 +248,8 @@ export function setDriveGradient(map: MLMap, stops: (number | string)[]): void {
   }
 }
 
-// firstLabelLayer is the id of the style's first symbol layer, so the route can go under the place names.
+// firstLabelLayer is the id of the style's first symbol layer, so the route can go under the place names. Not the two lanes' own arrows
+// (wayRoute.ts): a map without names has no other, and they are taken off with the lanes.
 export function firstLabelLayer(map: MLMap): string | undefined {
-  return map.getStyle()?.layers?.find((l) => l.type === "symbol")?.id;
+  return map.getStyle()?.layers?.find((l) => l.type === "symbol" && l.id !== "rivolt-way-arrows")?.id;
 }

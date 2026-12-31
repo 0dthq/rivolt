@@ -66,7 +66,7 @@ func TestChargeLimitStoredAndBackfilled(t *testing.T) {
 	if v := get("cl-2"); v != nil {
 		t.Errorf("unknown limit read back as %v, want nil", *v)
 	}
-	pts, err := store.ListChartPoints(ctx, base.Add(-time.Hour), base.Add(24*time.Hour), "")
+	pts, _, err := store.ListChartPoints(ctx, base.Add(-time.Hour), base.Add(24*time.Hour), "", charges.MaxChartRows)
 	if err != nil || len(pts) != 2 {
 		t.Fatalf("chart points = %+v, %v", pts, err)
 	}

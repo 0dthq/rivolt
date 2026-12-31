@@ -46,10 +46,21 @@ you own the address, which the emailed link does:
    Mail in particular tends to filter new senders). The link is
    single-use and expires in 14 days. The same address can ask for a
    link up to three times a day.
-3. Click **Finish signup** in the email. The signup form opens
-   with your email already filled in — provide a display name
-   and a 12+ character password.
+3. Click **Set your password** in the email. The page opens
+   with your email already filled in: choose a password of 12 or
+   more characters, and a display name if you like.
 4. Click **Create account**. You're signed in straight away.
+
+If the address already has an account, the email says so instead and
+how to sign in.
+
+**Forgot your password?** The link is on the email sign-in page, on the
+web and in the iPhone app. It emails you a link that works once, for 30
+minutes (up to three emails a day per address). Setting the new password
+signs you out on every device; passkeys stay. If your account signs in
+with Apple, Google or GitHub only, the email says that instead: there is
+no password to reset. It does not work for an admin account, which gets
+no email.
 
 If sign-up is at capacity, the request waits instead: it stays
 pending until a seat opens up and an admin approves it (or you ask
@@ -169,7 +180,7 @@ and charges:
 1. In the ElectraFi app, go to **Settings → Account → Advanced →
    Download ElectraFi Data**. You'll get a set of CSV files — one
    `drives.csv` and one `charges.csv` per month.
-2. In Rivolt, go to **Settings → Data → Import ElectraFi CSV**.
+2. In Rivolt, go to **Settings → Data → Import history** (pick ElectraFi).
 3. Select all of the CSVs at once and upload. The importer streams
    each file, deduplicates against any drives / charges Rivolt has
    already recorded live, and merges timestamps so the import

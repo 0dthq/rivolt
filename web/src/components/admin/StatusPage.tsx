@@ -4,6 +4,7 @@ import { adminApi } from "../../lib/adminApi";
 import { fleet } from "../../lib/adminFleet";
 import { fetchPods } from "../../lib/adminPods";
 import { drBadge, fetchDRStatus } from "../../lib/drStatus";
+import { isPreviewAdminHost } from "../../lib/versionCheck";
 import { useAdminOnly, grafanaBaseURL } from "../../lib/config";
 import { agoFrom } from "../../lib/adminFormat";
 import { actionLabel } from "../../lib/adminAudit";
@@ -20,7 +21,8 @@ const EVERY = 30_000;
 // refreshes by itself; a part that could not be read shows as ?, never as OK.
 export function StatusPage() {
   const adminOnly = useAdminOnly();
-  const onAdminHost = !adminOnly.loading && adminOnly.only;
+  // The failover state is the admin host's, where /dr lives; the preview has no standby.
+  const onAdminHost = !adminOnly.loading && adminOnly.only && !isPreviewAdminHost(window.location.hostname);
   const health = useQuery({ queryKey: ["admin", "health-summary"], queryFn: () => adminApi.adminHealthSummary(), refetchInterval: EVERY, retry: 1 });
   const dr = useQuery({ queryKey: ["admin", "dr-status"], queryFn: ({ signal }) => fetchDRStatus(signal), enabled: onAdminHost, refetchInterval: EVERY, retry: 0 });
   const errors = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, refetchInterval: EVERY, retry: 0 });

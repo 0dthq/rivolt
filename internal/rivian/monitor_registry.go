@@ -463,6 +463,7 @@ func (r *MonitorRegistry) Start(ctx context.Context, uid uuid.UUID) *StateMonito
 		}
 		mon = NewSourceMonitor(src, vehicles, r.logger.With("user_id", uid.String()))
 	}
+	mon.closuresLogger = r.logger
 	mon.SetStagger(r.stagger)
 	mon.SetTakeoverLimiter(r.takeoverLimiter)
 	mon.SetFence(registryFence{r}, r.fenced)
@@ -844,6 +845,26 @@ func (r *MonitorRegistry) FirstFrameAt(vehicleID string) time.Time {
 			continue
 		}
 		if at := m.FirstFrameAt(vehicleID); !at.IsZero() && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
+}
+
+// SeedReadAt is the earliest REST seed read for the vehicle among the monitors, or the zero time (see StateMonitor.SeedReadAt).
+func (r *MonitorRegistry) SeedReadAt(vehicleID string) time.Time {
+	r.mu.RLock()
+	mons := make([]*StateMonitor, 0, len(r.monitors))
+	for _, e := range r.monitors {
+		mons = append(mons, e.monitor)
+	}
+	r.mu.RUnlock()
+	var first time.Time
+	for _, m := range mons {
+		if m == nil {
+			continue
+		}
+		if at := m.SeedReadAt(vehicleID); !at.IsZero() && (first.IsZero() || at.Before(first)) {
 			first = at
 		}
 	}

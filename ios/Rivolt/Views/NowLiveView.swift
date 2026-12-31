@@ -19,13 +19,31 @@ struct NowLiveView: View {
     var pictureState: VehiclePicture.LiveInputs?
     /// The charger's tag while charging ("Rivian charger", "Fast charger", ...): the same rule as the Now card's chip (`NowSlotModel.chargerTag`).
     var chargerTag: String?
+    /// The truck's live state, for the new layout (design_preview key ios_live_v2).
+    var truckState: VehicleState?
     let onBack: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppState.self) private var appState: AppState?
 
+    @State private var chargeSeries = NowChargeSeriesModel()
+
+    /// The new layout's truck: the web's details in the web's order, in every mode.
+    private var newState: VehicleState? {
+        guard appState?.designPreview.contains("ios_live_v2") == true else { return nil }
+        return truckState
+    }
+
+    private var driving: VehicleState? { LiveDrivingLogic.isDriving(kind: summary.kind, hasDrive: liveDrive != nil) ? newState : nil }
+    /// Parked or charging.
+    private var still: VehicleState? { driving == nil ? newState : nil }
+
+    private var chargeStart: Date? { still != nil && LiveStillLogic.showsSession(kind: summary.kind, streaming: streaming) ? snapshot?.charge?.startedAt : nil }
+
     private var offline: Bool { summary.presence == .offline }
+    /// Set while a drive's truck is out of signal: when it was last seen.
+    private var lostAt: Date? { summary.lastSeenDriving }
     /// Streaming only while the truck is in touch: a stale or offline truck shows what it last said, never a live charge or drive.
     private var streaming: Bool { summary.presence == .live && summary.freshness != .paused && summary.freshness != .needsReconnect }
 
@@ -37,10 +55,14 @@ struct NowLiveView: View {
                     backButton
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Live").themeText(.title)
-                        Text(streaming ? "Streaming vehicle state from Rivian" : NowCard.footer(for: summary, clock: .now)).themeText(.subline, color: Theme.textSecondary)
+                        if newState == nil {
+                            Text(streaming ? "Streaming vehicle state from Rivian" : NowCard.footer(for: summary, clock: .now)).themeText(.subline, color: Theme.textSecondary)
+                        } else if !streaming, lostAt == nil {
+                            Text(NowCard.footer(for: summary, clock: .now)).themeText(.subline, color: Theme.textSecondary)
+                        }
                     }
                     .accessibilityElement(children: .combine)
-                    truck
+                    if let driving { drivingPage(driving) } else if let still { stillPage(still) } else { truck
                     energy
                     if tidy, streaming, summary.kind == .driving, let destination, destination.hasFix {
                         ThemeSection(title: "Destination") { NowDestinationBlock(destination: destination) }
@@ -48,19 +70,72 @@ struct NowLiveView: View {
                     }
                     if streaming, summary.kind == .driving || liveDrive != nil || pictureState.map(VehiclePicture.isDriving) == true { drive }
                     if !tidy, streaming, summary.kind == .driving, let destination, destination.hasFix { LiveDestinationMap(destination: destination) }
-                    if streaming, comfortRows { climate }
+                    if streaming, comfortRows { climate } }
                 }
                 .padding(4 * Theme.unit)
             }
         }
         .background(ThemePageBackground().ignoresSafeArea())
         .accessibilityIdentifier("now-live-screen")
+        .task(id: chargeStart) {
+            guard let start = chargeStart, let client = appState?.client else { return }
+            while !Task.isCancelled {
+                await chargeSeries.load(source: client, vehicleID: vehicle.id, startedAt: start)
+                try? await Task.sleep(for: .seconds(NowChargeSeriesModel.refresh))
+            }
+        }
+    }
+
+    @ViewBuilder private func stillPage(_ state: VehicleState) -> some View {
+        let charging = LiveStillLogic.showsSession(kind: summary.kind, streaming: streaming)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(vehicle.name).themeText(.value)
+            Spacer(minLength: 0)
+            Text([charging ? nil : summary.socPct.map { "\(Int($0.rounded()))%" },
+                  summary.rangeKm.map { "\(Int((NowFormat.usesMetric ? $0 : $0 / 1.609344).rounded())) \(NowFormat.usesMetric ? "km" : "mi")" }].compactMap { $0 }.joined(separator: " · "))
+                .themeText(.value, color: Theme.textSecondary)
+                .accessibilityIdentifier("live-battery")
+            pill(charging ? "charging" : LiveStillLogic.isPluggedIn(state) ? "plugged in" : "parked", color: charging ? Theme.accent : Theme.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+        LiveStillView(vehicle: vehicle, state: state, summary: summary, charging: charging, session: session, snapshot: snapshot, charge: charge, chargerTag: chargerTag,
+                      series: chargeSeries.matches(vehicleID: vehicle.id, startedAt: chargeStart) ? chargeSeries.series : nil)
+        footer(state)
+    }
+
+    @ViewBuilder private func drivingPage(_ state: VehicleState) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(vehicle.name).themeText(.value)
+            Spacer(minLength: 0)
+            pill(lostAt == nil ? "driving" : "offline", color: lostAt == nil ? Theme.drive : Theme.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+        if let lostAt {
+            Text("Last seen driving at \(LostContact.when(lostAt, now: .now)). These are the last values the truck sent.")
+                .themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("live-last-seen")
+        }
+        LiveDrivingView(vehicle: vehicle, state: state, liveDrive: liveDrive, destination: destination.flatMap { $0.hasFix ? $0 : nil }, lostAt: lostAt)
+        footer(state)
+    }
+
+    private func footer(_ state: VehicleState) -> some View {
+        let lost = driving == nil ? nil : lostAt
+        return Text(LiveStillLogic.footer(vehicle, at: lost ?? state.at, time: { lost == nil ? $0.formatted(date: .omitted, time: .shortened) : LostContact.when($0, now: .now) })).themeText(.caption, color: Theme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("live-footer")
+    }
+
+    private func pill(_ word: String, color: Color) -> some View {
+        Text(word).themeText(.caption, color: color)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Capsule().fill(color.opacity(0.15)))
     }
 
     private var backButton: some View {
         Button(action: onBack) {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
+                AppIconView(.back, size: 16, relativeTo: .footnote)
                 Text("Now").themeText(.value, color: Theme.textSecondary)
             }
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)

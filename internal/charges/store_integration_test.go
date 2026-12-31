@@ -27,12 +27,19 @@ import (
 
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
 func pgDSN(ctx context.Context, t *testing.T) string {
 	t.Helper()
 	return testpg.DSN(ctx, t)
+}
+
+// envDB is the database of the last setupEnv, for the few checks that read or set a row whole.
+var envDB interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
 func setupEnv(t *testing.T) (*charges.Factory, uuid.UUID, uuid.UUID) {
@@ -44,6 +51,7 @@ func setupEnv(t *testing.T) (*charges.Factory, uuid.UUID, uuid.UUID) {
 		t.Fatalf("db.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
+	envDB = pool
 	uidA, err := db.EnsureUser(ctx, pool, "chargestest-a")
 	if err != nil {
 		t.Fatalf("EnsureUser A: %v", err)
@@ -953,10 +961,10 @@ func TestNetworkState(t *testing.T) {
 		!strings.Contains(string(c.NetworkEvidence), `"tesla_sc"`) {
 		t.Fatalf("round trip: state %q conf %v evidence %s", c.NetworkState, c.NetworkConfidence, c.NetworkEvidence)
 	}
-	if n, a, err := store.NetworkToConfirm(ctx); err != nil || n != 2 || a != 1 {
+	if n, a, err := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); err != nil || n != 2 || a != 1 {
 		t.Fatalf("to confirm = %d / %d (%v), want 2 / 1", n, a, err)
 	}
-	if n, _, _ := factory.For(uidB).NetworkToConfirm(ctx); n != 0 {
+	if n, _, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidB, ledger.Config{}); n != 0 {
 		t.Fatalf("another user sees %d to confirm", n)
 	}
 
@@ -981,7 +989,87 @@ func TestNetworkState(t *testing.T) {
 	if c := get("n-1"); c.NetworkState != "confirmed" || c.Network != "Tesla Supercharger" || c.NetworkConfidence == nil {
 		t.Fatalf("after re-save: state %q network %q conf %v", c.NetworkState, c.Network, c.NetworkConfidence)
 	}
-	if n, a, _ := store.NetworkToConfirm(ctx); n != 1 || a != 1 {
+	// A named charger had put the network there: Undo gives that back too, and every other field.
+	row := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE external_id = 'n-1'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, named := range []bool{false, true} {
+		if _, err := envDB.ExecContext(ctx, `UPDATE charges SET network_state = 'estimated', own_charger_set_network = $1 WHERE external_id = 'n-1'`, named); err != nil {
+			t.Fatal(err)
+		}
+		was := row()
+		if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+			t.Fatalf("confirm = %d (%v), want 1", n, err)
+		}
+		if n, err := store.UnconfirmNetwork(ctx, "n-1", 0.85); err != nil || n != 1 {
+			t.Fatalf("unconfirm = %d (%v), want 1", n, err)
+		}
+		if now := row(); now != was {
+			t.Fatalf("named %v: confirm and undo changed the row:\n was %s\n now %s", named, was, now)
+		}
+		if _, err := store.ConfirmNetwork(ctx, "n-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A typical public price is an estimate too: it confirms and undoes the same way.
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'observed_estimate', network_state = 'estimated', own_charger_set_network = FALSE, network_evidence = network_evidence - 'named_charger_network' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+	observed := row()
+	if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+		t.Fatalf("confirm observed = %d (%v), want 1", n, err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "n-1", 0.85); err != nil || n != 1 {
+		t.Fatalf("unconfirm observed = %d (%v), want 1", n, err)
+	}
+	if now := row(); now != observed {
+		t.Fatalf("observed: confirm and undo changed the row:\n was %s\n now %s", observed, now)
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'network_estimate' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConfirmNetwork(ctx, "n-1"); err != nil {
+		t.Fatal(err)
+	}
+	// A typed price and a bill are not estimates: nothing to undo.
+	for _, source := range []string{"user", "rivian"} {
+		if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = $1 WHERE external_id = 'n-1'`, source); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := store.UnconfirmNetwork(ctx, "n-1", 0.85); n != 0 {
+			t.Fatalf("unconfirm of a %s price affected %d", source, n)
+		}
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'network_estimate' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Undo puts the row back exactly: the state its confidence gave it, the price and network untouched.
+	if n, _ := factory.For(uidB).UnconfirmNetwork(ctx, "n-1", 0.85); n != 0 {
+		t.Fatalf("cross-user unconfirm affected %d", n)
+	}
+	before := get("n-1")
+	for _, tc := range []struct {
+		confidentAt float64
+		want        string
+	}{{0.85, "estimated"}, {0.95, "needs_confirmation"}} {
+		if n, err := store.UnconfirmNetwork(ctx, "n-1", tc.confidentAt); err != nil || n != 1 {
+			t.Fatalf("unconfirm = %d (%v), want 1", n, err)
+		}
+		if c := get("n-1"); c.NetworkState != tc.want || c.Cost != before.Cost || c.PricePerKWh != before.PricePerKWh || c.Network != before.Network || c.CostSource != before.CostSource {
+			t.Fatalf("after unconfirm: state %q cost %.2f network %q source %q", c.NetworkState, c.Cost, c.Network, c.CostSource)
+		}
+		if n, _ := store.UnconfirmNetwork(ctx, "n-1", tc.confidentAt); n != 0 {
+			t.Fatalf("second unconfirm affected %d", n)
+		}
+		if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+			t.Fatalf("confirm again = %d (%v), want 1", n, err)
+		}
+	}
+	if n, a, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); n != 1 || a != 1 {
 		t.Fatalf("to confirm after confirm = %d / %d, want 1 / 1", n, a)
 	}
 
@@ -998,7 +1086,7 @@ func TestNetworkState(t *testing.T) {
 	if c := get("n-1"); c.NetworkState != "" || c.CostSource != "user" {
 		t.Fatalf("after free: state %q source %q", c.NetworkState, c.CostSource)
 	}
-	if n, _, _ := store.NetworkToConfirm(ctx); n != 0 {
+	if n, _, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); n != 0 {
 		t.Fatalf("to confirm at the end = %d", n)
 	}
 }
@@ -1215,6 +1303,7 @@ func TestApplyNetworkRate(t *testing.T) {
 		{ext: "est-evgo", source: "observed_estimate", network: "EVgo", cost: 31.8, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "est-tesla", source: "observed_estimate", network: "Tesla Supercharger", cost: 31.2, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-evgo", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
+		{ext: "home-rate", source: "home_rate", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-tesla", evidence: tesla, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-none", cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-ac", evidence: evgo, cost: nil, peak: 11, endedAgo: 47 * time.Hour},
@@ -1261,7 +1350,29 @@ func TestApplyNetworkRate(t *testing.T) {
 	}
 
 	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
-	n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5)
+	// Everything a row holds that a rate may change.
+	whole := func(ext string) string {
+		var v string
+		if err := pool.QueryRowContext(ctx, `SELECT to_jsonb(c) - 'updated_at' FROM charges c WHERE user_id = $1 AND external_id = $2`, uid, ext).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	before := map[string]string{"est-evgo": whole("est-evgo"), "unpriced-evgo": whole("unpriced-evgo")}
+	preview, err := store.PreviewNetworkRate(ctx, "evgo", "EVgo", 0.5)
+	if err != nil {
+		t.Fatalf("PreviewNetworkRate: %v", err)
+	}
+	if preview.Typical != (charges.RateGroup{Count: 1, Before: 31.8, After: 25}) || preview.Unpriced != (charges.RateGroup{Count: 1, After: 25}) || preview.Earlier.Count != 0 {
+		t.Errorf("preview = %+v, want one typical 31.8 to 25 and one unpriced to 25", preview)
+	}
+	if whole("est-evgo") != before["est-evgo"] {
+		t.Error("the preview wrote")
+	}
+	if _, _, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: preview.Token}); !errors.Is(err, charges.ErrRateSetChanged) || whole("est-evgo") != before["est-evgo"] {
+		t.Errorf("a token of another rate: %v, want ErrRateSetChanged and nothing written", err)
+	}
+	batch, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{Token: preview.Token})
 	if err != nil {
 		t.Fatalf("ApplyNetworkRate: %v", err)
 	}
@@ -1298,8 +1409,83 @@ func TestApplyNetworkRate(t *testing.T) {
 	if g := read(other, "theirs"); g.src != "observed_estimate" {
 		t.Errorf("another user's session = %+v, want untouched", g)
 	}
-	if n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5); err != nil || n != 0 {
+	if _, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{}); err != nil || n != 0 {
 		t.Errorf("second apply = %d, %v, want 0 (nothing left to price)", n, err)
+	}
+
+	// None is left without a state: an estimate the person can confirm.
+	var stateless int
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM charges WHERE user_id = $1 AND cost_source = 'network_estimate' AND network_state IS NULL`, uid).Scan(&stateless); err != nil || stateless != 0 {
+		t.Errorf("%d updated sessions have no state (%v), want none", stateless, err)
+	}
+
+	// Undo puts back exactly what the two held, the estimate's report included.
+	if undone, left, err := store.UndoNetworkRate(ctx, batch); err != nil || undone != 2 || left != 0 {
+		t.Fatalf("undo = %d/%d, %v, want 2/0", undone, left, err)
+	}
+	for ext, want := range before {
+		if got := whole(ext); got != want {
+			t.Errorf("%s after undo = %s, want %s", ext, got, want)
+		}
+	}
+	if undone, left, err := store.UndoNetworkRate(ctx, batch); err != nil || undone != 0 || left != 0 {
+		t.Errorf("undo again = %d/%d, %v, want 0/0", undone, left, err)
+	}
+
+	// A second price: the sessions at the earlier one are their own group, priced only when asked for.
+	first, _, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.PreviewNetworkRate(ctx, "evgo", "EVgo", 0.6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Earlier != (charges.RateGroup{Count: 2, Before: 50, After: 60}) || second.EarlierPrice != 0.5 || second.Typical.Count+second.Unpriced.Count != 0 {
+		t.Errorf("preview at a second price = %+v, want two at the earlier 0.5", second)
+	}
+	if _, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: second.Token}); err != nil || n != 0 {
+		t.Errorf("without asking for the earlier ones: %d, %v, want 0", n, err)
+	}
+	third, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: second.Token, Earlier: true})
+	if err != nil || n != 2 || third == first {
+		t.Fatalf("with the earlier ones: %d, %v, want 2 in a batch of their own", n, err)
+	}
+	// One the person has priced since is left alone by Undo.
+	if _, err := store.UpdatePricing(ctx, "unpriced-evgo", 9, "USD", 0.18); err != nil {
+		t.Fatal(err)
+	}
+	if undone, left, err := store.UndoNetworkRate(ctx, third); err != nil || undone != 1 || left != 1 {
+		t.Errorf("undo after the person's price = %d/%d, %v, want 1/1", undone, left, err)
+	}
+	if g := read(uid, "est-evgo"); g.cost.Float64 != 25 || g.src != "network_estimate" {
+		t.Errorf("est-evgo after undo of the second = %+v, want back at 25", g)
+	}
+	if g := read(uid, "unpriced-evgo"); g.cost.Float64 != 9 || g.src != "user" {
+		t.Errorf("unpriced-evgo = %+v, want the person's 9", g)
+	}
+
+	// Neither is one they have confirmed since, nor one Rivian has billed since.
+	for since, set := range map[string]string{
+		"confirmed": "network_state = 'confirmed'",
+		"billed":    "receipt_txn_id = 'txn-since'",
+	} {
+		b, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.7, charges.RateChoice{Earlier: true})
+		if err != nil || n != 1 {
+			t.Fatalf("%s: apply = %d, %v, want 1", since, n, err)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET `+set+` WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
+		if undone, left, err := store.UndoNetworkRate(ctx, b); err != nil || undone != 0 || left != 1 {
+			t.Errorf("undo of a session %s since = %d/%d, %v, want 0/1", since, undone, left, err)
+		}
+		if g := read(uid, "est-evgo"); g.cost.Float64 != 35 {
+			t.Errorf("%s: est-evgo = %+v, want it left at 35", since, g)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET network_state=NULL, receipt_txn_id=NULL, price_per_kwh=0.5, cost=25 WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A user's own price on an estimated session ends the estimate and its report.
@@ -1449,3 +1635,151 @@ func TestReaders_ReturnEnergyEstimated(t *testing.T) {
 }
 
 func anyRated(string) bool { return true }
+
+func TestConfirmAll(t *testing.T) {
+	factory, uidA, uidB := setupEnv(t)
+	store := factory.For(uidA)
+	ctx := context.Background()
+	start := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	for i, id := range []string{"a-sure", "a-check"} {
+		c := sampleCharge(id, "rv-A", start.Add(time.Duration(i)*time.Hour), "charging_complete")
+		c.Cost, c.PricePerKWh, c.Currency, c.CostSource = 20, 0.4, "USD", "network_estimate"
+		c.NetworkState, c.Network, c.NetworkConfidence = "estimated", "Tesla Supercharger", f64p(0.9)
+		if id == "a-check" {
+			c.NetworkState = "needs_confirmation"
+		}
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT jsonb_agg(to_jsonb(c) - 'updated_at' ORDER BY external_id)::text FROM charges c`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	was := rows()
+	both := []charges.Shown{{ID: "a-sure", PricePerKWh: 0.4}, {ID: "a-check", PricePerKWh: 0.4}}
+
+	// A price that is not the one shown, and another user's charge: nothing is written.
+	for name, tc := range map[string]struct {
+		store *charges.Store
+		shown []charges.Shown
+	}{
+		"price changed": {store, []charges.Shown{both[0], {ID: "a-check", PricePerKWh: 0.5}}},
+		"another user":  {factory.For(uidB), both},
+	} {
+		batch, refused, err := tc.store.ConfirmAll(ctx, tc.shown)
+		if err != nil || batch != "" || len(refused) == 0 || rows() != was {
+			t.Fatalf("%s: batch %q refused %v err %v", name, batch, refused, err)
+		}
+	}
+
+	batch, refused, err := store.ConfirmAll(ctx, both)
+	if err != nil || batch == "" || len(refused) != 0 {
+		t.Fatalf("confirm: batch %q refused %v err %v", batch, refused, err)
+	}
+	if undone, left, _ := factory.For(uidB).UndoConfirmAll(ctx, batch); undone+left != 0 {
+		t.Fatalf("another user's undo: %d %d", undone, left)
+	}
+	undone, left, err := store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 2 || left != 0 || rows() != was {
+		t.Fatalf("undo: %d %d %v\n was %s\n now %s", undone, left, err, was, rows())
+	}
+
+	// A charge changed in between stays as it is.
+	batch, _, err = store.ConfirmAll(ctx, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpdatePricing(ctx, "a-check", 5, "USD", 0.1); err != nil {
+		t.Fatal(err)
+	}
+	undone, left, err = store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 1 || left != 1 {
+		t.Fatalf("undo after an edit: %d %d %v", undone, left, err)
+	}
+
+	// The server's own writes to a row are not the person's: Undo all still takes it back, a named charger's network
+	// included. A row the person undid and confirmed again is theirs.
+	for i, id := range []string{"a-named", "a-again"} {
+		c := sampleCharge(id, "rv-A", start.Add(time.Duration(5+5*i)*time.Hour), "charging_complete")
+		c.Cost, c.PricePerKWh, c.Currency, c.CostSource = 20, 0.4, "USD", "network_estimate"
+		c.NetworkState, c.Network, c.NetworkConfidence = "estimated", "Tesla Supercharger", f64p(0.9)
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET own_charger_set_network = TRUE WHERE external_id = 'a-named'`); err != nil {
+		t.Fatal(err)
+	}
+	was = rows()
+	batch, refused, err = store.ConfirmAll(ctx, []charges.Shown{{ID: "a-named", PricePerKWh: 0.4}, {ID: "a-again", PricePerKWh: 0.4}})
+	if err != nil || batch == "" {
+		t.Fatalf("confirm: batch %q refused %v err %v", batch, refused, err)
+	}
+	if err := store.SaveHostGuess(ctx, "a-named", charges.HostGuess{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "a-again", 0.5); err != nil || n != 1 {
+		t.Fatalf("unconfirm: %d %v", n, err)
+	}
+	if n, err := store.ConfirmNetwork(ctx, "a-again"); err != nil || n != 1 {
+		t.Fatalf("confirm again: %d %v", n, err)
+	}
+	undone, left, err = store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 1 || left != 0 {
+		t.Fatalf("undo after other writes: %d %d %v", undone, left, err)
+	}
+	var state string
+	var named bool
+	if err := envDB.QueryRowContext(ctx, `SELECT network_state, own_charger_set_network FROM charges WHERE external_id = 'a-named'`).Scan(&state, &named); err != nil || state != "estimated" || !named {
+		t.Fatalf("named charger row: %q %v %v", state, named, err)
+	}
+	if err := envDB.QueryRowContext(ctx, `SELECT network_state FROM charges WHERE external_id = 'a-again'`).Scan(&state); err != nil || state != "confirmed" {
+		t.Fatalf("confirmed again: %q %v", state, err)
+	}
+}
+
+// A charge priced at the person's own network rate without the network check has no state. It is confirmed like any other
+// estimate, and both ways of undoing put the empty state back.
+func TestConfirm_EmptyState(t *testing.T) {
+	factory, uidA, _ := setupEnv(t)
+	store := factory.For(uidA)
+	ctx := context.Background()
+	c := sampleCharge("bare", "rv-A", time.Now().UTC().Add(-48*time.Hour).Truncate(time.Second), "charging_complete")
+	c.Cost, c.PricePerKWh, c.Currency, c.CostSource, c.Network = 20, 0.4, "USD", "network_estimate", "EVgo"
+	if err := store.Upsert(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	row := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE external_id = 'bare'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	was := row()
+
+	if n, err := store.ConfirmNetwork(ctx, "bare"); err != nil || n != 1 {
+		t.Fatalf("confirm = %d, %v, want 1", n, err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "bare", 0.85); err != nil || n != 1 || row() != was {
+		t.Fatalf("undo = %d, %v; row %s, want %s", n, err, row(), was)
+	}
+
+	shown := []charges.Shown{{ID: "bare", PricePerKWh: 0.4}}
+	batch, refused, err := store.ConfirmAll(ctx, shown)
+	if err != nil || batch == "" || len(refused) != 0 {
+		t.Fatalf("confirm all: batch %q refused %v err %v", batch, refused, err)
+	}
+	if undone, left, err := store.UndoConfirmAll(ctx, batch); err != nil || undone != 1 || left != 0 || row() != was {
+		t.Fatalf("undo all = %d/%d, %v; row %s, want %s", undone, left, err, row(), was)
+	}
+	// Confirmed with the others and taken back on its own: the empty state again.
+	if _, _, err := store.ConfirmAll(ctx, shown); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "bare", 0.85); err != nil || n != 1 || row() != was {
+		t.Fatalf("single undo after confirm all = %d, %v; row %s, want %s", n, err, row(), was)
+	}
+}

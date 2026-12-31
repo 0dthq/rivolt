@@ -24,8 +24,7 @@ struct NowSlotModel: Equatable {
         let temp: String
         /// "Sunny here now".
         let condition: String?
-        /// An SF Symbol name.
-        let symbol: String?
+        let icon: AppIcon?
         let wind: String?
     }
 
@@ -85,7 +84,7 @@ struct NowSlotModel: Equatable {
     /// The server's drive, or the live drive's figures when the server has none.
     struct Drive: Equatable {
         let distanceMi: Double
-        let elapsedSec: Double
+        var elapsedSec: Double
         let energyKwh: Double?
         let miPerKwh: Double?
     }
@@ -136,7 +135,13 @@ struct NowSlotModel: Equatable {
             var chips: [Chip] = []
             if let gear, !gear.isEmpty { chips.append(Chip(text: gear.uppercased(), accent: false)) }
             if let mode, !mode.isEmpty { chips.append(Chip(text: driveModeWords(mode), accent: true)) }
-            return NowSlotModel(content: driving(kph: kph, drive: drive(snapshot: snapshot, live: liveDrive, packKwh: summary.packKwh)), chips: chips)
+            var figures = drive(snapshot: snapshot, live: liveDrive, packKwh: summary.packKwh)
+            // A truck out of signal: the drive is counted up to when it was last seen.
+            if let seen = summary.lostSince, let started = snapshot?.drive?.startedAt ?? liveDrive?.startedAt {
+                let soFar = figures?.elapsedSec ?? 0
+                figures?.elapsedSec = min(soFar, max(0, seen.timeIntervalSince(started)))
+            }
+            return NowSlotModel(content: driving(kph: kph, drive: figures), chips: chips)
         // A sleeping truck is parked: the map at its last fix is what is worth showing then.
         case .parked, .plugged, .asleep:
             guard let fix else { return nil }
@@ -273,10 +278,10 @@ struct NowSlotModel: Equatable {
 
     // MARK: Weather
 
-    private static let conditions: [String: (label: String, symbol: String)] = [
-        "clear": ("Clear", "sun.max"), "partly_cloudy": ("Partly cloudy", "cloud.sun"), "cloudy": ("Cloudy", "cloud"),
-        "fog": ("Fog", "cloud.fog"), "drizzle": ("Drizzle", "cloud.drizzle"), "rain": ("Rain", "cloud.rain"),
-        "snow": ("Snow", "cloud.snow"), "thunder": ("Thunderstorms", "cloud.bolt"),
+    private static let conditions: [String: (label: String, icon: AppIcon)] = [
+        "clear": ("Clear", .skyClear), "partly_cloudy": ("Partly cloudy", .skyPartly), "cloudy": ("Cloudy", .sky),
+        "fog": ("Fog", .skyFog), "drizzle": ("Drizzle", .skyDrizzle), "rain": ("Rain", .skyRain),
+        "snow": ("Snow", .skySnow), "thunder": ("Thunderstorms", .skyStorm),
     ]
 
     /// Only what the server sent. By day a clear sky is "Sunny"; there is no rain forecast.
@@ -284,11 +289,11 @@ struct NowSlotModel: Equatable {
         let metric = NowFormat.usesMetric
         let known = w.condition.flatMap { conditions[$0] }
         let label = known.map { w.condition == "clear" && day ? "Sunny" : $0.label }
-        let symbol = w.condition == "clear" && !day ? "moon" : known?.symbol
+        let icon = w.condition == "clear" && !day ? .skyNightClear : known?.icon
         return Weather(
             temp: NowComfort.wholeDegrees(celsius: w.tempC),
             condition: label.map { "\($0) here now" },
-            symbol: symbol,
+            icon: icon,
             wind: w.windKph.map { "Wind \(metric ? "\(Int($0.rounded())) km/h" : "\(Int(($0 / 1.609344).rounded())) mph")" })
     }
 

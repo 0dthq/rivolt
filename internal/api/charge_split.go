@@ -94,7 +94,7 @@ func clusterLabels(rows []charges.Charge) map[string]analytics.ClusterLabel {
 func handleChargeSplit(store *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		since, until, vehicleID, ok := chartWindow(w, r)
+		since, until, vehicleID, ok := periodWindow(w, r)
 		if !ok {
 			return
 		}
@@ -103,9 +103,9 @@ func handleChargeSplit(store *charges.Store, settingsStore *settings.Store, bill
 			writeJSON(w, http.StatusOK, out)
 			return
 		}
-		// The web labels the window's charges from the latest 5000 (classification
-		// and clusters both), so this does too, then narrows to the window and truck.
-		rows, err := store.ListRecent(r.Context(), 5000)
+		// Labelled over every charge one list read carries (classification and clusters
+		// both), as on Activity, then narrowed to the window and truck.
+		rows, err := store.ListRecent(r.Context(), charges.MaxListRows)
 		if err != nil {
 			http.Error(w, "could not read charges", http.StatusInternalServerError)
 			return

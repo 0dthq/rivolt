@@ -817,3 +817,10 @@ elevation:
   # disk persistence (mem-only LRU). Typical value: "/data/elevation"
   # paired with persistence.enabled=true.
   cacheDir: ""
+
+# What Git says each server part starts with, as a ConfigMap "<fullname>-expected-settings" (templates/expected-settings.yaml), read by the
+# admin site's Deploy config page. publish: on in the release whose values are the truth; mount: the ConfigMap's name, on the admin deployment.
+expectedSettings:
+  publish: false
+  peers: {}
+  mount: ""

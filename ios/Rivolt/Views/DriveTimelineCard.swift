@@ -119,7 +119,7 @@ struct DriveTimelineCard: View {
         if let c = cursor { return Self.readout(data, at: c, calendar: calendar, metric: metric) }
         var parts = ["Whole drive", "max \(NumberText.fixed(drive.maxSpeedMph * k, 0)) \(speedUnit)", "avg \(NumberText.fixed(drive.avgSpeedMph * k, 0)) \(speedUnit)"]
         if drive.energyUsedKwh > 0 { parts.append("used \(NumberText.fixed(drive.energyUsedKwh, 1)) kWh") }
-        parts.append("battery \(NumberText.fixed(drive.startSocPct, 0)) → \(NumberText.fixed(drive.endSocPct, 0))%")
+        if let level = ActivityLogic.levelChange(start: drive.startSocPct, end: drive.endSocPct) { parts.append("battery \(level)") }
         return parts.joined(separator: " · ")
     }
 
@@ -202,7 +202,7 @@ struct DriveTimelineCard: View {
         .chartYScale(domain: 0...top)
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks(values: [top / 2]) { _ in AxisGridLine().foregroundStyle(Theme.border.opacity(0.55)) } }
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         .frame(height: Self.speedHeight)
         .panelTitled("Speed · \(speedUnit) · max \(NumberText.fixed(drive.maxSpeedMph * k, 0))")
     }
@@ -229,12 +229,12 @@ struct DriveTimelineCard: View {
         .chartYScale(domain: -floor...peak)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         // The sign in words, not colour alone: "Draw" above the zero line, "Regen" below it, at the left edge.
         .overlay(alignment: .leading) {
             VStack(alignment: .leading, spacing: 0) {
-                PanelLabel(text: "Draw ↑", halo: true)
-                PanelLabel(text: "Regen ↓", halo: true)
+                PanelLabel(text: "Draw", icon: .elevationUp, halo: true)
+                PanelLabel(text: "Regen", icon: .elevationDown, halo: true)
             }
             .offset(y: Self.powerHeight * CGFloat((peak - floor) / (peak + floor)) / 2)
         }
@@ -265,7 +265,7 @@ struct DriveTimelineCard: View {
                 }
             }
         }
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         .frame(height: Self.batteryHeight + 5 * Theme.unit)
         .panelTitled("Battery · % · \(NumberText.fixed(lo, 0))–\(NumberText.fixed(hi, 0))")
     }
@@ -403,6 +403,7 @@ private extension View {
 /// A small label on a panel.
 private struct PanelLabel: View {
     let text: String
+    var icon: AppIcon? = nil
     var plain = false
     /// On a small halo in the card's colour (as #913's temperature labels), so a trace never runs through it.
     var halo = false
@@ -420,7 +421,7 @@ private struct PanelLabel: View {
     }
 
     private var label: some View {
-        Text(text)
+        (icon.map { Text("\(text) \($0.inText)") } ?? Text(text))
             .font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption2))
             .foregroundStyle(Theme.textTertiary)
             .accessibilityHidden(true)

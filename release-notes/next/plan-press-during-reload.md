@@ -1,0 +1,1 @@
+- Trip planner: if the page reloads itself after an update, a plan you ask for while it is reloading is no longer lost.

@@ -12,6 +12,9 @@ enum Theme {
                 blue: CGFloat(c.hex & 0xFF) / 255, alpha: CGFloat(c.alpha))
     }
 
+    /// One value whatever the appearance: a shared picture's ink.
+    static func fixed(_ c: ThemeTokens.Rgba) -> Color { Color(uiColor: ui(c)) }
+
     /// A colour that is the dark or the light value as the appearance changes.
     static func color(_ p: ThemeTokens.Pair) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(p.dark) : ui(p.light) })
@@ -32,6 +35,9 @@ enum Theme {
     /// A road trip's routes by the way they went, the web's DIRECTION_COLOR (the same on the dark and the light map).
     static let tripOut = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x34D399, 1), light: ThemeTokens.Rgba(0x34D399, 1)))
     static let tripBack = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x60A5FA, 1), light: ThemeTokens.Rgba(0x60A5FA, 1)))
+    /// A there and back's two lanes, the web's WAY_DARK on the dark map and WAY_LIGHT on the light one.
+    static let tripLaneOut = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x34D399, 1), light: ThemeTokens.Rgba(0x047857, 1)))
+    static let tripLaneBack = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x60A5FA, 1), light: ThemeTokens.Rgba(0x2563EB, 1)))
     static let tripLocal = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0xA3A3A3, 1), light: ThemeTokens.Rgba(0xA3A3A3, 1)))
     static let brandMark = color(ThemeTokens.brandMark)
     static let accentFill = color(ThemeTokens.accentFill)

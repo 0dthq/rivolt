@@ -3,7 +3,8 @@ import Foundation
 /// The App Store purchase (Pro 6): StoreKit 2, behind a small gateway so the rules are testable. The flow: load the server's products, tell
 /// monthly from yearly by period, buy with `appAccountToken` = the account's id (the server refuses a transaction without it), report the
 /// signed transaction to the server, and only then finish it with StoreKit. A transaction the server did not accept stays unfinished, so
-/// StoreKit offers it again (the updates listener and Restore purchases both report it).
+/// StoreKit offers it again (the updates listener and Restore purchases both report it). One that carries another account's token is not
+/// sent at all (the server would refuse it at every launch) and stays unfinished too, so it goes through once that account signs in.
 
 enum StorePeriod: Equatable { case month, year, other }
 
@@ -15,6 +16,8 @@ struct StoreProduct: Equatable {
 /// What a purchase or a restored entitlement hands back: the signed transaction, and how to finish it.
 struct StoreTransaction {
     let signed: String
+    /// The `appAccountToken` in the transaction. nil for a purchase made without one (an offer code): that is still sent to the server.
+    let account: UUID?
     let finish: @Sendable () async -> Void
 }
 
@@ -30,6 +33,8 @@ protocol StoreGateway {
     func purchase(_ product: StoreProduct, appAccountToken: UUID) async throws -> StoreOutcome
     /// The current entitlements, signed (after the person asks to restore).
     func restorable() async throws -> [StoreTransaction]
+    /// The same entitlements as this device already knows them: no App Store sync, so no sign-in prompt.
+    func entitled() async -> [StoreTransaction]
 }
 
 enum StoreError: Error, Equatable {
@@ -40,6 +45,8 @@ enum StoreError: Error, Equatable {
     case nothingToRestore
     /// The server did not accept the transaction. It is not finished, so it is offered again.
     case notConfirmed
+    /// The transaction carries another account's token: this Apple ID's subscription is linked to a different Rivolt account.
+    case otherAccount
     /// StoreKit could not verify the purchase it returned, for the reason named. To the customer the same as `notConfirmed`.
     case unverified(String)
 }
@@ -85,21 +92,34 @@ struct StorePurchasing: ProPurchasing {
     }
 
     private func buy(_ product: StoreProduct) async throws {
-        switch try await gateway.purchase(product, appAccountToken: accountToken) {
-        case .cancelled: throw StoreError.cancelled
+        let outcome: StoreOutcome
+        do { outcome = try await gateway.purchase(product, appAccountToken: accountToken) }
+        // The same plan is already running for another account: StoreKit just fails (or Apple's own sheet ends as a cancel).
+        catch {
+            if await linkedElsewhere() { throw StoreError.otherAccount }
+            throw error
+        }
+        switch outcome {
+        case .cancelled: throw await linkedElsewhere() ? StoreError.otherAccount : StoreError.cancelled
         case .pending: throw StoreError.pending
         case .purchased(let t): try await confirm(t)
         }
     }
 
+    /// An entitlement on this Apple ID carries another account's token.
+    private func linkedElsewhere() async -> Bool {
+        await gateway.entitled().contains { t in t.account.map { $0 != accountToken } ?? false }
+    }
+
     func restore() async throws {
         let found = try await gateway.restorable()
         guard !found.isEmpty else { throw StoreError.nothingToRestore }
-        var failed = false
+        var confirmed = false, failed = false, other = false
         for t in found {
-            do { try await confirm(t) } catch { failed = true }
+            do { try await confirm(t); confirmed = true } catch StoreError.otherAccount { other = true } catch { failed = true }
         }
         if failed { throw StoreError.notConfirmed }
+        if other && !confirmed { throw StoreError.otherAccount }
     }
 
     /// A transaction that arrived on its own (the updates listener).
@@ -107,7 +127,11 @@ struct StorePurchasing: ProPurchasing {
 
     /// Server first, then finish: a transaction is finished only once the server has it.
     private func confirm(_ t: StoreTransaction) async throws {
-        do { try await report(t.signed) } catch { throw StoreError.notConfirmed }
+        if let account = t.account, account != accountToken { throw StoreError.otherAccount }
+        do { try await report(t.signed) }
+        // 409: the server already holds this subscription for another account (the plan was changed or renewed while signed in here).
+        catch APIError.server(status: 409, message: _, retryAfter: _) { throw StoreError.otherAccount }
+        catch { throw StoreError.notConfirmed }
         await t.finish()
         await onChange()
     }

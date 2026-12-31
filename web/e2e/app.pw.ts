@@ -177,7 +177,7 @@ for (const view of views) {
         }
         if (view.name === "demo" || view.name === "demo-stale") {
           // No sign-in-only links in the public demo.
-          await expect(page.getByRole("link", { name: "Full telemetry →" })).toHaveCount(0);
+          await expect(page.getByRole("link", { name: /Full telemetry/ })).toHaveCount(0);
           await expect(page.locator('a[href="/live"]')).toHaveCount(0);
         }
         if (view.name === "activity") {

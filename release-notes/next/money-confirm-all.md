@@ -1,0 +1,1 @@
+- Money: confirm every found price with one tap on "Confirm all", and take the whole step back with "Undo all".

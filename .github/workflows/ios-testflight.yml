@@ -45,7 +45,7 @@ env:
 jobs:
   # An untested app can't ship: an upload (an ios-v* tag, or a manual run with dry_run off) goes ahead only when the full iOS suite
   # (build-test, the UI groups, the iOS 26 compat run) really ran and passed for this commit's app: on the merged PR (label full-ci) when
-  # ios/, ios.yml and scripts/ios-ci.sh are unchanged since, else on main (.github/ci/ios-main-green.sh). Dry runs and check_only upload
+  # ios/, ios.yml, scripts/ios-ci.sh and the UI split are unchanged since, else on main, or a manual run on the tagged commit itself (.github/ci/ios-main-green.sh). Dry runs and check_only upload
   # nothing and are not gated. When it refuses: fix main, or re-run the red run's failed jobs if they were flaky, then re-run this workflow's
   # failed jobs (no new tag needed).
   gate:

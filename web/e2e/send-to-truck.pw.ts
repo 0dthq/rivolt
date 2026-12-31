@@ -83,7 +83,7 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
   await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   if (o.days) {
-    await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+    await bar.getByRole("button", { name: "Add an overnight" }).click();
     await bar.getByPlaceholder("Search city or place…").fill("Des Moines");
     await page.getByRole("button", { name: /Des Moines/ }).first().click();
   }

@@ -1,0 +1,1 @@
+- Import history in Settings now includes ElectraFi: you see what will be added before anything is saved.

@@ -39,9 +39,10 @@ import {
   snapToSample,
   type Moment,
 } from "../lib/driveTimelineData";
-import { displayTimeZone } from "../lib/format";
+import { displayTimeZone, pct } from "../lib/format";
 import { buildElevPts, derivePower } from "../lib/power";
 import { smoothGaussianTime } from "../lib/smooth";
+import { Icon, closeIcon, fullScreenIcon } from "../icons";
 
 export type DriveTimelineProps = {
   drive: Drive;
@@ -306,7 +307,7 @@ export function DriveTimeline({
               className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-[11px] font-medium text-neutral-300 hover:bg-neutral-800"
               title="Reset chart zoom (also re-fits the route map)"
             >
-              <span aria-hidden>⤢</span>
+              <Icon svg={fullScreenIcon} />
               Reset zoom
             </button>
           ) : (
@@ -370,9 +371,9 @@ function Panels(props: {
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const measure = () => setWidth(Math.max(260, Math.round(el.getBoundingClientRect().width)));
-    measure();
-    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
+    const measure = (px: number) => setWidth(Math.max(260, Math.round(px)));
+    measure(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(e.contentRect.width); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -838,7 +839,7 @@ function Readout({
               className="ml-auto rounded-full border border-neutral-800 px-2 py-0.5 text-[11px] text-neutral-500 hover:text-neutral-300"
               aria-label="Clear cursor"
             >
-              ✕
+              <Icon svg={closeIcon} />
             </button>
           ) : null}
         </>
@@ -859,7 +860,7 @@ function Readout({
           <span className="tabular-nums text-neutral-300">
             battery{" "}
             <b className="font-medium text-neutral-100">
-              {drive.StartSoCPct.toFixed(0)}→{drive.EndSoCPct.toFixed(0)} %
+              {pct(drive.StartSoCPct)}→{pct(drive.EndSoCPct)}
             </b>
           </span>
         </>

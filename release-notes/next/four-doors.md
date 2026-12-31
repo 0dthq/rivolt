@@ -1,0 +1,1 @@
+- "Doors closed" is shown only once all four doors have said so. One open door still shows right away.

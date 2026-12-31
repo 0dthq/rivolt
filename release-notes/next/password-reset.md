@@ -1,0 +1,1 @@
+- Forgot your password? The email sign-in page now sends you a link to set a new one, on the web and in the iPhone app.

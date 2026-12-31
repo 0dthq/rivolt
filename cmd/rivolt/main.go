@@ -73,6 +73,7 @@ import (
 	"github.com/apohor/rivolt/internal/launch"
 	"github.com/apohor/rivolt/internal/leaseguard"
 	"github.com/apohor/rivolt/internal/leases"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/leftopen"
 	"github.com/apohor/rivolt/internal/livekeys"
 	"github.com/apohor/rivolt/internal/logging"
@@ -86,6 +87,7 @@ import (
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/packhealth"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/passwordreset"
 	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/plugreminder"
@@ -112,6 +114,7 @@ import (
 	"github.com/apohor/rivolt/internal/tirelow"
 	"github.com/apohor/rivolt/internal/tracing"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/triptomorrow"
 	"github.com/apohor/rivolt/internal/vehiclediscovery"
 	"github.com/apohor/rivolt/internal/weather"
 	"github.com/apohor/rivolt/internal/web"
@@ -542,7 +545,7 @@ func runServer() {
 		pgPool = p
 		logger.Info("postgres connected")
 		// What this process runs with, for the admin site's Deploy config page (no secret values; see internal/deployconfig).
-		writeDeployConfig(ctx, role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, version), logger)
+		writeDeployConfig(ctx, sigCtx.Done(), role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, api.RunningVersion(version)), logger)
 		// Read-only reporting role (Grafana's Postgres datasource):
 		// SELECT on an allowlist of non-secret tables. The role is
 		// created by CNPG on its own schedule, so re-apply after boot
@@ -1748,9 +1751,12 @@ func runServer() {
 					if flagsStore != nil && flagsStore.DCFCAutoNetwork().Enabled(uid.String()) {
 						if e, ok := networkConfirmFor(c); ok {
 							pending := 0
-							if cs := chargesFactory.For(uid); cs != nil {
+							if st := settingsFactory.For(uid); st != nil && pgPool != nil {
 								pctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-								pending, _, _ = cs.NetworkToConfirm(pctx)
+								if cfg, err := api.LedgerConfig(pctx, st); err == nil {
+									cfg.Billed = flagsStore.RivianReceipts().Enabled(uid.String()) && settingsFactory.RivianReceiptsOptIn(pctx, uid)
+									pending, _, _ = ledger.CountToConfirm(pctx, pgPool, uid, cfg)
+								}
 								cancel()
 							}
 							cctx, ccancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -2584,6 +2590,7 @@ func runServer() {
 				}
 				appMetrics.LeaseAcquireToFrame.WithLabelValues(state).Observe(seconds)
 			})
+			coord.SetSeedObserver(monitorRegistry.SeedReadAt)
 			coord.SetHandoffObserver(monitorRegistry.SessionKind,
 				func(reason string, wait time.Duration, hasWait bool) {
 					appMetrics.RolloutHandoffsTotal.WithLabelValues(reason).Inc()
@@ -3415,6 +3422,7 @@ func runServer() {
 		if signupRequestStore != nil {
 			jobs = append(jobs, retention.Job{Name: "signup_requests", Run: signupRequestStore.PurgeStale})
 		}
+		jobs = append(jobs, retention.Job{Name: "password_resets", Run: passwordreset.New(pgPool).Purge})
 		// The telemetry archive runs before the sample jobs: thinning and
 		// retention only touch months it has verified.
 		if archiveOn {
@@ -3614,6 +3622,20 @@ func runServer() {
 		role.start("peak_rate", func() { peak.Run(ctx) })
 	}
 
+	// "Plug in tonight" (internal/triptomorrow): the evening before a saved trip's departure, the truck at its start is short of
+	// what the plan needs. A timer reads the database only. Never in admin-only or demo-only mode, or for the demo.
+	if pgPool != nil && pushSvc != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		tomorrow := &triptomorrow.Job{
+			Source: triptomorrow.NewSource(pgPool, demo.UserID(), push.TripTomorrowDefault),
+			Deliver: func(ctx context.Context, uid uuid.UUID, a triptomorrow.Alert) error {
+				_, err := pushSvc.DeliverTripTomorrow(ctx, pushFactory.For(uid), push.TripTomorrowPayload(a.BatteryPct, a.NeedPct, a.LimitPct))
+				return err
+			},
+			Logger: logger,
+		}
+		role.start("trip_tomorrow", func() { tomorrow.Run(ctx) })
+	}
+
 	// "Enough to drive on" (internal/nextstop): charging at a planned stop of a saved trip that has the switch on, once the battery reaches
 	// the charge the plan leaves it with. A timer reads the monitor's latest state; nothing here calls Rivian.
 	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
@@ -3792,44 +3814,45 @@ func runServer() {
 			PrometheusURL:   os.Getenv("RIVOLT_PROMETHEUS_URL"),
 			Namespace:       os.Getenv("RIVOLT_HEALTH_NAMESPACE"),
 		}),
-		Access:                accessVerifier,
-		AdminDebugProbes:      adminDebugProbes,
-		OIDC:                  oidcSvc,
-		AppleNotifications:    appleNotifier,
-		AppleLinkIntents:      appleLinkStore,
-		AppleLinkAccounts:     appleLinkAccounts,
-		StripeWebhook:         stripeWebhook,
-		StripeBilling:         stripeBilling,
-		StripeClosure:         stripeClosure,
-		AppleIAPNotifications: appleNotifications,
-		AppleIAPTransaction:   appleTransaction,
-		AppAuth:               appAuth,
-		RivianLinks:           rivianLinks,
-		IOSAppIDs:             iosAppIDs,
-		WebFS:                 webFS,
-		Version:               version,
-		LeaseHeld:             leaseHeldFunc(leaseGuard),
-		EdgeGuard:             edgeGuard,
-		DB:                    requestDB,           // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
-		SystemDB:              pgPool,              // login, admin and the other system paths (S2-3 moves them here one by one)
-		LoginForgetter:        rememberedRevoker,   // plain sign-out also forgets Hydra's remembered login (shared computers)
-		SessionRevoker:        sessionRevoker,      // support's "secure this account" revokes every session and app token
-		AdminSessionRevoker:   adminSessionRevoker, // the admin user page revokes one session
-		RememberedRevoker:     rememberedRevoker,
-		RequestPoolOn:         requestDB != pgPool,
-		Logger:                logger,
-		Flags:                 flagsStore,
-		AIBudget:              reqStores.AIBudget, // request pool: one (user_id, day) row per caller
-		AITaste:               reqStores.AITaste,  // request pool: one (user_id, month) row per free account
-		AITasteSpend:          aitaste.NewSpend(pgPool, aiTasteCeilingUSD(logger)),
-		Secrets:               reqStores.Secrets, // request pool: the Rivian sign-in surface reads and writes the caller's own session
-		SystemSecrets:         secretsStore,      // admin refresh of another user's Rivian session
-		Metrics:               appMetrics,
-		Users:                 userProvider,
-		AppleRevocation:       appleRevocation,
-		SignupRequests:        signupRequestStore,
-		Email:                 mailer,
-		BaseURL:               publicBaseURL,
+		Access:                 accessVerifier,
+		AdminDebugProbes:       adminDebugProbes,
+		AppFullHistoryMinBuild: envInt("RIVOLT_IOS_FULL_HISTORY_MIN_BUILD", 0),
+		OIDC:                   oidcSvc,
+		AppleNotifications:     appleNotifier,
+		AppleLinkIntents:       appleLinkStore,
+		AppleLinkAccounts:      appleLinkAccounts,
+		StripeWebhook:          stripeWebhook,
+		StripeBilling:          stripeBilling,
+		StripeClosure:          stripeClosure,
+		AppleIAPNotifications:  appleNotifications,
+		AppleIAPTransaction:    appleTransaction,
+		AppAuth:                appAuth,
+		RivianLinks:            rivianLinks,
+		IOSAppIDs:              iosAppIDs,
+		WebFS:                  webFS,
+		Version:                version,
+		LeaseHeld:              leaseHeldFunc(leaseGuard),
+		EdgeGuard:              edgeGuard,
+		DB:                     requestDB,           // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
+		SystemDB:               pgPool,              // login, admin and the other system paths (S2-3 moves them here one by one)
+		LoginForgetter:         rememberedRevoker,   // plain sign-out also forgets Hydra's remembered login (shared computers)
+		SessionRevoker:         sessionRevoker,      // support's "secure this account" revokes every session and app token
+		AdminSessionRevoker:    adminSessionRevoker, // the admin user page revokes one session
+		RememberedRevoker:      rememberedRevoker,
+		RequestPoolOn:          requestDB != pgPool,
+		Logger:                 logger,
+		Flags:                  flagsStore,
+		AIBudget:               reqStores.AIBudget, // request pool: one (user_id, day) row per caller
+		AITaste:                reqStores.AITaste,  // request pool: one (user_id, month) row per free account
+		AITasteSpend:           aitaste.NewSpend(pgPool, aiTasteCeilingUSD(logger)),
+		Secrets:                reqStores.Secrets, // request pool: the Rivian sign-in surface reads and writes the caller's own session
+		SystemSecrets:          secretsStore,      // admin refresh of another user's Rivian session
+		Metrics:                appMetrics,
+		Users:                  userProvider,
+		AppleRevocation:        appleRevocation,
+		SignupRequests:         signupRequestStore,
+		Email:                  mailer,
+		BaseURL:                publicBaseURL,
 		// Release notes for /changelog and /changelog.atom, from the public
 		// GitHub Releases (fixed URL, cached). RIVOLT_CHANGELOG=false turns
 		// them off; the admin deployment never serves them.

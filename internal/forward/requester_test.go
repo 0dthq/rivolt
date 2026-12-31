@@ -87,9 +87,11 @@ func (f *fleet) owner(pod string, epoch int64, held bool, mut func(*forward.Owne
 	ctx, cancel := context.WithCancel(context.Background())
 	f.stops = append(f.stops, cancel)
 	go o.Run(ctx)
-	deadline := time.Now().Add(2 * time.Second)
-	for !f.mr.Exists(f.keys.Ready(pod)) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	// Ready is waited for however slow the machine is; the limit only ends a run whose owner will never be.
+	for dl := time.Now().Add(time.Minute); !f.mr.Exists(f.keys.Ready(pod)); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(dl) {
+			f.t.Fatalf("%s never became ready", pod)
+		}
 	}
 }
 
@@ -961,20 +963,27 @@ func busyFleet(t *testing.T, mod func(*forward.RequesterConfig)) (*fleet, *forwa
 	f.owner("pod-a", 7, true, nil)
 	gate := make(chan struct{})
 	f.runners["pod-a"].Gate = gate
+	entered := make(chan struct{}, 16)
+	f.runners["pod-a"].Entered = entered
 	fw := f.requester(mod)
 	var wg sync.WaitGroup
-	for range 2 {
-		wg.Go(func() { _, _, _ = fw.Do(context.Background(), callFresh, (&localCounter{}).fn) })
-	}
-	for dl := time.Now().Add(3 * time.Second); len(f.runners["pod-a"].Calls()) < 2 && time.Now().Before(dl); {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if n := len(f.runners["pod-a"].Calls()); n != 2 {
-		t.Fatalf("%d calls run at the owner, want 2", n)
-	}
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate) }); wg.Wait() }
 	t.Cleanup(release)
+	returned := make(chan string, 2)
+	for range 2 {
+		wg.Go(func() {
+			_, outcome, _ := fw.Do(context.Background(), callFresh, (&localCounter{}).fn)
+			returned <- outcome
+		})
+	}
+	for range 2 { // both slots are taken
+		select {
+		case <-entered:
+		case outcome := <-returned:
+			t.Fatalf("a call that should hold a slot returned %q", outcome)
+		}
+	}
 	return f, fw, release
 }
 
@@ -1053,28 +1062,45 @@ func TestDaysOfATripShareTheBusyWait(t *testing.T) {
 	trip, cancel := context.WithTimeout(context.Background(), 80*time.Second)
 	defer cancel()
 	trip = forward.WithSharedBusyWait(trip, 600*time.Millisecond)
+	// The wait is counted on a clock that moves only while the requester sleeps, so a loaded machine cannot use it up.
+	const pause = 100 * time.Millisecond
 	day := func(slotFreeAfter time.Duration) (string, forward.Result, time.Duration) {
+		var free atomic.Bool
 		_, fw, release := busyFleet(t, func(cfg *forward.RequesterConfig) {
 			cfg.NoLocal = true
-			cfg.Jitter = func() time.Duration { return 10 * time.Millisecond }
+			// Once the slot is being freed a pause costs nothing: the owner gives it up a moment after the call that held it has its reply.
+			cfg.Jitter = func() time.Duration {
+				if free.Load() {
+					return 0
+				}
+				return pause
+			}
 		})
-		timer := time.AfterFunc(slotFreeAfter, release)
-		defer timer.Stop()
 		start := time.Now()
+		now := start
+		fw.SetBusyClock(func() time.Time { return now }, func(d time.Duration) <-chan time.Time {
+			now = now.Add(d)
+			if d > 0 && slotFreeAfter > 0 && now.Sub(start) >= slotFreeAfter {
+				free.Store(true)
+				release()
+			}
+			c := make(chan time.Time, 1)
+			c <- now
+			return c
+		})
 		res, outcome, _ := fw.Do(trip, callPlan(""), (&localCounter{}).fn)
-		return outcome, res, time.Since(start)
+		return outcome, res, now.Sub(start)
 	}
-	if o, _, _ := day(400 * time.Millisecond); o != "ok" {
-		t.Fatalf("first day: %q, want ok", o)
+	if o, _, waited := day(400 * time.Millisecond); o != "ok" || waited != 400*time.Millisecond {
+		t.Fatalf("first day: %q after %v, want ok after 400ms", o, waited)
 	}
-	if left := forward.BusyBudget(trip, forward.KindPlanLegs); left > 300*time.Millisecond {
-		t.Errorf("%v of the wait left after the first day", left)
+	if left := forward.BusyBudget(trip, forward.KindPlanLegs); left != 200*time.Millisecond {
+		t.Errorf("%v of the wait left after the first day, want 200ms", left)
 	}
-	o, res, took := day(5 * time.Second)
-	if o != "no_local" || !res.Busy || took > 2*time.Second {
-		t.Errorf("second day: %q busy=%v after %v, want a busy answer once the shared wait is used up", o, res.Busy, took)
+	if o, res, waited := day(0); o != "no_local" || !res.Busy || waited != 200*time.Millisecond {
+		t.Errorf("second day: %q busy=%v after %v, want busy after the 200ms left of the shared wait", o, res.Busy, waited)
 	}
-	if o, res, took = day(5 * time.Second); o != "no_local" || !res.Busy || took > time.Second {
-		t.Errorf("third day: %q busy=%v after %v, want busy at once", o, res.Busy, took)
+	if o, res, waited := day(0); o != "no_local" || !res.Busy || waited != pause {
+		t.Errorf("third day: %q busy=%v after %v, want busy after the one retry", o, res.Busy, waited)
 	}
 }

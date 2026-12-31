@@ -1,0 +1,36 @@
+{{- if .Values.expectedSettings.publish }}
+{{- /* What Git says each server part starts with, for the admin site's Deploy config page: the RIVOLT_* literal values of the ConfigMap and
+       the pod template this release renders, per site and role. A peer is a site that runs from the same chart but cannot report (the cloud
+       standby has no pods): expectedSettings.peers.<site> is laid over these values and rendered the same way. Secret values are never
+       here: they reach the pods through secretKeyRef and envFrom, which Helm cannot read. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "rivolt.fullname" . }}-expected-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "rivolt.labels" . | nindent 4 }}
+data:
+  # the release these settings are rendered with: the page holds only pods on it to them
+  release: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+  {{- $sites := dict (.Values.site | default "") (dict) }}
+  {{- range $site, $over := .Values.expectedSettings.peers }}{{ $_ := set $sites $site $over }}{{ end }}
+  {{- range $site, $over := $sites }}
+  {{- $values := mergeOverwrite (deepCopy $.Values.AsMap) (deepCopy $over) }}
+  {{- $base := dict "Values" $values "Release" $.Release "Chart" $.Chart "Template" $.Template "Capabilities" $.Capabilities "Files" $.Files }}
+  {{- $roles := list "" }}
+  {{- if $values.roles.enabled }}{{ $roles = splitList " " (include "rivolt.roleNames" $) }}{{ end }}
+  {{- range $role := $roles }}
+  {{- $ctx := merge (dict "role" $role) $base }}
+  {{- $env := dict }}
+  {{- range $k, $v := (include (print $.Template.BasePath "/configmap.yaml") $ctx | fromYaml).data }}
+  {{- if hasPrefix "RIVOLT_" $k }}{{ $_ := set $env $k (toString $v) }}{{ end }}
+  {{- end }}
+  {{- $pod := include "rivolt.podTemplate" $ctx | fromYaml }}
+  {{- range $e := (first $pod.spec.containers).env }}
+  {{- if and (hasPrefix "RIVOLT_" $e.name) (hasKey $e "value") }}{{ $_ := set $env $e.name (toString $e.value) }}{{ end }}
+  {{- end }}
+  {{ printf "%s.%s.json" ($site | default "site") ($role | default "all") }}: {{ toJson $env | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}

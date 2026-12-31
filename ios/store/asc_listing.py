@@ -36,7 +36,7 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = "dev.rivolt.app"
 LOCALE = "en-US"
 COPYRIGHT = "2026 ZERODOWNTIME LLC"
-SHOT_ORDER = ["now", "drive", "charge", "money", "plan", "truck", "trust"]  # the caption order in listing.md
+SHOT_ORDER = ["now-driving", "plan", "money", "now-charging", "now-parked", "drive", "truck", "trust"]  # the caption order in listing.md
 SHOT_MODE = "dark"  # dark is the primary set (listing.md)
 # Size folder -> App Store Connect display type. Apple's spec 4.6.1 has no 6.9" or 6.3" type: APP_IPHONE_67 is the set
 # that takes the 6.9" 1320x2868 shots, and the 6.9" set is the one Apple requires. The 6.3" shots are not uploaded.
@@ -160,14 +160,14 @@ def screenshot_files(shots_dir):
 
 
 def click_list(privacy_md):
-    """The owner's click list for App Privacy (no public API) from privacy-label.md's nine-row table (category, type, purpose)."""
+    """The owner's click list for App Privacy (no public API) from privacy-label.md's ten-row table (category, type, purpose)."""
     rows = []
     for line in privacy_md.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) >= 4 and line.startswith("|") and not set(line) <= set("|- ") and cells[0] != "App Store Connect category":
             rows.append((cells[0], cells[1], cells[2]))
-    if len(rows) != 9:
-        raise SystemExit(f"privacy-label.md: expected 9 data types, found {len(rows)}")
+    if len(rows) != 10:
+        raise SystemExit(f"privacy-label.md: expected 10 data types, found {len(rows)}")
     out = ["App Privacy (do by hand in App Store Connect > the app > App Privacy; no public API):",
            "  1. 'Do you or your third-party partners collect data from this app?' -> Yes."]
     for i, (cat, typ, purpose) in enumerate(rows, 2):

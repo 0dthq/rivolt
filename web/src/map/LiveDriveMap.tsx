@@ -12,7 +12,8 @@ import { webglAvailable } from "./webgl";
 import { styleFor } from "./base";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import { BASEMAP_ATTRIBUTION } from "./style";
-import { boundsOf, firstLabelLayer, setDriveRoute, ROUTE_UNIFORM, type LatLng } from "./route";
+import { boundsOf, firstLabelLayer, ROUTE_UNIFORM, type LatLng } from "./route";
+import { inLanes, setTurnRoute } from "./wayRoute";
 import { pinElement, foldCredits, tilesNotice } from "./controls";
 import { setDestinationRoute } from "./destination";
 import { watchDrawn } from "./drawn";
@@ -21,7 +22,9 @@ export type LivePoint = { lat: number; lon: number };
 // The truck's navigation destination (design_preview "live_destination"): its pin and the planned route ([lat, lon] pairs, may be empty).
 export type LiveMapDestination = { lat: number; lon: number; name: string; route: [number, number][] };
 
-export function LiveDriveMap({ points, destination = null, height = 280 }: { points: LivePoint[]; destination?: LiveMapDestination | null; height?: number }) {
+// With frameAhead the first view is the truck, the way ahead and the pin, without the trail behind (near the destination the trail would
+// leave most of the map empty).
+export function LiveDriveMap({ points, destination = null, height = 280, frameAhead = false }: { points: LivePoint[]; destination?: LiveMapDestination | null; height?: number; frameAhead?: boolean }) {
   const supported = useRef(webglAvailable()).current;
   const el = useRef<HTMLDivElement | null>(null);
   const api = useRef<{ update: (p: LivePoint[]) => void; follow: () => void } | null>(null);
@@ -29,6 +32,8 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
   latest.current = points;
   const dest = useRef(destination);
   dest.current = destination;
+  const ahead = useRef(frameAhead);
+  ahead.current = frameAhead;
   const [following, setFollowing] = useState(true);
 
   useEffect(() => {
@@ -60,6 +65,7 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
       let followTruck = true;
       let framed = false;
       let framedDest = false;
+      let framedAhead = false;
       let truck: Marker | null = null;
       let pin: Marker | null = null;
       const drawn = watchDrawn(map, box, "rivolt-track-main");
@@ -70,11 +76,12 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
         const track: LatLng[] = pts.map((p) => [p.lat, p.lon]);
         const here = pts[pts.length - 1];
         if (styleReady) {
-          setDriveRoute(map, { track, stops: [0, ROUTE_UNIFORM, 1, ROUTE_UNIFORM] }, flavor, firstLabelLayer(map));
+          const to = dest.current;
+          setTurnRoute(map, track, ROUTE_UNIFORM, [...(here ? [[here.lat, here.lon] as LatLng] : []), ...(to ? [[to.lat, to.lon] as LatLng] : [])], flavor, firstLabelLayer(map), true);
           drawn.markDrawn();
           // The planned route goes under the trail, the pin on top; with no destination both are gone.
           const d = dest.current;
-          setDestinationRoute(map, d ? d.route : [], flavor, map.getLayer("rivolt-track-glow") ? "rivolt-track-glow" : firstLabelLayer(map));
+          setDestinationRoute(map, d ? d.route : [], flavor, map.getLayer("rivolt-track-glow") ? "rivolt-track-glow" : firstLabelLayer(map) ?? (inLanes(map) ? "rivolt-way-casing-0" : undefined));
         }
         const d = dest.current;
         if (d && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
@@ -90,10 +97,12 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
         else truck.setLngLat([here.lon, here.lat]);
         if (!followTruck) return;
         // The whole trip in view the first time a destination is known (and at the start): the trail, the planned route and the pin.
-        if (!framed || (d && !framedDest)) {
+        const near = !!d && ahead.current;
+        if (!framed || (d && !framedDest) || framedAhead !== near) {
           framedDest = !!d;
-          const b = boundsOf(d ? [...track, ...d.route, [d.lat, d.lon]] : track);
-          if (b && box.clientWidth > 0) map.fitBounds(b, { padding: 48, maxZoom: 16, animate: false });
+          framedAhead = near;
+          const b = boundsOf(d ? [...(near ? [[here.lat, here.lon] as LatLng] : track), ...d.route, [d.lat, d.lon]] : track);
+          if (b && box.clientWidth > 0) map.fitBounds(b, { padding: near ? 32 : 48, maxZoom: 16, animate: false });
           else map.jumpTo({ center: [here.lon, here.lat], zoom: 15 });
           framed = true;
           return;
@@ -117,6 +126,7 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
 
       map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
       const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
+      map.on("zoomend", () => { if (styleReady && inLanes(map)) draw(); });
       cleanups.push(onAppMapFlavor((f) => { flavor = f; box.setAttribute("data-flavor", f); styleReady = false; if (!context.lost) map.setStyle(styleFor(f)); }));
       // A gesture by the person (not the app's own ease) ends the following.
       const stop = (e: { originalEvent?: unknown }) => { if (e.originalEvent) { followTruck = false; setFollowing(false); } };
@@ -136,7 +146,7 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
     return () => { alive = false; cleanups.forEach((c) => c()); };
   }, [supported]);
 
-  useEffect(() => { api.current?.update(points); }, [points, destination]);
+  useEffect(() => { api.current?.update(points); }, [points, destination, frameAhead]);
 
   if (!supported) return <MapUnavailable height={height} note="The drive's figures beside it are unaffected." />;
   return (

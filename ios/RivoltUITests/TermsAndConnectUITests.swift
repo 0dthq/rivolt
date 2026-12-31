@@ -28,7 +28,7 @@ final class TermsAndConnectUITests: XCTestCase {
         XCTAssertTrue(cont.isEnabled)
         cont.tap()
         XCTAssertTrue(text("Connect your Rivian", in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(app.otherElements["connect.reassurance"].exists || text("Read-only.", in: app).exists)
+        XCTAssertTrue(app.otherElements["connect.reassurance"].exists || text("The app only reads.", in: app).exists)
         XCTAssertTrue(app.buttons["connect.open"].exists, "the Rivian sign-in is one tap away")
         XCTAssertTrue(app.buttons["Try the demo truck first"].exists)
     }
@@ -55,8 +55,7 @@ final class TermsAndConnectUITests: XCTestCase {
 
     private func type(_ s: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), file: file, line: line)
-        field.tap()
-        field.typeText(s)
+        field.tapAndType(s)
     }
 
     /// Connect, a mistyped password, Rivian's code, and the truck: all in the app.

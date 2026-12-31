@@ -1,8 +1,8 @@
 import { attachRoutes, drivesAllQuery, drivesRoutesQuery, chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, energyKWhText, isEnergyEstimated } from "../lib/energyEstimated";
 import { formatMoney } from "../lib/ledger";
+import { batterySpan } from "../lib/historyImport";
 import { PeriodPicker } from "../components/PeriodPicker";
-import { ProNote } from "../components/ProTag";
 import { earlyMonthFallback, filterByRange, LAST_30, periodLabel, periodPhrase, periodRange, usePeriod } from "../lib/period";
 import { EarlyMonthNote, NEW_ACCOUNT_LINE, emptyMonthLine } from "../components/EarlyMonthNote";
 import { displayTimeZone } from "../lib/format";
@@ -38,6 +38,7 @@ import {
   type ErrandItem,
   type Filter,
 } from "../lib/activityFeed";
+import { Icon, chargeSessionSelectedIcon, collapseIcon, driveSessionIcon, expandIcon } from "../icons";
 
 // Activity v1 (ux-report S3): one day-grouped feed of drives and
 // charges as cards, with a line for each road trip on the day it ended.
@@ -175,7 +176,6 @@ export default function ActivityPage() {
         }
       />
       <VehicleScopeNote />
-      <ProNote>Full history is part of Pro</ProNote>
       {early && <EarlyMonthNote />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Filter" className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
@@ -350,7 +350,7 @@ function DriveCard({ item }: { item: DriveItem }) {
       <RouteThumb driveId={d.ID} />
       <div className="min-w-0 flex-1">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm text-neutral-100"><span aria-hidden>↗ </span>{title}</span>
+        <span className="text-sm text-neutral-100"><Icon svg={driveSessionIcon} className="mr-1" />{title}</span>
         <span className="tabular-nums text-sm text-neutral-200">{d.DistanceMi.toFixed(1)} mi</span>
       </div>
       <div className="mt-1 flex items-baseline justify-between gap-2 text-xs text-neutral-500">
@@ -390,8 +390,8 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
     <Link to={detailPath("charges", c.ID)} className={CARD}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm text-neutral-100">
-          <span aria-hidden className={item.fast ? "text-amber-400" : "text-emerald-400"}>⚡ </span>
-          {where} <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span>
+          <Icon svg={chargeSessionSelectedIcon} className={`mr-1 ${item.fast ? "text-amber-400" : "text-emerald-400"}`} />
+          {where} <span className="text-neutral-500">{c.StartSoCPct && c.EndSoCPct ? <>{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</> : batterySpan(c.StartSoCPct, c.EndSoCPct)}</span>
         </span>
         <span
           className={`tabular-nums text-sm ${nothing ? "text-neutral-400" : c.EnergyAddedKWh > 0 ? "text-neutral-200" : "text-amber-300"} ${energyEst ? ESTIMATED_FIGURE : ""}`}
@@ -424,7 +424,7 @@ function ErrandsRow({ item }: { item: ErrandItem }) {
         className="flex w-full items-baseline justify-between gap-2 p-3 text-left"
       >
         <span className="text-sm text-neutral-200">
-          <span aria-hidden>{open ? "▾" : "▸"} </span>
+          <Icon svg={open ? collapseIcon : expandIcon} className="mr-1" />
           {/* Recorded drives, not rows: a merged round trip counts as its legs. */}
           {item.drives.reduce((n, d) => n + (d.drive.round_trip_legs ?? 1), 0)} short drives
         </span>

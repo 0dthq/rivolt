@@ -13,9 +13,7 @@
     "typecheck": "tsc -b --noEmit",
     "icons": "node scripts/generate-pwa-icons.mjs",
     "e2e": "npm run build && playwright test",
-    "e2e:run": "playwright test",
-    "e2e:visual": "E2E_VISUAL=1 playwright test e2e/ui-next-visual.pw.ts --workers=1",
-    "e2e:visual:update": "E2E_VISUAL=1 playwright test e2e/ui-next-visual.pw.ts --workers=1 --update-snapshots"
+    "e2e:run": "playwright test"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
@@ -64,6 +62,6 @@
     "edge >= 111"
   ],
   "overrides": {
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.25"
   }
 }

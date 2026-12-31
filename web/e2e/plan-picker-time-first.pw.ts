@@ -82,7 +82,7 @@ test("paging the calendar never marks another day · iphone", async ({ page }) =
   await page.getByRole("button", { name: "Tomorrow 8am" }).click();
   await date.click();
   await expect(page.locator("[data-keep-grid] [aria-pressed='true']")).toHaveText("18");
-  const filled = await page.getByRole("button", { name: "›" }).evaluate(async (next) => {
+  const filled = await page.getByRole("button", { name: "Next month" }).evaluate(async (next) => {
     const seen: string[] = [];
     (next as HTMLElement).click();
     for (let i = 0; i < 5; i++) {

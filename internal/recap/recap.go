@@ -32,6 +32,7 @@ import (
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/samples"
+	"github.com/apohor/rivolt/internal/soc"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -289,8 +290,12 @@ func buildPrompt(in Inputs) (string, string) {
 			fmt.Fprintf(&sb, "  efficiency_delta_pct_vs_baseline: %+.0f\n", delta)
 		}
 	}
-	fmt.Fprintf(&sb, "  start_soc_pct: %.0f\n", d.StartSoCPct)
-	fmt.Fprintf(&sb, "  end_soc_pct: %.0f\n", d.EndSoCPct)
+	if soc.Known(d.StartSoCPct) {
+		fmt.Fprintf(&sb, "  start_soc_pct: %.0f\n", d.StartSoCPct)
+	}
+	if soc.Known(d.EndSoCPct) {
+		fmt.Fprintf(&sb, "  end_soc_pct: %.0f\n", d.EndSoCPct)
+	}
 
 	if elev.has {
 		fmt.Fprintf(&sb, "  net_elevation_change_ft: %+.0f\n", elev.netFt)
@@ -362,10 +367,14 @@ func buildPrompt(in Inputs) (string, string) {
 	if len(in.AdjacentCharges) > 0 {
 		fmt.Fprintln(&sb, "Adjacent charges:")
 		for _, c := range in.AdjacentCharges {
-			fmt.Fprintf(&sb, "  - when: %s, energy_added_kwh: %.1f, peak_kw: %.0f, soc: %.0f-%.0f%%, cost: %.2f %s\n",
+			level := ""
+			if soc.Known(c.StartSoCPct) && soc.Known(c.EndSoCPct) {
+				level = fmt.Sprintf(" soc: %.0f-%.0f%%,", c.StartSoCPct, c.EndSoCPct)
+			}
+			fmt.Fprintf(&sb, "  - when: %s, energy_added_kwh: %.1f, peak_kw: %.0f,%s cost: %.2f %s\n",
 				chargeWhen(c, d),
 				c.EnergyAddedKWh, c.MaxPowerKW,
-				c.StartSoCPct, c.EndSoCPct,
+				level,
 				c.Cost, currencyOrUSD(c))
 		}
 	}

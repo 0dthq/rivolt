@@ -4,8 +4,8 @@ import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { quiet } from "./settle";
 
-// /login on the admin site is a plain card: no product pitch, no sign-up, no links to pages the admin
-// site does not serve. On the public site it is unchanged.
+// /login on the admin site is a plain card: no sign-up, no links to pages the admin site does not serve.
+// The website has the look of the iPhone app's sign-in pages.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
 async function open(page: Page, adminOnly: boolean, delayConfigMs = 0) {
@@ -27,7 +27,7 @@ for (const theme of ["dark", "light"] as const) {
       await open(page, true);
       await expect(page.getByRole("heading", { name: "Sign in to Rivolt Admin", level: 1 })).toBeVisible();
       await expect(page.getByRole("button", { name: /Continue with Google/ })).toBeVisible();
-      for (const gone of [/Beta/, /Your Rivian companion/, /Live telemetry/, /Road-trip planner/, /Create an account/, /New here\?/]) {
+      for (const gone of [/Create an account/, /New here\?/]) {
         await expect(page.getByText(gone), String(gone)).toHaveCount(0);
       }
       await expect(page.getByRole("link", { name: /Privacy|Terms/ })).toHaveCount(0);
@@ -43,29 +43,25 @@ for (const theme of ["dark", "light"] as const) {
 
 test("the consumer copy never flashes up on the admin site while the config loads", async ({ page }) => {
   await open(page, true, 700);
-  // Config still in flight: the plain card, not the pitch.
+  // Config still in flight: a heading, no sign-up.
   await expect(page.getByRole("heading", { name: /Sign in/, level: 1 })).toBeVisible();
-  await expect(page.getByText(/Your Rivian companion/)).toHaveCount(0);
+  await expect(page.getByText(/New here\?/)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Sign in to Rivolt Admin" })).toBeVisible({ timeout: 5000 });
   await quiet(page);
-  await expect(page.getByText(/Your Rivian companion/)).toHaveCount(0);
+  await expect(page.getByText(/New here\?/)).toHaveCount(0);
 });
 
 test("the public site never shows the admin heading, even while the config loads", async ({ page }) => {
   await open(page, false, 700);
-  // In flight: a neutral heading, no pitch, and never the admin wording.
-  await expect(page.getByRole("heading", { name: "Sign in", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Rivolt", exact: true, level: 1 })).toBeVisible();
   await expect(page.getByText("Sign in to Rivolt Admin")).toHaveCount(0);
-  await expect(page.getByText(/Your Rivian companion/)).toBeVisible({ timeout: 5000 }); // the config answered
+  await expect(page.getByText(/New here\?/)).toBeVisible({ timeout: 5000 }); // the config answered
   await expect(page.getByText("Sign in to Rivolt Admin")).toHaveCount(0);
 });
 
-test("the public site's login is unchanged", async ({ page }) => {
+test("the website's own sign-in page", async ({ page }) => {
   await open(page, false);
-  await expect(page.getByRole("heading", { name: "Sign in", exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByText(/Your Rivian companion/)).toBeVisible();
-  // The amber "Beta" pill is gone (the owner removed it); the sentence under the heading stays.
-  await expect(page.getByText("Beta", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Sign in to Rivolt", exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Create an account" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Privacy policy" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Terms" })).toBeVisible();

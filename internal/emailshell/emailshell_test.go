@@ -95,7 +95,7 @@ func TestDarkInline(t *testing.T) {
 	for _, want := range []string{
 		`class="rv-page" style="margin:0;padding:24px;background:#0b0f0d;color:#e8ece9`,
 		`class="rv-card" style="max-width:560px;margin:0 auto;background:#141a17;color:#e8ece9`,
-		`style="color:#34d399">https://rivolt.dev/x</a>`,
+		`style="color:#34d399;word-break:break-word;overflow-wrap:anywhere">https://rivolt.dev/x</a>`,
 		`border-top:1px solid #26302b;color:#9aa6a0`,
 	} {
 		if !strings.Contains(h, want) {

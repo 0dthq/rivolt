@@ -182,7 +182,7 @@ struct HomeView: View {
                         ProgressView().controlSize(.large).padding(.top, 80)
                     } else if let loadError {
                         VStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle").font(.title)
+                            AppIconView(.warning, size: 32, relativeTo: .title)
                             Text(loadError).multilineTextAlignment(.center)
                         }
                         .foregroundStyle(Theme.textSecondary)
@@ -205,9 +205,10 @@ struct HomeView: View {
                 if let vehicle = selected {
                     let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: .now), clock: .now)
                     NowLiveView(vehicle: vehicle, summary: summary, session: summary.freshness != .stale ? session : nil,
-                                liveDrive: summary.freshness != .stale ? liveDrive : nil, destination: summary.freshness != .stale && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
+                                liveDrive: summary.keepsDriveReads ? liveDrive : nil, destination: summary.keepsDriveReads && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
                                 tidy: tidy, images: vehicle.images, pictureState: vehicleState.map(VehiclePicture.LiveInputs.init),
-                                chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) }) { showLive = false }
+                                chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) },
+                                truckState: vehicleState) { showLive = false }
                         .toolbar(.hidden, for: .navigationBar)
                 }
             }
@@ -296,16 +297,15 @@ struct HomeView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await load(force: true) } }, onSettingsClosed: { settingsClosed += 1 }) }
                     titleRow
                 }
             }
             .sheet(item: $sharingMilestone) { m in
-                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current)) { _, _ in
-                    MoneyShareCard.milestone(m, calendar: .current)
-                }
+                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current),
+                               card: MoneyShareCard.milestone(m, calendar: .current))
                 .followsAppearance()
             }
             .sheet(isPresented: $showNotifications) {
@@ -349,7 +349,7 @@ struct HomeView: View {
     private var titleRow: some View {
         // At accessibility sizes the truck and its state stack instead of squeezing side by side.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return ThemeTitleRow(title: "Now", compact: true) {
+        return ThemeTitleRow(title: "Now") {
             layout {
                 if vehicles.count > 1 {
                     Menu {
@@ -364,11 +364,11 @@ struct HomeView: View {
                             // The redesign drops the small car glyph (the web has none): the truck's name, with the chevron that says it opens.
                             HStack(spacing: 4) {
                                 Text(vehicles.first { $0.id == selectedID }?.name ?? "Vehicle").themeText(.value, color: Theme.textSecondary).lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Theme.textSecondary)
+                                AppIconView(.pickerMenu, size: 13, relativeTo: .caption2).foregroundStyle(Theme.textSecondary)
                             }
                             .frame(minHeight: 44)
                         } else {
-                            Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                            AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                                 .frame(width: 36, height: 36)
                         }
                     }

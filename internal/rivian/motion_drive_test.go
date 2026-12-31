@@ -593,7 +593,7 @@ func TestLateOdometerStepAfterParkOpensNothing(t *testing.T) {
 }
 
 // B (review probe): gearless drive, then the Parallax gnss feed goes quiet and the truck stands in go for 20 min; vehicleState keeps sending
-// fresh fixes at the same spot with gnssSpeed 0 (merge keeps the cached cruise speed). Want: closed by motionIdleClose, end at the last move.
+// fresh fixes at the same spot with gnssSpeed 0 (the drive view holds the last speed above 0). Want: closed by motionIdleClose, end at the last move.
 func TestStoppedVehicleStateFixesDoNotHoldGearlessDrive(t *testing.T) {
 	events, _, _, _ := gearlessCorpus(4, 0)
 	var cut []corpusEvent

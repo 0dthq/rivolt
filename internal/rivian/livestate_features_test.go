@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,12 +19,14 @@ const featuresBody = `{"data":{"currentUser":{"vehicles":[
   {"id":"veh-a","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"AVAILABLE"}]}}},
   {"id":"veh-b","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"UNAVAILABLE"}]}}}]}}}`
 
-// pod builds a monitor ("a pod") against a fake gateway that answers SupportedFeatures after delay and counts the calls.
-func featuresPod(t *testing.T, hits *atomic.Int32, delay time.Duration, store LiveStateStore, fast bool) *StateMonitor {
+// pod builds a monitor ("a pod") against a fake gateway that answers SupportedFeatures once gate (if any) is closed, and counts the calls.
+func featuresPod(t *testing.T, hits *atomic.Int32, gate <-chan struct{}, store LiveStateStore, fast bool) *StateMonitor {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
-		time.Sleep(delay)
+		if gate != nil {
+			<-gate
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, featuresBody)
 	}))
@@ -42,7 +45,7 @@ func featuresPod(t *testing.T, hits *atomic.Int32, delay time.Duration, store Li
 func TestSupportedFeaturesAreSharedBetweenPods(t *testing.T) {
 	store := newMemLiveStateStore()
 	var hitsA, hitsB atomic.Int32
-	a := featuresPod(t, &hitsA, 0, store, true)
+	a := featuresPod(t, &hitsA, nil, store, true)
 	got, err := a.supportedFeaturesFor(context.Background(), "veh-a", false)
 	if err != nil || got[FeatureConnectivityParallax] != FeatureStatusAvailable || hitsA.Load() != 1 {
 		t.Fatalf("first pod: %v %v hits %d, want a probe", got, err, hitsA.Load())
@@ -51,14 +54,10 @@ func TestSupportedFeaturesAreSharedBetweenPods(t *testing.T) {
 		t.Errorf("the other vehicle of the account was not stored: %v %v", f, ok)
 	}
 
-	b := featuresPod(t, &hitsB, 400*time.Millisecond, store, true) // a slow gateway
-	start := time.Now()
+	b := featuresPod(t, &hitsB, nil, store, true)
 	got, err = b.supportedFeaturesFor(context.Background(), "veh-a", false)
 	if err != nil || got[FeatureConnectivityParallax] != FeatureStatusAvailable {
 		t.Fatalf("second pod: %v %v", got, err)
-	}
-	if d := time.Since(start); d > 200*time.Millisecond {
-		t.Errorf("the second pod waited %v for a map that was cached", d)
 	}
 	time.Sleep(300 * time.Millisecond)
 	if hitsB.Load() != 0 {
@@ -72,24 +71,27 @@ func TestSupportedFeaturesAreSharedBetweenPods(t *testing.T) {
 	store.feats["veh-a"] = e
 	store.mu.Unlock()
 	var hitsOld atomic.Int32
-	old := featuresPod(t, &hitsOld, 400*time.Millisecond, store, true)
-	start = time.Now()
+	// The gateway answers nothing until the start has its map, so a start that waits for it never returns.
+	gate := make(chan struct{})
+	old := featuresPod(t, &hitsOld, gate, store, true)
+	open := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(open) // before the server closes: it waits for its handlers
 	if got, err = old.supportedFeaturesFor(context.Background(), "veh-a", false); err != nil || got[FeatureConnectivityParallax] != FeatureStatusAvailable {
 		t.Fatalf("old entry: %v %v", got, err)
 	}
-	if d := time.Since(start); d > 200*time.Millisecond {
-		t.Errorf("an old entry made the start wait %v", d)
+	open()
+	// Only a refresh that runs behind the start is answered: one the start waited for would have timed out before the gate opened.
+	for dl := time.Now().Add(time.Minute); time.Now().Before(dl); time.Sleep(5 * time.Millisecond) {
+		if _, at, _, _ := store.GetFeatures(context.Background(), "veh-a"); time.Since(at) < featuresRefreshAge {
+			break
+		}
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for hitsOld.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if hitsOld.Load() != 1 {
-		t.Errorf("%d background refreshes of an old entry, want 1", hitsOld.Load())
+	if _, at, _, _ := store.GetFeatures(context.Background(), "veh-a"); hitsOld.Load() != 1 || time.Since(at) >= featuresRefreshAge {
+		t.Errorf("%d refreshes of an old entry, fresh %v; want 1 that stores its answer", hitsOld.Load(), time.Since(at) < featuresRefreshAge)
 	}
 
 	var hitsC atomic.Int32
-	c := featuresPod(t, &hitsC, 0, store, false) // flag off: always the call
+	c := featuresPod(t, &hitsC, nil, store, false) // flag off: always the call
 	if _, err := c.supportedFeaturesFor(context.Background(), "veh-a", false); err != nil || hitsC.Load() != 1 {
 		t.Errorf("flag off: err %v hits %d, want the call", err, hitsC.Load())
 	}
@@ -99,7 +101,7 @@ func TestSupportedFeaturesAreSharedBetweenPods(t *testing.T) {
 func TestSupportedFeaturesProbeFailureStoresNothing(t *testing.T) {
 	store := newMemLiveStateStore()
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, store, true)
+	m := featuresPod(t, &hits, nil, store, true)
 	m.client.userSessionToken = "" // not authenticated: the call fails before the network
 	if _, err := m.supportedFeaturesFor(context.Background(), "veh-a", false); err == nil {
 		t.Fatal("want an error")

@@ -12,7 +12,7 @@ import (
 )
 
 // personalServerAttrs are the span attributes that identify a visitor: the client's address and port, the peer's address and port, and
-// the browser or app string. otelhttp puts them on every SERVER span (the legacy names and the current ones, depending on the
+// the browser or app string (and the query string, which can hold what they typed). otelhttp puts them on every SERVER span (the legacy names and the current ones, depending on the
 // instrumentation version). The privacy policy does not disclose traces holding visitors' addresses and user agents, and behind some
 // proxies these are the real client address, so they never leave the process. Client spans (the calls Rivolt makes to Rivian and
 // others) are not touched: their peer is a server, not a visitor.
@@ -22,6 +22,8 @@ var personalServerAttrs = map[attribute.Key]bool{
 	"network.peer.address": true,
 	"network.peer.port":    true,
 	"user_agent.original":  true,
+	// The query string: typed searches, map positions, sign-in codes and link tokens.
+	"url.query": true,
 	// Older semantic conventions, which a version bump of otelhttp could bring back.
 	"http.client_ip":     true,
 	"http.user_agent":    true,

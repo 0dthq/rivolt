@@ -32,7 +32,7 @@ type ledgerAPI struct {
 	now    func() time.Time
 	// toConfirmCount counts the user's open verify-state charges; nil
 	// leaves the summary counts at zero.
-	toConfirmCount func(ctx context.Context, uid uuid.UUID) (open, attention int, err error)
+	toConfirmCount func(ctx context.Context, uid uuid.UUID, cfg ledger.Config) (open, attention int, err error)
 	// billed reports the rivian_receipts flag for a user: when on, the
 	// statement carries Rivian's billed amounts (billed_* fields). nil = off.
 	billed func(uid uuid.UUID) bool
@@ -107,8 +107,8 @@ func newLedgerAPI(pool *sql.DB, settingsF *settings.Factory) ledgerAPI {
 			on, err := settings.GetFlatRate(ctx, settingsF.For(uid))
 			return err == nil && on
 		},
-		toConfirmCount: func(ctx context.Context, uid uuid.UUID) (int, int, error) {
-			return ledger.CountToConfirm(ctx, pool, uid)
+		toConfirmCount: func(ctx context.Context, uid uuid.UUID, cfg ledger.Config) (int, int, error) {
+			return ledger.CountToConfirm(ctx, pool, uid, cfg)
 		},
 	}
 }
@@ -297,7 +297,7 @@ func (a ledgerAPI) summary(uid uuid.UUID, w http.ResponseWriter, r *http.Request
 		out.Months = append(out.Months, ledger.MonthSummary{Monthly: m})
 	}
 	if a.toConfirmCount != nil {
-		open, attention, err := a.toConfirmCount(r.Context(), uid)
+		open, attention, err := a.toConfirmCount(r.Context(), uid, in.Config)
 		if err != nil {
 			http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 			return

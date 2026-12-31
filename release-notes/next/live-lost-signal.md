@@ -1,0 +1,2 @@
+- A truck that goes out of signal in the middle of a drive now reads "Last seen driving" with the time, on Now and Live, instead of looking like it is still driving.
+- Sharing a very short drive, or one with no route, now says why there is no map instead of saying it could not be loaded.

@@ -46,12 +46,17 @@ type Format struct {
 	Source      string // "tezlab_import", "abrp_import": the Source of the rows it produces
 	Kind        Kind
 	Fields      []Field
-	EnergyBasis string // what the file's charge energy measures: "battery", "wall" or "unknown" (recorded on the row, never guessed)
+	Pick        map[string]int // a user's own CSV: field name to column number, instead of the aliases
+	EnergyBasis string         // what the file's charge energy measures: "battery", "wall" or "unknown" (recorded on the row, never guessed)
 }
 
 // Canonical field names.
 const (
-	FStart, FEnd         = "start", "end"
+	FStart, FEnd = "start", "end"
+	// FChargingStart and FChargingEnd narrow a charge's start and end to when power flowed, row by row.
+	FChargingStart, FChargingEnd = "charging_start", "charging_end"
+	// FChargingSecs, when the format maps it, must be filled for that window to be trusted.
+	FChargingSecs        = "charging_seconds"
 	FTime                = "time"
 	FSessionID           = "session"
 	FDistance            = "distance"
@@ -121,6 +126,9 @@ func (e *MissingColumnsError) Error() string {
 // The first header that matches a field wins; a second match for the same field is ignored, so a "Distance" next to a "Distance (km)"
 // cannot change meaning with column order across files only if the file itself changes.
 func resolve(header []string, f Format) (map[string]column, error) {
+	if f.Pick != nil {
+		return resolvePicked(header, f)
+	}
 	byAlias := map[string]Field{}
 	for _, fld := range f.Fields {
 		for _, a := range fld.Aliases {

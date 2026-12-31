@@ -1,0 +1,1 @@
+- "All time" on the iPhone app loads again in Activity and Places.

@@ -69,19 +69,18 @@ final class ProPaywallTests: XCTestCase {
         XCTAssertTrue(t.contains("at least 24 hours before the end of any period"))
         XCTAssertTrue(t.contains("Settings → Apple ID → Subscriptions"))
         XCTAssertTrue(t.contains("charged to your Apple ID"))
-        XCTAssertFalse(ProCopy.included().isEmpty)
+        XCTAssertFalse(ProCopy.includedProOnly.isEmpty)
         let w = FreeWindow(days: 395, from: "2025-11-01")
-        XCTAssertTrue(ProCopy.included(w).joined().contains("free tier: since November 1, 2025"))
-        XCTAssertEqual(ProCopy.card(.free, window: w)?.line, "Recording, alerts, history since November 1, 2025 and the full export, always.")
+        XCTAssertNil(ProCopy.card(.free, window: w), "no card calls recording free")
         XCTAssertTrue(ProCopy.card(.lapsed(endedOn: nil, source: nil), window: w)?.line.hasPrefix("Showing history since November 1, 2025.") == true)
-        for text in ProCopy.included(w) + ProCopy.included() + [ProCopy.card(.free)?.line ?? "", ProCopy.card(.lapsed(endedOn: nil, source: nil))?.line ?? ""] { XCTAssertFalse(text.contains("90"), text) }
+        for text in ProCopy.includedProOnly + [ProCopy.card(.lapsed(endedOn: nil, source: nil))?.line ?? ""] { XCTAssertFalse(text.contains("90"), text) }
         XCTAssertEqual(ProCopy.choiceLabel(true), "Subscribe: $34.99 a year, renews yearly")
         XCTAssertEqual(ProCopy.choiceLabel(false), "Subscribe: $3.99 a month, renews monthly")
     }
 
     func testTheCardCopyPerState() throws {
         let now = d("2026-11-11T12:00:00Z")
-        XCTAssertEqual(ProCopy.card(.free)?.title, "Free tier")
+        XCTAssertNil(ProCopy.card(.free))
         // An old trial row shows as plain Pro, never as a trial.
         let old = try XCTUnwrap(ProCopy.card(PlanLogic.state(try me("me_plan_trial")), now: now))
         XCTAssertEqual(old.title, "Rivolt Pro")

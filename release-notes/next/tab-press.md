@@ -1,0 +1,1 @@
+- A press on a tab or button is no longer lost when its icon changes at the same moment.

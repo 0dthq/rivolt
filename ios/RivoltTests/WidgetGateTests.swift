@@ -62,12 +62,12 @@ final class WidgetGateTests: XCTestCase {
         }
     }
 
-    func testThePaywallNamesTheSameFreeWidget() {
-        let all = ProCopy.included().joined(separator: "\n")
-        XCTAssertTrue(all.contains("every widget except the small one"))
-        XCTAssertTrue(all.contains("the small widget"))
-        XCTAssertFalse(all.contains("Lock Screen and Home Screen widgets"))
-        XCTAssertEqual(ProCopy.subtitle, "Full history, trip planning and more widgets, from $3.99 a month.")
+    func testThePaywallNamesNoFreeTier() {
+        let all = ProCopy.includedProOnly.joined(separator: "\n")
+        XCTAssertTrue(all.contains("iPhone: every widget"))
+        XCTAssertFalse(all.contains("free tier"))
+        XCTAssertFalse(all.contains("free: 1"))
+        XCTAssertEqual(ProCopy.subtitleProOnly, "Keep recording your truck, with full history and trip planning, from $3.99 a month.")
     }
 
     /// The view itself: a locked free account sees the same small widget, and a different (Pro) card in every other family.

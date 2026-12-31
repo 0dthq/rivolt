@@ -16,6 +16,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +42,10 @@ const (
 	maxEntries     = 30
 )
 
-var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+var (
+	releaseTag   = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	versionStart = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+].*)?$`)
+)
 
 // Release is one release's notes.
 type Release struct {
@@ -58,6 +63,10 @@ type Source struct {
 	HTTP *http.Client
 	TTL  time.Duration
 	Now  func() time.Time
+	// Running is the version this server runs. Notes of a later release are
+	// held back: they are published at the tag, before the release is live.
+	// Empty or not a version ("dev") holds nothing back.
+	Running string
 
 	mu        sync.Mutex
 	etag      string
@@ -81,12 +90,44 @@ func New(url string) *Source {
 }
 
 // Releases returns the published releases with hand-written notes, newest
-// first. It refreshes from GitHub when the copy is older than TTL. At most one
+// first, none later than Running.
+func (s *Source) Releases(ctx context.Context) ([]Release, error) {
+	rels, err := s.cached(ctx)
+	running, ok := parseVersion(s.Running)
+	if err != nil || !ok {
+		return rels, err
+	}
+	out := make([]Release, 0, len(rels))
+	for _, r := range rels {
+		if v, ok := parseVersion(r.Tag); ok && slices.Compare(v[:], running[:]) <= 0 {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// parseVersion reads X.Y.Z from a tag or a build version ("v1.5.0", "1.5.0-rc.2").
+func parseVersion(s string) (v [3]int, ok bool) {
+	m := versionStart.FindStringSubmatch(s)
+	if m == nil {
+		return v, false
+	}
+	for i := range v {
+		n, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
+}
+
+// cached returns every release with hand-written notes, newest first. It refreshes from GitHub when the copy is older than TTL. At most one
 // refresh runs at a time, and none for failureBackoff after a failed one;
 // meanwhile callers get the copy, or ErrUnavailable when there is none. So
 // GitHub sees at most one request per TTL, or per backoff while it is failing,
 // however many clients ask.
-func (s *Source) Releases(ctx context.Context) ([]Release, error) {
+func (s *Source) cached(ctx context.Context) ([]Release, error) {
 	s.mu.Lock()
 	now := s.Now()
 	fresh := s.have && now.Sub(s.fetchedAt) < s.TTL

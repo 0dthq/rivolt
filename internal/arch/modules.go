@@ -23,6 +23,7 @@ var modules = map[string]string{
 	// Leaves with no in-repo imports that several modules use: mail transport, the app link, the LLM adapters, the electricity schedule,
 	// the signup source vocabulary.
 	"internal/email": "platform", "internal/emailshell": "platform", "internal/iosapp": "platform", "internal/ai": "platform", "internal/offpeak": "platform", "internal/stateprice": "platform",
+	"internal/soc":          "platform", // the rule for an unknown battery level
 	"internal/signupsource": "platform", // a new account's client and source vocabulary (db stores it, oidc and api tag it)
 	"internal/deployconfig": "platform", // the RIVOLT_* settings each process reports at start (cmd/rivolt writes, api reads)
 
@@ -33,7 +34,7 @@ var modules = map[string]string{
 
 	// recorder: the sessions and what is derived from them as they close.
 	"internal/drives": "recorder", "internal/charges": "recorder", "internal/samples": "recorder", "internal/milestones": "recorder",
-	"internal/leftopen": "recorder", "internal/peakrate": "recorder", "internal/nextstop": "recorder", "internal/packhealth": "recorder", "internal/tirelow": "recorder", "internal/otadetails": "recorder",
+	"internal/leftopen": "recorder", "internal/peakrate": "recorder", "internal/triptomorrow": "recorder", "internal/nextstop": "recorder", "internal/packhealth": "recorder", "internal/tirelow": "recorder", "internal/otadetails": "recorder",
 	"internal/receipts": "recorder", "internal/imports": "recorder", "internal/ledger": "recorder", "internal/firstscreen": "recorder", // the money statement: a read model of the recorded charges and drives
 
 	// planner: trips, routing and the map services.
@@ -50,7 +51,7 @@ var modules = map[string]string{
 	"internal/api": "api", "internal/web": "api", "internal/webcarry": "api", "internal/auth": "api", "internal/appauth": "api",
 	"internal/kratos": "api", "internal/hydra": "api", "internal/idp": "api", "internal/oidc": "api", "internal/passkeys": "api",
 	"internal/appleid": "api", "internal/identity": "api", "internal/sessions": "api", "internal/cfaccess": "api", "internal/adminonly": "api",
-	"internal/adminaudit": "api", "internal/adminconfig": "api", "internal/adminhealth": "api", "internal/signupgate": "api", "internal/signuprequests": "api",
+	"internal/adminaudit": "api", "internal/adminconfig": "api", "internal/adminhealth": "api", "internal/signupgate": "api", "internal/signuprequests": "api", "internal/passwordreset": "api",
 	"internal/settings": "api", "internal/appsettings": "api", "internal/privacy": "api", "internal/analytics": "api",
 	"internal/histimport": "api", "internal/changelog": "api", "internal/launch": "api", "internal/launchnotice": "api", "internal/preflight": "api",
 

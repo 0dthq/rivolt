@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -31,12 +33,13 @@ func handleCharges(store *charges.Store, settingsStore *settings.Store, billed f
 		if !ok {
 			return
 		}
-		var out []charges.Charge
-		var err error
-		if vehicleID != "" {
-			out, err = store.ListRecentForVehicle(r.Context(), vehicleID, limit)
-		} else {
-			out, err = store.ListRecent(r.Context(), limit)
+		before, ok := listBefore(w, r)
+		if !ok {
+			return
+		}
+		out, err := store.ListWindow(r.Context(), vehicleID, nil, before, limit)
+		if err == nil {
+			noteOlder(w, len(out), limit, func() time.Time { return out[len(out)-1].StartedAt })
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -204,12 +207,12 @@ func handlePatchChargePricing(store *charges.Store, settingsStore *settings.Stor
 	})
 }
 
-// handleApplyNetworkRate serves POST /api/charges/apply-rate {network_slug}:
-// the user's explicit "apply my rate to past sessions". Prices, at their own
-// rate for that network, only the past sessions that were estimated from a
-// typical public price or are still unpriced at that network (see
-// charges.Store.ApplyNetworkRate). 400 with no rate of theirs for the network
-// (a table rate is never applied); 200 {"priced": n, "network": "..."}.
+// handleApplyNetworkRate serves the user's own rate for one network over their past sessions:
+//   - GET /api/charges/apply-rate?network_slug=…: what a yes would change (charges.RatePreview, the rate and the network's name); nothing is written.
+//   - POST /api/charges/apply-rate {network_slug, token?, include_earlier?}: 200 {"priced","network","batch"}; 409 when the token no longer
+//     names the sessions shown. Without a token it prices the typical and unpriced ones, as app versions already out ask.
+//
+// 400 with no rate of theirs for the network (a table rate is never applied).
 func handleApplyNetworkRate(store *charges.Store, settingsStore *settings.Store) http.HandlerFunc {
 	if store == nil {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -228,20 +231,26 @@ func handleApplyNetworkRate(store *charges.Store, settingsStore *settings.Store)
 	})
 }
 
-// networkRateApplier is the slice of *charges.Store the handler uses.
+// networkRateApplier is the slice of *charges.Store the handlers use.
 type networkRateApplier interface {
-	ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64) (int64, error)
+	PreviewNetworkRate(ctx context.Context, slug, network string, pricePerKWh float64) (charges.RatePreview, error)
+	ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64, choice charges.RateChoice) (string, int64, error)
+	UndoNetworkRate(ctx context.Context, batch string) (int64, int64, error)
 }
 
 // applyRateRequest is the body of POST /api/charges/apply-rate.
 type applyRateRequest struct {
-	NetworkSlug string `json:"network_slug"`
+	NetworkSlug    string `json:"network_slug"`
+	Token          string `json:"token"`
+	IncludeEarlier bool   `json:"include_earlier"`
 }
 
 func applyNetworkRate(store networkRateApplier, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var b applyRateRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		if r.Method == http.MethodGet {
+			b.NetworkSlug = r.URL.Query().Get("network_slug")
+		} else if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
@@ -264,13 +273,54 @@ func applyNetworkRate(store networkRateApplier, overrides func(context.Context) 
 			http.Error(w, "unknown network or no rate for it", http.StatusBadRequest)
 			return
 		}
-		n, err := store.ApplyNetworkRate(r.Context(), slug, rr.DisplayName, networkCurrency, rr.UserRate)
+		if r.Method == http.MethodGet {
+			p, err := store.PreviewNetworkRate(r.Context(), slug, rr.DisplayName, rr.UserRate)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, struct {
+				Network string  `json:"network"`
+				Price   float64 `json:"price_per_kwh"`
+				charges.RatePreview
+			}{rr.DisplayName, rr.UserRate, p})
+			return
+		}
+		batch, n, err := store.ApplyNetworkRate(r.Context(), slug, rr.DisplayName, networkCurrency, rr.UserRate, charges.RateChoice{Token: b.Token, Earlier: b.IncludeEarlier})
+		if errors.Is(err, charges.ErrRateSetChanged) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		logSettingsWrite(r, "charges.apply_rate", "network_slug")
-		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName})
+		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName, "batch": batch})
+	}
+}
+
+// handleUndoApplyRate serves POST /api/charges/apply-rate/undo {batch}: 200 {"undone","left"}.
+func handleUndoApplyRate(store networkRateApplier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Batch string `json:"batch"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		if _, err := uuid.Parse(b.Batch); err != nil {
+			http.Error(w, "invalid batch", http.StatusBadRequest)
+			return
+		}
+		undone, left, err := store.UndoNetworkRate(r.Context(), b.Batch)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		logSettingsWrite(r, "charges.apply_rate_undo", "batch")
+		writeJSON(w, http.StatusOK, map[string]any{"undone": undone, "left": left})
 	}
 }
 
@@ -278,17 +328,11 @@ func applyNetworkRate(store networkRateApplier, overrides func(context.Context) 
 // DCFC rate table is USD; same as the close-time pricer).
 const networkCurrency = "USD"
 
-// chargeStaleAfter is how long an open-looking live row may go without a
-// sample before it counts as ended. Same rule as the web's isActiveCharge:
-// a row left open by a crash must stay editable.
-const chargeStaleAfter = 30 * time.Minute
-
 // chargeInProgress reports whether c is a live session still being
 // recorded: an open final_state, from the live recorder, whose last
 // update is recent.
 func chargeInProgress(c charges.Charge, now time.Time) bool {
-	return charges.IsOpenLiveFinalState(c.FinalState) && c.Source == "live" &&
-		now.Sub(c.EndedAt) <= chargeStaleAfter
+	return charges.InProgress(c.FinalState, c.Source, c.EndedAt, now)
 }
 
 func patchChargePricing(store chargePricer, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
@@ -437,8 +481,49 @@ func handleConfirmChargeNetwork(store networkConfirmer, settingsStore *settings.
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
+		if n == 0 && chargeInProgress(*c, time.Now()) {
+			http.Error(w, "charge still in progress", http.StatusConflict)
+			return
+		}
 		if n == 0 && c.NetworkState != "confirmed" {
 			http.Error(w, "no auto-detected network estimate to confirm", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])
+	}
+}
+
+// networkUnconfirmer is the slice of *charges.Store the unconfirm handler uses.
+type networkUnconfirmer interface {
+	UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error)
+	GetByExternalID(ctx context.Context, externalID string) (*charges.Charge, error)
+}
+
+// handleUnconfirmChargeNetwork serves POST /api/charges/{id}/pricing/unconfirm: Undo of the confirm above. 200 with the charge;
+// idempotent (a charge still open answers 200); 409 when there is no confirmed estimate to reopen; 404 for an unknown charge.
+func handleUnconfirmChargeNetwork(store networkUnconfirmer, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		if id == "" {
+			http.Error(w, "missing id", http.StatusBadRequest)
+			return
+		}
+		n, err := store.UnconfirmNetwork(r.Context(), id, dcfcrates.ConfidentAt)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		c, err := store.GetByExternalID(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if c == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if n == 0 && !isOpenNetworkState(dcfcrates.ShownState(c.NetworkState, c.CostSource)) {
+			http.Error(w, "no confirmed network estimate to undo", http.StatusConflict)
 			return
 		}
 		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])
@@ -543,8 +628,8 @@ func decorateCharge(c charges.Charge, cfg settings.ChargingConfig, home rivian.H
 	// ledger's classification.
 	c.EstimateMonth, c.EstimateURL = charges.CleanEstimate(c.EstimateMonth, c.EstimateURL)
 	resp := chargeResponse{Charge: c, NetworkEvidenceOut: json.RawMessage("null"), PlaceAuto: rivian.PlaceOf(c.Lat, c.Lon, home)}
-	if c.NetworkState != "" {
-		st := c.NetworkState
+	// Nothing to confirm while it is still being recorded.
+	if st := dcfcrates.ShownState(c.NetworkState, c.CostSource); st != "" && !chargeInProgress(c, time.Now()) {
 		resp.NetworkStateOut = &st
 		resp.NetworkConfidenceOut = c.NetworkConfidence
 		if len(c.NetworkEvidence) > 0 {

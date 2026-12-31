@@ -86,6 +86,8 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 		// post its stale local defaults): the stored values stay as they are
 		// and only POST /api/push/optin changes them.
 		prefs.OnPlugInReminder, prefs.OnMilestones, prefs.OnLeftOpen, prefs.OnTireLow, prefs.OnPeakRate = false, false, false, false, false
+		// On for a new device until turned off; replaced below by what is stored.
+		prefs.OnTripTomorrow = push.TripTomorrowDefault == "TRUE"
 		sub := push.Subscription{
 			Endpoint:         body.Endpoint,
 			P256dh:           body.Keys.P256dh,
@@ -113,7 +115,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 		if stored != nil {
 			prefs = push.Preferences{
 				OnChargingDone: stored.OnChargingDone, OnPlugInReminder: stored.OnPlugInReminder, OnAnomaly: stored.OnAnomaly,
-				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow, OnPeakRate: stored.OnPeakRate,
+				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow, OnPeakRate: stored.OnPeakRate, OnTripTomorrow: stored.OnTripTomorrow,
 			}
 		}
 		// Log the push host + user-agent so it's obvious from container
@@ -135,6 +137,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 			"on_left_open", prefs.OnLeftOpen,
 			"on_tire_low", prefs.OnTireLow,
 			"on_peak_rate", prefs.OnPeakRate,
+			"on_trip_tomorrow", prefs.OnTripTomorrow,
 		)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":          true,
@@ -261,6 +264,7 @@ func handlePushDevice(store *push.Store) http.HandlerFunc {
 			OnLeftOpen:       sub.OnLeftOpen,
 			OnTireLow:        sub.OnTireLow,
 			OnPeakRate:       sub.OnPeakRate,
+			OnTripTomorrow:   sub.OnTripTomorrow,
 		})})
 	}
 }
@@ -318,9 +322,10 @@ func handlePushOptIn(store *push.Store) http.HandlerFunc {
 			OnLeftOpen       *bool  `json:"on_left_open"`
 			OnTireLow        *bool  `json:"on_tire_low"`
 			OnPeakRate       *bool  `json:"on_peak_rate"`
+			OnTripTomorrow   *bool  `json:"on_trip_tomorrow"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.Endpoint == "" ||
-			(body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnLeftOpen == nil && body.OnTireLow == nil && body.OnPeakRate == nil) {
+			(body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnLeftOpen == nil && body.OnTireLow == nil && body.OnPeakRate == nil && body.OnTripTomorrow == nil) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "endpoint and at least one switch required"})
 			return
 		}
@@ -343,6 +348,11 @@ func handlePushOptIn(store *push.Store) http.HandlerFunc {
 			var f4 bool
 			f4, err = store.SetPeakRate(r.Context(), body.Endpoint, *body.OnPeakRate)
 			found = found || f4
+		}
+		if err == nil && body.OnTripTomorrow != nil {
+			var f5 bool
+			f5, err = store.SetTripTomorrow(r.Context(), body.Endpoint, *body.OnTripTomorrow)
+			found = found || f5
 		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "push optin", "err", err.Error())

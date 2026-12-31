@@ -55,6 +55,19 @@ func IsOpenLiveFinalState(s string) bool {
 	return false
 }
 
+// RecordingSilence is how long an open-looking live row may go without a sample before it counts as ended (the web's
+// isActiveCharge).
+const RecordingSilence = 30 * time.Minute
+
+// InProgress reports whether a charge is still being recorded: an open final_state, from the live recorder, heard from
+// lately. Its energy and cost are not final, so it has nothing to confirm yet.
+func InProgress(finalState, source string, endedAt, now time.Time) bool {
+	return IsOpenLiveFinalState(finalState) && source == "live" && now.Sub(endedAt) <= RecordingSilence
+}
+
+// NotInProgressSQL is !InProgress on a charges row.
+const NotInProgressSQL = `NOT (COALESCE(source, '') = 'live' AND COALESCE(final_state, '') IN ('charging_active','charging_ready','charging_connecting','waiting_on_charger') AND ended_at >= NOW() - interval '30 minutes')`
+
 // Charge is a single charging session. ID is the stable external id
 // ("live_<vid>_c_<unix>", "electrafi_<vid>_c_<unix>") and maps to the
 // charges.external_id column. VehicleID is the Rivian gateway string.
@@ -531,6 +544,15 @@ var ErrRangeTooLarge = errors.New("window holds more rows than one answer carrie
 
 var maxRangeRows = 9000
 
+// MaxListRows is the most rows one list answer carries; a read may ask for one more to learn whether older ones were left out.
+const MaxListRows = 20000
+
+// ListWindow returns at most limit charges that started in [from, to) (either may be nil), newest first: one truck's, or every
+// truck's for an empty id.
+func (s *Store) ListWindow(ctx context.Context, rivianVehicleID string, from, to *time.Time, limit int) ([]Charge, error) {
+	return s.listWindow(ctx, limit, rivianVehicleID, from, to)
+}
+
 // ListRange returns the user's listed charges that started in [from, to), newest first, from every truck. A window with more
 // than maxRangeRows returns ErrRangeTooLarge rather than a partial list.
 func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, error) {
@@ -548,8 +570,8 @@ func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, er
 func (s *Store) listWindow(ctx context.Context, limit int, rivianVehicleID string, from, to *time.Time) ([]Charge, error) {
 	if limit <= 0 {
 		limit = 50
-	} else if limit > 10000 {
-		limit = 10000
+	} else if limit > MaxListRows+1 {
+		limit = MaxListRows + 1
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.external_id, v.rivian_vehicle_id,
@@ -1044,7 +1066,7 @@ func storedPricePerKWh(c Charge) any {
 // ConfirmNetwork records that the user agreed with an auto-detected DC
 // fast charge network: network_state becomes 'confirmed'; cost, network
 // and cost_source stay. Only an estimate can be confirmed (cost_source
-// 'network_estimate' in an open state); a charge nothing matched has no
+// 'network_estimate', or 'observed_estimate' at a typical public price, in an open state); a charge nothing matched has no
 // estimate to confirm, so the user picks a network instead. Returns rows
 // affected: 0 means not found for this user or not confirmable.
 func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, error) {
@@ -1052,11 +1074,41 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		UPDATE charges
 		SET network_state = 'confirmed',
 		    own_charger_set_network = FALSE,
+		    -- Noted for UnconfirmNetwork: that a named charger had put the network there.
+		    -- And that there was no state, to be put back as none.
+		    network_evidence = NULLIF(COALESCE(network_evidence, '{}'::jsonb)
+		        || CASE WHEN own_charger_set_network THEN '{"named_charger_network": true}'::jsonb ELSE '{}'::jsonb END
+		        || CASE WHEN network_state IS NULL THEN '{"stateless": true}'::jsonb ELSE '{}'::jsonb END, '{}'::jsonb),
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
-		  AND cost_source = 'network_estimate'
-		  AND network_state IN ('estimated', 'needs_confirmation')
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
+		  AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
+		  AND `+NotInProgressSQL+`
 	`, s.userID, externalID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// UnconfirmNetwork takes a ConfirmNetwork back (Undo): a confirmed auto-estimate is open again, in the state the detector
+// gave it, which its stored confidence decides (below confidentAt it asked for confirmation). A price the user set is not an
+// estimate and stays. Returns rows affected.
+func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE charges
+		SET network_state = CASE
+		        -- Confirmed from no state, alone or with the others ("bulk" holds the state it had): none again.
+		        WHEN network_evidence ? 'stateless' OR (network_evidence ? 'bulk' AND network_evidence->'bulk'->>'state' IS NULL) THEN NULL
+		        WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
+		    own_charger_set_network = COALESCE((network_evidence->>'named_charger_network')::boolean, FALSE),
+		    network_evidence = NULLIF(network_evidence - 'named_charger_network' - 'bulk' - 'stateless', '{}'::jsonb),
+		    updated_at = NOW()
+		WHERE user_id = $1 AND external_id = $2
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
+		  AND network_state = 'confirmed'
+	`, s.userID, externalID, confidentAt)
 	if err != nil {
 		return 0, err
 	}
@@ -1087,55 +1139,6 @@ func (s *Store) SetNetworkPrice(ctx context.Context, externalID, network, curren
 		WHERE user_id = $1 AND external_id = $2
 		  AND COALESCE(energy_added_kwh, 0) > 0
 	`, s.userID, externalID, pricePerKWh, network, currency)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
-}
-
-// ApplyNetworkRate prices the user's past sessions at their own rate for one
-// network, only those that had no rate of theirs: the sessions priced from a
-// typical public price for that network (cost_source observed_estimate), and
-// the unpriced fast charges the detection put at that network (slug is the
-// first network with a slug in network_evidence, as the ledger's rate_slug).
-// Their price becomes the rate times the session's energy, cost_source
-// network_estimate, the estimate's report cleared; network_state is left as
-// the detection set it so the user can still confirm. Sessions with a Rivian
-// receipt, a user price (including free) or a Rivian-billed price are never
-// touched, and neither is a session still being recorded (it ended within
-// the last 30 minutes). Returns the number of sessions priced.
-func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE charges
-		SET price_per_kwh = $4,
-		    cost = round($4::numeric * energy_added_kwh::numeric, 4),
-		    currency = $5,
-		    network = $3,
-		    own_charger_set_network = FALSE,
-		    cost_source = 'network_estimate',
-		    estimate_month = NULL,
-		    estimate_url = NULL,
-		    legacy_cost = NULL,
-		    legacy_price_per_kwh = NULL,
-		    updated_at = NOW()
-		WHERE user_id = $1
-		  AND COALESCE(energy_added_kwh, 0) > 0
-		  AND receipt_txn_id IS NULL
-		  AND ended_at < NOW() - interval '30 minutes'
-		  AND (
-		        (cost_source = 'observed_estimate' AND network = $3)
-		     OR (COALESCE(cost_source, '') NOT IN ('user', 'rivian', 'home_rate', 'network_estimate', 'observed_estimate')
-		         AND COALESCE(cost, 0) = 0
-		         AND COALESCE(max_power_kw, 0) >= 50
-		         AND energy_added_kwh >= 1
-		         AND energy_added_kwh / (GREATEST(COALESCE(NULLIF(active_seconds, 0), EXTRACT(EPOCH FROM ended_at - started_at)), 1) / 3600.0) >= 20
-		         AND (SELECT e->>'slug'
-		                FROM jsonb_array_elements(COALESCE(network_evidence->'candidates', '[]'::jsonb)) WITH ORDINALITY AS t(e, i)
-		               WHERE COALESCE(e->>'slug', '') <> ''
-		               ORDER BY i LIMIT 1) = $2)
-		      )
-	`, s.userID, slug, network, pricePerKWh, currency)
 	if err != nil {
 		return 0, err
 	}
@@ -1230,19 +1233,6 @@ func (s *Store) ReceiptPlaces(ctx context.Context, externalID string) (map[strin
 		}
 	}
 	return out, rows.Err()
-}
-
-// NetworkToConfirm counts this user's auto-detected charges still open
-// for verification: toConfirm covers both open states, needsAttention
-// only 'needs_confirmation'.
-func (s *Store) NetworkToConfirm(ctx context.Context) (toConfirm, needsAttention int, err error) {
-	err = s.db.QueryRowContext(ctx, `
-		SELECT count(*),
-		       count(*) FILTER (WHERE network_state = 'needs_confirmation')
-		FROM charges
-		WHERE user_id = $1 AND network_state IN ('estimated', 'needs_confirmation')
-	`, s.userID).Scan(&toConfirm, &needsAttention)
-	return toConfirm, needsAttention, err
 }
 
 // VerifiedNetwork is a DC fast charge of the user's own whose network
@@ -1672,8 +1662,8 @@ const MaxChartRows = 5000
 
 // ListChartPoints returns the user's charges that started in [since, until), oldest
 // first, narrowed to ChartCharge; the same rows the list shows (at least a minute).
-// rivianVehicleID "" means every truck; at most MaxChartRows, the newest if more.
-func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, rivianVehicleID string) ([]ChartCharge, error) {
+// rivianVehicleID "" means every truck; at most max, the newest if more (cut then says so).
+func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, rivianVehicleID string, max int) (points []ChartCharge, cut bool, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.started_at, c.ended_at, COALESCE(c.start_soc_pct,0), COALESCE(c.end_soc_pct,0), c.charge_limit_pct
 		FROM charges c
@@ -1683,28 +1673,33 @@ func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, riv
 		  AND c.started_at >= $2 AND c.started_at < $3
 		  AND ($4 = '' OR v.rivian_vehicle_id = $4)
 		ORDER BY c.started_at DESC
-		LIMIT $5`, s.userID, since, until, rivianVehicleID, MaxChartRows)
+		LIMIT $5`, s.userID, since, until, rivianVehicleID, max+1)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 	var out []ChartCharge
+	read := 0
 	for rows.Next() {
+		if read++; read > max {
+			cut = true
+			break
+		}
 		var c ChartCharge
 		var limit sql.NullFloat64
 		if err := rows.Scan(&c.StartedAt, &c.EndedAt, &c.StartSoCPct, &c.EndSoCPct, &limit); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		c.ChargeLimitPct = floatFromNull(limit)
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
-	return out, nil
+	return out, cut, nil
 }
 
 // LocationRecorded is the location override "where the truck was" (the charge's own lat/lon).
@@ -1773,4 +1768,17 @@ func (s *Store) SetLocationOverride(ctx context.Context, externalID string, reco
 		return ErrNoSuchCharge
 	}
 	return nil
+}
+
+// CountWindow is how many listed charges (a minute or more) started in [from, to): one truck's, or every truck's for an empty id.
+func (s *Store) CountWindow(ctx context.Context, rivianVehicleID string, from, to time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM charges c
+		JOIN vehicles v ON v.id = c.vehicle_id
+		WHERE c.user_id = $1
+		  AND c.ended_at - c.started_at >= interval '1 minute'
+		  AND ($2::text = '' OR v.rivian_vehicle_id = $2::text)
+		  AND c.started_at >= $3 AND c.started_at < $4`, s.userID, rivianVehicleID, from, to).Scan(&n)
+	return n, err
 }

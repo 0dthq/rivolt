@@ -5,6 +5,7 @@
 // clicks - no Suspense flash on navigation.
 
 export const pageLoaders = {
+  shell: () => import("../layout/AppLayout"),
   home: () => import("../pages/HomePage"),
   drives: () => import("../pages/DrivesPage"),
   driveDetail: () => import("../pages/DriveDetailPage"),
@@ -23,6 +24,7 @@ export const pageLoaders = {
   login: () => import("../pages/LoginPage"),
   hydraLogin: () => import("../pages/HydraLoginPage"),
   signup: () => import("../pages/SignupPage"),
+  passwordReset: () => import("../pages/PasswordResetPage"),
   onboarding: () => import("../pages/OnboardingPage"),
   notFound: () => import("../pages/NotFoundPage"),
   landing: () => import("../pages/LandingPage"),

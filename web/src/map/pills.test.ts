@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Map as MLMap } from "maplibre-gl";
-import { lineRunsUpAndDown, startPillText, pillAwayFromLine, pillBox, pillImage, pillSide, placePills, placeStopPill } from "./pills";
+import { lineRunsUpAndDown, startPillText, placeClearPill, pillAwayFromLine, pillBox, pillImage, pillSide, placePills, placeStopPill } from "./pills";
 
 // A map stand-in: a 400 px wide view where longitude 0..1 maps to x 0..400 and latitude 0..1 to y 300..0.
 const fakeMap = { getContainer: () => ({ clientWidth: 400 }), project: ([lon, lat]: [number, number]) => ({ x: lon * 400, y: 300 - lat * 300 }) } as unknown as MLMap;
@@ -182,5 +182,37 @@ describe("startPillText", () => {
     expect(startPillText(true, "9:23 PM", "11:28 PM")).toBe("9:23 PM → 11:28 PM");
     expect(startPillText(false, "9:23 PM", "11:28 PM")).toBe("9:23 PM");
     expect(startPillText(true, "9:23 PM", "")).toBe("9:23 PM");
+  });
+});
+
+describe("placeClearPill", () => {
+  const pin = { x: 200, y: 200 }, size = { w: 100, h: 24 }, view = { w: 390, h: 400 };
+  const along = (dx: number, dy: number): [number, number][] => [[pin.x, pin.y], [pin.x + dx, pin.y + dy]];
+
+  it("takes the first side no line runs on: right, left, above, below", () => {
+    expect(placeClearPill(pin, size, [], view, [])).toEqual({ anchor: "left", offset: [16, 0] });
+    expect(placeClearPill(pin, size, [], view, [along(160, 0)])).toEqual({ anchor: "right", offset: [-16, 0] });
+    expect(placeClearPill(pin, size, [], view, [along(160, 0), along(-160, 0)])).toEqual({ anchor: "bottom", offset: [0, -18] });
+    expect(placeClearPill(pin, size, [], view, [along(160, 0), along(-160, 0), along(0, -160)])).toEqual({ anchor: "top", offset: [0, 18] });
+  });
+
+  it("takes the side covering least when a line runs on every one", () => {
+    // A star of long lines, and one short stub to the left: the left covers least.
+    const star = [along(160, 0), along(0, -160), along(0, 160), along(150, 150), along(150, -150), along(-150, 150), along(-150, -150), along(-30, 0)];
+    // Another label farther left, so no free map out there either.
+    expect(placeClearPill(pin, size, [{ x0: 0, y0: 180, x1: 78, y1: 220 }], view, star)).toEqual({ anchor: "right", offset: [-16, 0] });
+  });
+
+  it("goes farther from the pin rather than lie on a line while there is free map", () => {
+    // Lines just above, below and on both sides of the pin, none reaching far.
+    const near: [number, number][][] = [along(120, 0), along(-120, 0), [[80, 182], [320, 182]], [[80, 218], [320, 218]]];
+    const at = placeClearPill(pin, size, [], view, near);
+    const b = pillBox(pin, at.anchor, at.offset, size);
+    expect(near.some(([[x0, y0], [x1]]) => y0 > b.y0 - 3 && y0 < b.y1 + 3 && Math.max(x0, x1) > b.x0 && Math.min(x0, x1) < b.x1)).toBe(false);
+  });
+
+  it("keeps off other labels and inside the view", () => {
+    expect(placeClearPill(pin, size, [{ x0: 216, y0: 188, x1: 316, y1: 212 }], view, [])).toEqual({ anchor: "right", offset: [-16, 0] });
+    expect(placeClearPill({ x: 360, y: 200 }, size, [], view, [])).toEqual({ anchor: "right", offset: [-16, 0] });
   });
 });

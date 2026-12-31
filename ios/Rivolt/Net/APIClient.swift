@@ -135,6 +135,12 @@ actor APIClient {
         try await request("GET", "/api/auth/me")
     }
 
+    /// Apple's attribution token for a new account (see `AdSource`).
+    func sendAdToken(_ token: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["token": token])
+        let _: Empty = try await request("POST", "/api/app/ad-source", body: RawJSONBody(data: body))
+    }
+
     // MARK: In-App Purchase
 
     /// Tells the server about a StoreKit transaction (its signed JWS). The server verifies the signature, the bundle, the environment, the product
@@ -668,10 +674,15 @@ actor APIClient {
         try await request("GET", "/api/drives/\(pathID(id))")
     }
 
-    /// One drive's trimmed route for the share card's optional map: both ends and the saved home cut off, polyline6 segments, no
-    /// date, time or place. 409 (no route) and 422 (too short) mean the drive has none to draw. Held in memory only.
-    func drivePostcard(id: String) async throws -> DrivePostcard {
-        try await request("GET", "/api/drives/\(pathID(id))/postcard")
+    /// One drive's trimmed route for the share receipt: both ends and the saved home cut off, polyline6 segments, no date or time;
+    /// with `places`, the two ends' town or county. 409 (no route) and 422 (too short) mean the drive has none to draw. Held in memory only.
+    func drivePostcard(id: String, places: Bool = false) async throws -> DrivePostcard {
+        try await request("GET", "/api/drives/\(pathID(id))/postcard\(places ? "?places=1" : "")")
+    }
+
+    /// A merged round trip's map: its legs cut together (every place a leg began or ended is off every line). No places.
+    func drivePostcardLegs(ids: [String]) async throws -> DrivePostcard {
+        try await request("GET", "/api/drives/\(pathID(ids.first ?? ""))/postcard?legs=\(queryValue(ids.joined(separator: ",")))")
     }
 
     /// Every drive of a truck with its stored route, for the Activity map (the web's Activity map reads the same
@@ -915,6 +926,15 @@ actor APIClient {
     func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool, departure: Bool) async throws -> TripReceipt {
         try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt",
                           body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact, departure: departure, viewerTz: TimeZone.current.identifier))
+    }
+
+    /// "Enough to drive on" for one saved trip.
+    func nextStopSwitch(savedID: String) async throws -> NextStopSwitch {
+        try await request("GET", "/api/trips/saved/\(pathID(savedID))/next-stop")
+    }
+
+    func setNextStopSwitch(savedID: String, on: Bool) async throws -> NextStopSwitch {
+        try await request("PUT", "/api/trips/saved/\(pathID(savedID))/next-stop", body: NextStopSwitchBody(on: on))
     }
 
     /// A saved trip against the outing that was driven (one comparison, or one per day).

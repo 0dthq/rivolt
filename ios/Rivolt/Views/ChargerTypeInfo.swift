@@ -7,7 +7,7 @@ struct ChargerTypeInfoButton: View {
 
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "info.circle").imageScale(.large).foregroundStyle(Theme.textSecondary).frame(minWidth: 36, minHeight: 36)
+            AppIconView(.info, size: 22).foregroundStyle(Theme.textSecondary).frame(minWidth: 36, minHeight: 36)
         }
         .accessibilityLabel(ChargerLabels.infoLabel)
         .popover(isPresented: $open) {

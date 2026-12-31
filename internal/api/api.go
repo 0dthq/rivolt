@@ -67,6 +67,7 @@ import (
 	"github.com/apohor/rivolt/internal/statement"
 	"github.com/apohor/rivolt/internal/stripebill"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/tripshare"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -264,6 +265,10 @@ type Deps struct {
 	// AppleIAPTransaction, when non-nil, is POST /api/billing/apple/transaction: the signed-in account reports the signed transaction of its
 	// purchase. Verified, bound to the account by appAccountToken, then granted. nil: the route does not exist.
 	AppleIAPTransaction *applebill.Transaction
+	// AppFullHistoryMinBuild (RIVOLT_IOS_FULL_HISTORY_MIN_BUILD) is the first iPhone build whose lists and charts stay
+	// smooth over years of history. Builds from it up get the whole period from /api/activity and /api/chart-points;
+	// earlier ones keep the limits they were built under. 0: none does.
+	AppFullHistoryMinBuild int
 	// AppleNotifications, when non-nil, is POST /api/auth/apple/notifications: Apple's
 	// server-to-server notifications (consent revoked, Apple account deleted, relay email
 	// off or on). Public (Apple calls it, no cookie), behind a body cap and a per-IP limit.
@@ -833,6 +838,8 @@ func New(d Deps) http.Handler {
 		// Release notes for the /changelog page. The admin and demo-only
 		// gates 404 it there, like every non-allowlisted /api path.
 		if d.Changelog != nil {
+			// No notes of a release later than the deployed one: by the image tag, not the main build's dev stamp.
+			d.Changelog.Running = RunningVersion(d.Version)
 			cl := handleChangelogJSON(d.Changelog)
 			r.With(clLimiter.Middleware).Get("/changelog", cl)
 			r.With(clLimiter.Middleware).Head("/changelog", cl)
@@ -934,6 +941,10 @@ func New(d Deps) http.Handler {
 					if pk != nil {
 						pk.Failures, pk.Remember = failures, hd.rememberForSeconds()
 						hd.Passkeys = pk
+					}
+					if pr := d.passwordResetAPI(failures); pr != nil {
+						hd.PasswordReset = true
+						mountPasswordReset(r, ls, pr)
 					}
 					mountHydraBridge(r, ls, hd)
 				}
@@ -1353,7 +1364,7 @@ func New(d Deps) http.Handler {
 				handleLiveDestination(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
 			}))
 			r.With(vehicleScoped, vehicleGate).Get("/live-drive/{vehicleID}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
+				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.Settings.For(uid), d.stateForward(uid))(w, r)
 			}))
 			if d.AdminDebugProbes { // the same gate as state/{id}/debug above
 				r.Get("/charging-schema", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -1747,7 +1758,14 @@ func New(d Deps) http.Handler {
 			// A finished drive's share-card data (drive_postcard.go): date, distance and the route cut on the server like a shared
 			// plan. Free on every tier (Pro v6); it carries the drive's own history window like the drive itself.
 			r.With(win, driveRow, ls.user("drive-postcard", 30).Middleware).Get("/drives/{id}/postcard", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), uid.String())(w, r)
+				var area tripshare.AreaNamer
+				if d.Photon != nil {
+					area = func(ctx context.Context, lat, lon float64) string {
+						n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
+						return n
+					}
+				}
+				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), area, uid.String())(w, r)
 			}))
 			// Efficiency analysis: AI-driven breakdown of what drove
 			// efficiency variance for a drive, with actionable
@@ -1803,14 +1821,14 @@ func New(d Deps) http.Handler {
 			// refresh is three calls and the app caches for 15 minutes; a loop is not.
 			aggLimiter := ls.user("aggregates", 30)
 			r.With(win, freeVeh, aggLimiter.Middleware, gz).Get("/activity", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleActivity(d.Drives.For(uid), d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid))(w, r)
+				handleActivity(d.Drives.For(uid), d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid), d.AppFullHistoryMinBuild)(w, r)
 			}))
 			// Home / Away / Fast charge split for the iPhone (charge_split.go).
 			r.With(win, freeVeh, aggLimiter.Middleware).Get("/charge-split", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleChargeSplit(d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
 			r.With(win, freeVeh, aggLimiter.Middleware, gz).Get("/chart-points", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleChartPoints(d.Drives.For(uid), d.Charges.For(uid))(w, r)
+				handleChartPoints(d.Drives.For(uid), d.Charges.For(uid), d.AppFullHistoryMinBuild)(w, r)
 			}))
 			// "Your year in Rivolt": the signed-in user's own year, computed here (year_in_rivolt.go). Same ceiling as the other aggregates.
 			r.With(aggLimiter.Middleware).Get("/year-in-rivolt", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -1831,6 +1849,35 @@ func New(d Deps) http.Handler {
 			}))
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
+			}))
+			// Its own budget: Settings reads it once per priced network, which must not use up Activity's.
+			ratePreviewLimiter := ls.user("rate-preview", 60)
+			r.With(ratePreviewLimiter.Middleware).Get("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUndoApplyRate(st)(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/confirm-all", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleConfirmAllCharges(st)(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/confirm-all/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUndoConfirmAllCharges(st)(w, r)
 			}))
 			// The user's own correction of whether a trailer was connected on a drive (drive_trailer.go): web only, not on
 			// the app write allowlist.
@@ -1860,6 +1907,14 @@ func New(d Deps) http.Handler {
 					return
 				}
 				handleConfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
+			}))
+			r.Post("/charges/{id}/pricing/unconfirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUnconfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
 			r.With(win, chargeRow).Get("/charges/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
@@ -2109,6 +2164,10 @@ func New(d Deps) http.Handler {
 			// it through the importer so users don't have to drop into a
 			// terminal to load data.
 			r.Post("/import/electrafi", handleImportElectrafi(d))
+			// The same upload, read and counted with nothing written. There with history import off too: ElectraFi is always offered.
+			pv := ls.ip("import-preview-electrafi", importPreviewsPerHour, time.Hour, 2*time.Hour)
+			pv.key = userKey
+			r.With(pv.Middleware).Post("/import/electrafi/preview", handlePreviewElectrafi(d))
 			if d.HistoryImport {
 				newHistoryImportAPI(d).mount(r, ls)
 			}
@@ -2127,6 +2186,9 @@ func New(d Deps) http.Handler {
 			// Money tab; no secrets, no raw samples.
 			r.Get("/export", handleExport(d))
 			r.Post("/app/export", handleAppExport(d)) // the same for the iPhone app, on a step-up only
+			if d.DB != nil {
+				r.Post("/app/ad-source", appleAdsService.handle(d.DB)) // did a new app account come from an Apple ad (ad_source.go)
+			}
 			r.Post("/data/restore", handleDataRestore(d))
 			r.Delete("/data/sessions", handleDataReset(d))
 			r.Post("/data/delete-range", handleDataDeleteRange(d))
@@ -2350,6 +2412,10 @@ func newAutoApprove(d Deps) *autoApprove {
 		send: func(ctx context.Context, to, link string) error {
 			return sendApprovalEmail(ctx, d.Email, to, link)
 		},
+		tellExisting: func(ctx context.Context, to, from string) error {
+			return d.Email.Send(ctx, existingAccountMail(ctx, d.Kratos, d.BaseURL, to, from))
+		},
+		mailed:  newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(d.Redis, d.RedisPrefix, "signup-mail", d.FailLimiterKey, d.failLimiterFallback()),
 		baseURL: d.BaseURL,
 		metrics: d.Metrics,
 	}

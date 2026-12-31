@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Rivolt
 
@@ -89,6 +90,27 @@ final class PeriodTests: XCTestCase {
         XCTAssertEqual(oct.allDays(calendar: cal).count, 31)
         XCTAssertEqual(Period(kind: .year, containing: now, calendar: cal).axisDays(calendar: cal).count, 4, "longer spans: four evenly spaced days")
         XCTAssertEqual(Period(kind: .day, containing: now, calendar: cal).days(now: now, calendar: cal), [d(2026, 10, 25)])
+    }
+
+    /// Truck's sleep chart printed "Oct 31" over "Nov 1"; a range ending on a 2nd or a 22nd did the same on Now.
+    func testTwoAxisLabelsAreNeverNextToEachOther() {
+        func gaps(_ p: Period) -> [Int] {
+            let marks = p.axisDays(calendar: cal)
+            return zip(marks, marks.dropFirst()).map { cal.dateComponents([.day], from: $0, to: $1).day! }
+        }
+        for length in 9...120 {
+            for last in [d(2026, 10, 31), d(2026, 11, 1), d(2026, 11, 2), d(2026, 11, 22)] {
+                let p = Period.custom(from: cal.date(byAdding: .day, value: 1 - length, to: last)!, to: last, calendar: cal)
+                XCTAssertGreaterThanOrEqual(gaps(p).min() ?? 99, 3, "\(length) days to \(last)")
+            }
+        }
+    }
+
+    func testTheDatesAtThePlotsEndsStayInsideIt() {
+        let oct = Period(containing: now, calendar: cal), days = oct.allDays(calendar: cal)
+        XCTAssertEqual(oct.axisDays(calendar: cal).map { ChartsSection.axisAnchor($0, of: days) }, [.topLeading, .top, .top, .topTrailing])
+        let week = Period(kind: .week, containing: now, calendar: cal)
+        XCTAssertEqual(Set(week.axisDays(calendar: cal).map { ChartsSection.axisAnchor($0, of: week.allDays(calendar: cal)) }), [.top])
     }
 
     func testTheChoiceIsRememberedAsKindAndOffsetSoTodayStaysToday() throws {

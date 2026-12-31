@@ -67,7 +67,7 @@ const settings = (tab: string) => async (page: Page) => {
   await give("**/api/settings/home-location", { set: true, latitude: 30, longitude: -97, label: "Home" });
   await give("**/api/settings/engagement", { timezone: "", timezone_stored: false, weekly_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00" });
   await page.goto(`/settings?tab=${tab}`);
-  if (tab === "charging") await page.getByRole("button", { name: "+ Add network" }).click();
+  if (tab === "charging") await page.getByRole("button", { name: "Add network" }).click();
 };
 // The page, how many fields it shows, and how to get there.
 const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
@@ -100,7 +100,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
     await page.getByRole("button", { name: /Chicago to Denver/ }).click();
     await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     const bar = page.locator("[data-plan-bar]");
-    await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+    await bar.getByRole("button", { name: "Add an overnight" }).click();
     await bar.getByPlaceholder("Search city or place…").fill("Sample Lake");
     await page.getByRole("button", { name: /Sample Lake Campground/ }).first().click();
     await expect(page.getByLabel("Planned power in kW").first()).toBeVisible();
@@ -137,7 +137,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
   ["Settings, charging", 12, settings("charging")],
   ["Settings, planner", 7, settings("planner")],
   ["Settings, notifications", 2, settings("notifications")],
-  ["Settings, data", 3, settings("data")],
+  ["Settings, data", 4, settings("data")],
   ["lease calculator", 7, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/lease-calculator"); }],
   ["charging cost", 8, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/charging-cost"); }],
 ];

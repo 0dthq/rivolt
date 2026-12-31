@@ -9,7 +9,7 @@ type Comfort = Pick<VehicleState, "cabin_temp_c" | "cabin_preconditioning_status
 
 const clean = (s: string | undefined | null) => (s ?? "").toLowerCase().trim();
 // The same words the live panel reads as on.
-const isOn = (s: string | undefined | null) => ["true", "on", "active", "1"].includes(clean(s));
+export const isOn = (s: string | undefined | null) => ["true", "on", "active", "1"].includes(clean(s));
 
 // The cabin temperature in whole degrees, for its own row beside Outside; null when the truck gave none.
 export function cabinValue(s: Pick<VehicleState, "cabin_temp_c">, unit: TemperatureUnit): string | null {

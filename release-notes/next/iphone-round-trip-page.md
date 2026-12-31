@@ -1,0 +1,1 @@
+- iPhone: a round trip now shows the way there and the way back as two lines with arrows on its page, its labels stay off the road, and the small gap at some corners of a drive is gone.

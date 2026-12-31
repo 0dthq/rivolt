@@ -22,10 +22,11 @@ on:
 permissions:
   contents: read
 
-# A newer event on the same PR (a push, an edit, a label) supersedes the run in flight: the check reads the PR as it is now.
+# Never cancels: a run cancelled for a second event on the same head leaves a cancelled check, which gh lists as "fail" until the
+# newer run reaches its job. Events on one head run one after another, so the newest result is the last one.
 concurrency:
-  group: contract-gate-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: contract-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
 
 jobs:
   contract-gate:
@@ -38,6 +39,8 @@ jobs:
           fetch-depth: 0 # the release tags
       - name: The Discord release post's own tests
         run: bash .github/scripts/discord-release.test.sh
+      - name: The release announcement's own tests (nothing before it is live, once)
+        run: bash .github/scripts/announce-release.test.sh
       - name: The check's own tests
         run: bash .github/scripts/contract-check.test.sh
       - name: Added contract migrations carry a safe contract-after

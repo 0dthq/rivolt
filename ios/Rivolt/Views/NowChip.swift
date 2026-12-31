@@ -8,6 +8,7 @@ enum NowChip {
         let offline = s.presence == .offline
         let stale = s.presence != .live || s.freshness == .stale
         let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        if let seen = s.lastSeenDriving { return "Last seen driving · \(LostContact.when(seen, now: clock))" }
         if !offline {
             switch s.kind {
             case .asleep:

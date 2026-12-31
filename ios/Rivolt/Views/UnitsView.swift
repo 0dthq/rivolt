@@ -82,7 +82,7 @@ private struct UnitsChoice<Value: Hashable>: View {
                             Text(option.title).themeText(.value, color: Theme.textPrimary)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "checkmark").foregroundStyle(Theme.accent).opacity(selection == option.value ? 1 : 0).accessibilityHidden(true)
+                            AppIconView(.selected).foregroundStyle(Theme.accent).opacity(selection == option.value ? 1 : 0).accessibilityHidden(true)
                         }
                         .padding(3 * Theme.unit)
                         .background(selection == option.value ? Theme.card : Color.clear, in: RoundedRectangle(cornerRadius: 12))

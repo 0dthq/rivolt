@@ -76,6 +76,25 @@ enum ThemeTokens {
     static let shareCardValue = Pair(dark: Rgba(0xE5E5E5, 1), light: Rgba(0xE5E5E5, 1))
     static let shareCardNote = Pair(dark: Rgba(0xFBBF24, 1), light: Rgba(0xFBBF24, 1))
     static let shareCardFooter = Pair(dark: Rgba(0x737373, 1), light: Rgba(0x737373, 1))
+    static let receiptGround = Pair(dark: Rgba(0x05070A, 1), light: Rgba(0x0A0A0A, 1))
+    static let receiptPaper = Pair(dark: Rgba(0x1A1E25, 1), light: Rgba(0xF5F2EA, 1))
+    static let receiptInk = Pair(dark: Rgba(0xF3F4F6, 1), light: Rgba(0x171717, 1))
+    static let receiptMuted = Pair(dark: Rgba(0xA7ADB8, 1), light: Rgba(0x6B6B62, 1))
+    static let receiptRule = Pair(dark: Rgba(0x5B6270, 1), light: Rgba(0xA8A395, 1))
+    static let receiptWayOut = Pair(dark: Rgba(0x34D399, 1), light: Rgba(0x047857, 1))
+    static let receiptWayBack = Pair(dark: Rgba(0x60A5FA, 1), light: Rgba(0x2563EB, 1))
+    static let receiptMapLand = Pair(dark: Rgba(0x0D1014, 1), light: Rgba(0xE9EBE6, 1))
+    static let receiptMapWater = Pair(dark: Rgba(0x16293F, 1), light: Rgba(0xA9CBE3, 1))
+    static let receiptMapCountry = Pair(dark: Rgba(0x6B7280, 1), light: Rgba(0x6B7280, 1))
+    static let receiptMapBorder = Pair(dark: Rgba(0x4B5563, 1), light: Rgba(0x8A919C, 1))
+    static let receiptMapHighway = Pair(dark: Rgba(0x6F5A32, 1), light: Rgba(0xC9A25E, 1))
+    static let receiptMapMajor = Pair(dark: Rgba(0x363D48, 1), light: Rgba(0xCFCBBE, 1))
+    static let receiptMapState = Pair(dark: Rgba(0x9CA3AF, 1), light: Rgba(0x6B7280, 1))
+    static let receiptMapCity = Pair(dark: Rgba(0xE5E7EB, 1), light: Rgba(0x1F2937, 1))
+    static let receiptMapHalo = Pair(dark: Rgba(0x0D1014, 1), light: Rgba(0xF7F8F5, 1))
+    static let receiptMapCasing = Pair(dark: Rgba(0x0D1014, 1), light: Rgba(0xFFFFFF, 1))
+    static let receiptCreditGround = Pair(dark: Rgba(0x0D1014, 1), light: Rgba(0xF7F8F5, 1))
+    static let receiptCreditInk = Pair(dark: Rgba(0xA7ADB8, 1), light: Rgba(0x525252, 1))
     static let routeGlow = Pair(dark: Rgba(0x10B981, 1), light: Rgba(0x10B981, 1))
     static let routeLine = Pair(dark: Rgba(0x34D399, 1), light: Rgba(0x34D399, 1))
     static let routeSpeedUnder5 = Pair(dark: Rgba(0x6B7280, 1), light: Rgba(0x6B7280, 1))
@@ -132,19 +151,8 @@ enum ThemeTokens {
     static let logoWordmarkTracking: Double = -0.025
     static let tabBarMinHeight: Double = 56
     static let tabBarIcon: Double = 22
-    static let tabBarIconStroke: Double = 1.8
     static let mapRouteWidth: Double = 2.5
     static let mapRouteOpacity: Double = 0.85
     static let mapDot: Double = 10
     static let mapDotRing: Double = 1.5
-
-    // MARK: Tab bar icons (SVG path data in a 24 x 24 box, stroked)
-    static let iconStroke: Double = 1.8
-    static let iconPaths: [String: [String]] = [
-        "now": ["M4 15a8 8 0 1 1 16 0", "M12 15l4-5", "circle 12 15 1"],
-        "activity": ["circle 5 6 1.5", "circle 5 12 1.5", "circle 5 18 1.5", "M9 6h11M9 12h11M9 18h11"],
-        "money": ["M6 3h12v18l-3-2-3 2-3-2-3 2z", "M9 8h6M9 12h6M9 16h3"],
-        "plan": ["M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z", "circle 12 11 2"],
-        "truck": ["M3 16V8h11v8M14 11h4l3 3v2h-7", "circle 7 17 2", "circle 17 17 2"],
-    ]
 }

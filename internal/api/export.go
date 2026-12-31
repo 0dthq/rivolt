@@ -24,6 +24,7 @@ import (
 	"github.com/apohor/rivolt/internal/push"
 	"github.com/apohor/rivolt/internal/receipts"
 	"github.com/apohor/rivolt/internal/signupsource"
+	"github.com/apohor/rivolt/internal/soc"
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
@@ -148,6 +149,8 @@ type exportData struct {
 	Onboarding db.OnboardingEmails
 	// Signup is how the account was created: the client and the source bucket (internal/signupsource).
 	Signup signupsource.Info
+	// AdSource is what is kept about an Apple ad (nil: nothing).
+	AdSource *db.AdSource
 }
 
 // exportSettings keeps only allowlisted keys.
@@ -180,6 +183,14 @@ func fptr(v *float64) string {
 		return ""
 	}
 	return fnum(*v)
+}
+
+// socCell is a battery level, empty when it is unknown.
+func socCell(v float64) string {
+	if !soc.Known(v) {
+		return ""
+	}
+	return fnum(v)
 }
 
 // bptr is a nullable boolean as a CSV cell: "true", "false" or empty (not known).
@@ -239,7 +250,7 @@ func writeChargesCSV(w io.Writer, e exportData) error {
 			cl = e.Classes[i]
 		}
 		row := []string{
-			csvText(c.ID), csvText(c.VehicleID), tstr(c.StartedAt), tstr(c.EndedAt), fnum(c.StartSoCPct), fnum(c.EndSoCPct),
+			csvText(c.ID), csvText(c.VehicleID), tstr(c.StartedAt), tstr(c.EndedAt), socCell(c.StartSoCPct), socCell(c.EndSoCPct),
 			fnum(c.EnergyAddedKWh), fnum(c.MilesAdded), fnum(c.MaxPowerKW), fnum(c.AvgPowerKW), fnum(c.ActiveSeconds), fptr(c.ThermalKWh),
 			csvText(c.FinalState), csvText(c.Source), fnum(c.Lat), fnum(c.Lon),
 			fnum(c.Cost), csvText(c.Currency), fnum(c.PricePerKWh), csvText(c.CostSource), csvText(c.Network), csvText(c.Place),
@@ -290,7 +301,7 @@ func writeDrivesCSV(w io.Writer, e exportData) error {
 	}
 	for _, d := range e.Drives {
 		row := []string{
-			csvText(d.ID), csvText(d.VehicleID), tstr(d.StartedAt), tstr(d.EndedAt), fnum(d.StartSoCPct), fnum(d.EndSoCPct),
+			csvText(d.ID), csvText(d.VehicleID), tstr(d.StartedAt), tstr(d.EndedAt), socCell(d.StartSoCPct), socCell(d.EndSoCPct),
 			fnum(d.StartOdometerMi), fnum(d.EndOdometerMi), fnum(d.DistanceMi), fnum(d.EnergyUsedKWh),
 			fnum(d.MaxSpeedMph), fnum(d.AvgSpeedMph), fnum(d.StartLat), fnum(d.StartLon), fnum(d.EndLat), fnum(d.EndLon),
 			csvText(d.Source), csvText(d.RoutePolyline),
@@ -354,7 +365,8 @@ vehicles.json    per-vehicle profile (pack capacity, tires, ...) and lease terms
 export.json      metadata: version, time, row counts, the Terms version you accepted,
                  the welcome/setup emails we sent (and whether you turned them off),
                  and how you joined (signup_client: iPhone app or browser; signup_source:
-                 roughly how you found Rivolt)
+                 roughly how you found Rivolt), and, if Apple said so, whether you came from an
+                 Apple ad (from_apple_ad, with Apple's campaign and keyword numbers)
 
 Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
@@ -398,6 +410,9 @@ func (e exportData) meta() map[string]any {
 	m["setup_emails_sent"] = e.Onboarding.NudgesSent
 	m["welcome_and_setup_emails_off_at"] = ts(e.Onboarding.OffAt)
 	m["signup_client"], m["signup_source"] = e.Signup.Client, e.Signup.Source
+	if a := e.AdSource; a != nil {
+		m["from_apple_ad"], m["apple_ad_campaign"], m["apple_ad_keyword"] = a.FromAd, a.CampaignID, a.KeywordID
+	}
 	m["terms_accepted_version"], m["terms_accepted_at"] = nil, nil
 	if e.Terms.Version != nil {
 		m["terms_accepted_version"] = *e.Terms.Version
@@ -653,6 +668,7 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 	e.Terms, _ = db.TermsFor(ctx, d.DB, uid)
 	e.Onboarding, _ = db.OnboardingEmailsFor(ctx, d.DB, uid)
 	e.Signup, _ = db.SignupInfoFor(ctx, d.DB, uid)
+	e.AdSource, _ = db.AdSourceFor(ctx, d.DB, uid)
 	e.Profiles = []exportProfile{}
 	e.Receipts = []receipts.Receipt{}
 	if d.DB != nil {

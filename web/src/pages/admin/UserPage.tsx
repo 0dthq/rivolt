@@ -1,3 +1,4 @@
+import { Icon, backIcon } from "../../icons";
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export default function UserPage({ currentUserID }: { currentUserID: string }) {
   return (
     <div data-user-page={id} className="space-y-4">
       <Link to={back} className="inline-block text-sm text-emerald-300 underline-offset-2 hover:underline">
-        ← All users
+        <Icon svg={backIcon} /> All users
       </Link>
       {list.isLoading && <Spinner />}
       {list.isError && !row && <ErrorBox title="Failed to load the user" detail={String((list.error as Error).message)} />}

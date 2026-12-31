@@ -198,7 +198,8 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
       case "user":
         return c.Cost === 0 ? { text: "Free", tone: "ok" } : { text: money, tone: "ok" };
       case "network_estimate":
-        return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
+        if (c.Cost <= 0) return { text: "Unpriced", tone: "missing" };
+        return c.network_state === "confirmed" ? { text: money, tone: "ok" } : est;
       default:
         // rivian / home_rate. A derived source was worked out from the
         // home rate rather than recorded: show it as an estimate.
@@ -210,7 +211,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
     }
   }
   if (c.CostSource === "user" && c.Cost === 0) return { text: "Free", tone: "ok" };
-  if (c.CostSource === "network_estimate" && c.Cost > 0) return est;
+  if (c.CostSource === "network_estimate" && c.Cost > 0) return c.network_state === "confirmed" ? { text: money, tone: "ok" } : est;
   if (
     c.Cost > 0 &&
     !c.CostSource &&

@@ -11,6 +11,13 @@
   color utility to any element that depends on these defaults.
 */
 @layer base {
+  /* An icon (icons/index.tsx): as large as its box says, on the text's line. A utility class (hidden, a margin) still wins. */
+  .ui-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    vertical-align: -0.125em;
+  }
+
   *,
   ::after,
   ::before,
@@ -837,13 +844,6 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   }
 }
 
-/* Colours for the line-art car (CarSketch). Dark uses the drawing's own greys; light darkens the body so it
-   stays visible against the pale card. */
-html[data-theme='light'] {
-  --car-body: oklch(68% 0.01 250);
-  --car-line: oklch(40% 0.01 250);
-}
-
 /* ---- Design "charge_pulse" (ChargePulse.tsx) ---------------------
    A soft green pulse of about 2 s while power flows. The resting opacity is the still glow; reduced motion (above) drops the animation and
    leaves it. Opacity only: nothing moves or resizes. */
@@ -865,6 +865,8 @@ html[data-theme='light'] {
   color: rgb(52 211 153);
   opacity: 0.8;
 }
+/* The icon's own box as a block: a line inside the bolt would move its baseline, and the card would grow by 4 px. */
+.cp-bolt .ui-icon,
 .cp-bolt svg {
   display: block;
   width: 100%;
@@ -915,17 +917,6 @@ html[data-theme='light'] .cp-glow {
   background: rgb(16 185 129 / 0.7);
 }
 
-/* The demo's Pro tag: accent fill. Dark 12.6:1 (#0B0F15 on #5EE9B5); light 6.7:1 (white on #006A49). Set here, not with utilities, so the
-   light theme's remap of the emerald and neutral classes cannot touch it. */
-[data-pro-tag] {
-  background-color: #5ee9b5;
-  color: #0b0f15;
-}
-html[data-theme='light'] [data-pro-tag] {
-  background-color: #006a49;
-  color: #ffffff;
-}
-
 /* While the page's first reads are out (lib/useSettled), what may still be pushed down is hidden in its place. */
 [data-settling] footer,
 [data-settling] [data-settle] {
@@ -934,4 +925,9 @@ html[data-theme='light'] [data-pro-tag] {
 /* What would add its own height above the month's placeholder (an alert, a notice) takes none until then. */
 [data-settling] [data-settle-gone] {
   display: none;
+}
+
+/* An icon is replaced when its tab or button changes: a press never begins on a node that may be gone at its release. */
+.ui-icon svg {
+  pointer-events: none;
 }

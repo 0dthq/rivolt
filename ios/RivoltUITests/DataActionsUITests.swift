@@ -43,12 +43,10 @@ final class DataActionsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Example laptop'")).firstMatch.waitForExistence(timeout: 10))
         let field = app.secureTextFields["passkey.password"], add = app.buttons["passkey.add"]
         reach(field, in: app)
-        field.tap()
-        field.typeText("wrong\n")
+        field.tapAndType("wrong\n")
         XCTAssertTrue(words("That password isn't right.", in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(add.isEnabled, "the password left the field")
-        field.tap()
-        field.typeText("sample\n")
+        field.tapAndType("sample\n")
         XCTAssertTrue(words("Added “Example iPhone”", in: app).waitForExistence(timeout: 10))
         let remove = app.buttons["Remove Example laptop"]
         for _ in 0..<6 {

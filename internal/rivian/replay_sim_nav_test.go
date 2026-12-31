@@ -18,10 +18,10 @@ func simRun(t *testing.T, kind SimKind) (*ReplayFeed, SimRun) {
 	return testSimFeed(&memSimStore{st: SimState{Runs: []SimRun{run}}}), run
 }
 
-func TestSimDriveNavCarriesTheErrandThenHome(t *testing.T) {
+func TestSimDriveNavStopsAtTheErrandOnTheWayHome(t *testing.T) {
 	f, run := simRun(t, SimDrive)
 	ctx := context.Background()
-	var dests []string
+	var legs []int // the stop the truck heads for, in order
 	var lastEnded bool
 	seen := 0
 	for at := run.Start; at.Before(run.End); at = at.Add(5 * time.Second) {
@@ -38,18 +38,18 @@ func TestSimDriveNavCarriesTheErrandThenHome(t *testing.T) {
 		}
 		seen++
 		info, prog := fr[0].Info, fr[1].Progress
-		if len(fr) != 2 || info == nil || prog == nil || info.Stops != 1 || !prog.HasLegDist || prog.NextStop != 0 {
+		if len(fr) != 2 || info == nil || prog == nil || info.Stops != 2 || !prog.HasLegDist || info.Name != "Sample home" || len(info.StopNames) != 2 || info.StopNames[0] != "Santa Anita Park" || info.StopNames[1] != "Sample home" {
 			t.Fatalf("%s: info %+v progress %+v", at, info, prog)
 		}
-		if prog.LegMetres < 0 || prog.LegMetres > info.LegMetres[0] {
-			t.Fatalf("%s: %.0f m left of a %.0f m leg", at, prog.LegMetres, info.LegMetres[0])
+		if prog.LegMetres < 0 || prog.LegMetres > info.LegMetres[prog.NextStop] {
+			t.Fatalf("%s: %.0f m left of a %.0f m leg", at, prog.LegMetres, info.LegMetres[prog.NextStop])
 		}
-		if len(dests) == 0 || dests[len(dests)-1] != info.Name {
-			dests = append(dests, info.Name)
+		if len(legs) == 0 || legs[len(legs)-1] != prog.NextStop {
+			legs = append(legs, prog.NextStop)
 		}
 	}
-	if seen == 0 || len(dests) != 2 || dests[0] != "Santa Anita Park" || dests[1] != "Sample home" {
-		t.Fatalf("saw %d frames, destinations in order: %v", seen, dests)
+	if seen == 0 || len(legs) != 2 || legs[0] != 0 || legs[1] != 1 {
+		t.Fatalf("saw %d frames, stops headed for in order: %v", seen, legs)
 	}
 	if !lastEnded {
 		t.Fatal("the last frame of the drive must end the trip")
@@ -85,8 +85,8 @@ func TestSimNavRouteIsPrecision6AndEndsAtTheDestination(t *testing.T) {
 	if len(pts) < 2 {
 		t.Fatalf("route has %d points", len(pts))
 	}
-	if d := haversineMeters(pts[len(pts)-1].Lat, pts[len(pts)-1].Lon, sampleErrand[0].Lat, sampleErrand[0].Lon); d > 5 {
-		t.Fatalf("route ends %.0f m from the errand", d)
+	if d := haversineMeters(pts[len(pts)-1].Lat, pts[len(pts)-1].Lon, pts[0].Lat, pts[0].Lon); d > 5 {
+		t.Fatalf("route ends %.0f m from where it began", d)
 	}
 }
 
@@ -209,10 +209,10 @@ func TestShortSimDriveNavNamesItsOwnErrand(t *testing.T) {
 	names := map[string]bool{}
 	for at := run.Start; at.Before(run.End); at = at.Add(5 * time.Second) {
 		if fr := f.NavFramesAt(context.Background(), at); len(fr) == 2 {
-			names[fr[0].Info.Name] = true
+			names[fr[0].Info.Name+" via "+fr[0].Info.StopNames[0]] = true
 		}
 	}
-	if !names["Jackie Robinson Park"] || !names["Sample home"] || names["Santa Anita Park"] {
-		t.Fatalf("destinations %v, want the short errand then home", names)
+	if len(names) != 1 || !names["Sample home via Jackie Robinson Park"] {
+		t.Fatalf("trips %v, want one trip home by way of the short errand", names)
 	}
 }

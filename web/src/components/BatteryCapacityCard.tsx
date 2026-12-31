@@ -38,7 +38,7 @@ export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const limit: ProLimit | null = plan.free ? { code: "pro_required" } : (proLimitOf(pack.error) ?? proLimitOf(trends.error));
   if (limit && !loading) {
     return (
-      <Card title="Battery capacity" id="truck-pack" pro>
+      <Card title="Battery capacity" id="truck-pack">
         <ProLimitNotice limit={limit} />
       </Card>
     );
@@ -46,7 +46,7 @@ export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const v = capacityView(pack.data, trends.data);
   const other = estimateLine(v);
   return (
-    <Card title="Battery capacity" id="truck-pack" pro>
+    <Card title="Battery capacity" id="truck-pack">
       <div data-battery-capacity className="space-y-1">
         {loading && <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" />}
         {!loading && pack.isError && trends.isError && (
@@ -100,9 +100,9 @@ export function CapacityDots({ samples, median, spec }: { samples: CapacitySampl
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const set = () => setW(Math.max(160, Math.round(el.clientWidth)));
-    set();
-    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) set(); }); // see ArcGauge
+    const set = (px: number) => setW(Math.max(160, Math.round(px)));
+    set(el.clientWidth);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) set(e.contentRect.width); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

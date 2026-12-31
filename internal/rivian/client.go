@@ -105,6 +105,8 @@ type State struct {
 	SpeedKph                float64 `json:"speed_kph"`
 	HeadingDeg              float64 `json:"heading_deg"`
 	AltitudeM               float64 `json:"altitude_m"`
+	// SampleAltitude marks AltitudeM as a simulated drive's, which the recorder keeps where the terrain lookup has nothing.
+	SampleAltitude bool `json:"-"`
 	// Aggregate closures / locks.
 	Locked         bool `json:"locked"` // all LOCK_STATE_ENTITIES not unlocked
 	DoorsClosed    bool `json:"doors_closed"`
@@ -112,6 +114,13 @@ type State struct {
 	LiftgateClosed bool `json:"liftgate_closed"`
 	TailgateClosed bool `json:"tailgate_closed"`
 	TonneauClosed  bool `json:"tonneau_closed"`
+	// ClosuresUnreported: the closure fields above the truck never reported (see ClosureSet).
+	ClosuresUnreported ClosureSet `json:"closures_unreported,omitempty"`
+	// ClosuresSeen and ClosuresOpen: the same per door, closure and lock (closures.go). ClosuresComplete: every one the model has was reported,
+	// so "all closed and locked" may be said.
+	ClosuresSeen     uint32 `json:"closures_seen,omitempty"`
+	ClosuresOpen     uint32 `json:"closures_open,omitempty"`
+	ClosuresComplete bool   `json:"closures_complete,omitempty"`
 	// Climate / power.
 	CabinTempC                 float64 `json:"cabin_temp_c"`
 	OutsideTempC               float64 `json:"outside_temp_c"`
@@ -176,6 +185,9 @@ type State struct {
 	TirePressureStatusFR string  `json:"tire_pressure_status_fr"`
 	TirePressureStatusRL string  `json:"tire_pressure_status_rl"`
 	TirePressureStatusRR string  `json:"tire_pressure_status_rr"`
+	// TireStatusAt is Rivian's own time for each status word above (FL, FR, RL, RR); zero when it gave none. The state's own time
+	// is stamped anew at every read and reconnect, so only this says how old a "low" is.
+	TireStatusAt [4]time.Time `json:"-"`
 	// High-voltage battery pack cell temperatures (°C). Not in the
 	// legacy vehicleState selection — merged in from the Parallax
 	// energy.high_voltage.battery_state topic (see parallax.go). Zero
@@ -235,11 +247,15 @@ type State struct {
 	motion      bool
 	motionMoved bool // this frame moved (an odometer rise or a new fix at speed)
 	// ownFix: this frame carries a GPS fix together with the speed measured with it (ownFixKph): a Parallax gnss frame, or a
-	// vehicleState push with a fix. The cached SpeedKph is not that: a push's speed 0 is dropped by mergeState, so the last moving speed
-	// would ride on a stopped truck's fresh fix.
+	// vehicleState push with a fix. The cached SpeedKph is not that: a frame without a speed keeps the last one, which would ride
+	// on a stopped truck's fresh fix.
 	ownFix           bool
 	ownFixKph        float64
 	motionStartOdoKm float64
+	// speedZero: this vehicleState push carried a speed, and it was 0. About one frame: the cache never keeps it.
+	// heldKph: the speed shown before such a 0, for the drive-or-charge question (lifecycleView): a stop at a light must not read as plugged in.
+	speedZero bool
+	heldKph   float64
 }
 
 // LiveSession is the snapshot of an in-progress charging session,

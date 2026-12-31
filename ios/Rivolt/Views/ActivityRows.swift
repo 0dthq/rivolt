@@ -32,8 +32,16 @@ struct ActivityFeedRow: View {
         }
     }
 
+    #if DEBUG
+    /// How many rows were built: a test holds a long period's list to what is on screen.
+    nonisolated(unsafe) static var built = 0
+    #endif
+
     var body: some View {
-        FeedRail(color: nodeColor) { card }
+        #if DEBUG
+        let _ = Self.built += 1
+        #endif
+        return FeedRail(color: nodeColor) { card }
     }
 
     @ViewBuilder
@@ -75,7 +83,7 @@ private struct DriveCardContent: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.right").font(.system(size: ThemeTokens.typeSubline, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.driveSession, size: ThemeTokens.typeSubline * 1.2, relativeTo: .subheadline).foregroundStyle(Theme.textSecondary)
                     Text(title).themeText(.value, color: Theme.textPrimary)
                 }
                 Text(sub).themeText(.subline)
@@ -119,7 +127,7 @@ private struct ChargeCardContent: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "bolt.fill").font(.system(size: ThemeTokens.typeSubline)).foregroundStyle(ActivityLogic.placeLabel(charge) == "Fast" ? Theme.fast : Theme.home)
+                    AppIconView(.chargeSession, size: ThemeTokens.typeSubline * 1.2, relativeTo: .subheadline, on: true).foregroundStyle(ActivityLogic.placeLabel(charge) == "Fast" ? Theme.fast : Theme.home)
                     (Text(ActivityLogic.chargeTitle(charge)).foregroundColor(Theme.textPrimary)
                         + Text(ActivityLogic.levelChange(start: charge.startSocPct, end: charge.endSocPct).map { " \($0)" } ?? "").foregroundColor(Theme.textSecondary))
                         .font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))

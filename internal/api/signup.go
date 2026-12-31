@@ -83,7 +83,8 @@ func isValidEmail(s string) bool {
 //	{
 //	  "signup_token":  "ABCDEFGHIJKLMNOPQRSTUV234X",
 //	  "display_name":  "Alice",        // optional
-//	  "password":      "S3cur3P@ssword!"
+//	  "password":      "S3cur3P@ssword!",
+//	  "from":          "app"           // optional: only labels the signup count
 //	}
 //
 // Email comes from the signup_requests row the admin approved, so
@@ -108,6 +109,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 			SignupToken string `json:"signup_token"`
 			DisplayName string `json:"display_name"`
 			Password    string `json:"password"`
+			From        string `json:"from"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
@@ -127,7 +129,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 		}
 		tokenReq, err := srs.LookupToken(r.Context(), body.SignupToken)
 		if err != nil {
-			signupTokenFailed(w, r, m, log, "post", err, "signup link is invalid or expired")
+			signupTokenFailed(w, r, m, log, "post", err, "This sign-up link is invalid or has expired.")
 			return
 		}
 		countSignupToken(m, "post", "ok")
@@ -159,7 +161,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 		// Tagged as a signup (internal/signupsource): the account records this browser's device class and source cookie. It is
 		// counted (db.SignupObserver: signup_created, rivolt_signups_total) only once the IdP account exists, below: a refused IdP
 		// create deletes this row and the person retries with the same token.
-		signupCtx := db.DeferSignupReport(signupsource.With(r.Context(), signupsource.FromRequest(r)))
+		signupCtx := db.DeferSignupReport(signupsource.With(r.Context(), signupsource.FromRequest(r, body.From)))
 		userID, err := db.CreateUser(signupCtx, d, email, email, body.DisplayName, "user")
 		if err != nil {
 			if errors.Is(err, db.ErrUserExists) {
@@ -244,6 +246,8 @@ type meResponse struct {
 	// Passkeys is true when this server offers passkeys to the signed-in user (the routes under /api/auth/passkeys exist), so
 	// Settings shows the card only where it can work. Absent (false) where passkeys are off, such as prod today.
 	Passkeys bool `json:"passkeys,omitempty"`
+	// AdSourceWanted asks the iPhone app to send Apple's ad attribution token, once, for a new account (ad_source.go).
+	AdSourceWanted bool `json:"ad_source_wanted,omitempty"`
 	// ProPromptsHidden lists the Pro prompts the person turned away with "Not now" and that stay hidden now (pro_prompts.go); absent when
 	// none is. A failed read lists every place (fail closed). Only a free account has the Pro prompts; any account can have "plan_offer".
 	ProPromptsHidden []string `json:"pro_prompts_hidden,omitempty"`
@@ -421,6 +425,7 @@ func handleMeEnrichedPlan(svc *auth.Service, d *sql.DB, hideAdmin bool, unitsFor
 			Terms:               termsView(r.Context(), d, uid),
 			Passkeys:            passkeys,
 		}
+		me.AdSourceWanted = auth.ViaBearer(r.Context()) && db.AdSourceWanted(r.Context(), d, uid)
 		if unitsFor != nil {
 			me.Units = unitsFor(r.Context(), uid)
 		}

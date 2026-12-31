@@ -83,7 +83,7 @@ struct TruckView: View {
                 // Until a chip is picked: the coldest one with enough history (the winter question).
                 if pickedTemp == nil, autoTemp == nil, let a = model.cold?.value?.available.min() { autoTemp = a }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await reload() } }) }
                     titleRow
@@ -103,7 +103,7 @@ struct TruckView: View {
                         ForEach(vehicles) { v in Text(VehicleChoice.label(v)).tag(v.id) }
                     }
                 } label: {
-                    Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Switch vehicle")
@@ -466,7 +466,7 @@ struct TruckContent: View {
     /// comparison with the spec, no "degradation".
     @ViewBuilder
     private var packCard: some View {
-        ThemeSection(title: "Battery capacity", pro: true) {
+        ThemeSection(title: "Battery capacity") {
             if model.pack == nil && model.trends == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else if model.pack?.value == nil && model.trends?.value == nil && (model.pack == .limited || model.trends == .limited) {
@@ -508,7 +508,7 @@ struct TruckContent: View {
     // MARK: Trends
 
     private func trendsCard(_ t: TruckTrends) -> some View {
-        ThemeSection(title: "Trends for your truck", pro: true) {
+        ThemeSection(title: "Trends for your truck") {
             // Efficiency only: the capacity estimate's history is in Battery capacity.
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -545,7 +545,7 @@ struct TruckContent: View {
     // MARK: Range at different temperatures
 
     private func coldCard(_ d: ColdRange) -> some View {
-        ThemeSection(title: "Range at different temperatures", pro: true) {
+        ThemeSection(title: "Range at different temperatures") {
             if d.reason == "not_tracked" {
                 Text("Can't be tracked on this truck yet.").themeText(.value, color: Theme.textSecondary)
             } else {
@@ -929,7 +929,7 @@ struct CapacityChart: View {
                 }
             }
             .chartXScale(domain: (dots.first?.at ?? .now)...max(dots.last?.at ?? .now, (dots.first?.at ?? .now).addingTimeInterval(86_400)))
-            .chartXSelection(value: $selected)
+            .chartScrub($selected)
             .accessibilityLabel("Estimated usable capacity over time, kWh: \(dots.count) charge estimates around \(TruckLogic.fixed(median, 0)) kWh")
             CapacityLegend(trend: !runs.isEmpty, median: median, spec: showSpec ? spec : nil)
         }
@@ -997,8 +997,8 @@ private struct IdleChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: bars.map(\.day).filter { calendar.component(.day, from: $0) % 10 == 1 }) { value in
-                AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+            AxisMarks(values: Period.axisDays(of: bars.map(\.day), calendar: calendar)) { value in
+                AxisValueLabel(anchor: ChartsSection.axisAnchor(value.as(Date.self), of: bars.map(\.day)), collisionResolution: .disabled) {
                     if let d = value.as(Date.self) { TruckAxisText(ChartsSection.dayLabel(d, calendar: calendar)) }
                 }
             }

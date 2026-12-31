@@ -25,6 +25,21 @@ extension UIImage {
     /// Every test takes its PNG through here, not through pngData().
     @MainActor func testPNG() -> Data? {
         FirstPicture.wait()
+        XCTAssertLessThan(cannotDrawShare, 0.05, "a view ImageRenderer cannot draw stands in the picture (a chart: .environment(\\.chartScrubs, false))")
         return pngData()
+    }
+
+    /// How much of the picture is the yellow of `ImageRenderer`'s "cannot draw this" sign.
+    private var cannotDrawShare: Double {
+        guard let cg = cgImage else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        pixels.withUnsafeMutableBytes { raw in
+            let context = CGContext(data: raw.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        var yellow = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) where pixels[i] > 230 && pixels[i + 1] > 180 && pixels[i + 2] < 60 { yellow += 1 }
+        return Double(yellow) / Double(cg.width * cg.height)
     }
 }

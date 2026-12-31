@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { addedSummary, doneBanner, importFailure, importSourceLabel, skipLabel, undoWarning, warningText } from "./historyImport";
+import { SOURCES, addedSummary, doneBanner, importFailure, importSourceLabel, limitError, skipLabel, undoWarning, warningText, batterySpan } from "./historyImport";
 
 describe("history import copy", () => {
   it("says what was added and what undo removes", () => {
     expect(addedSummary(1, 2)).toBe("Added 1 drive, 2 charges.");
     expect(undoWarning(12, 1)).toBe("This removes 12 drives and 1 charge. Notes or tags you added to them go too.");
+  });
+  it("holds each source to its own file limits", () => {
+    const by = (id: string) => SOURCES.find((s) => s.id === id)!;
+    const MB = 1024 * 1024;
+    // ElectraFi: months of files, well over the other apps' 4 files and 50 MB.
+    expect(limitError(by("electrafi"), Array(12).fill(60 * MB))).toBe("");
+    expect(limitError(by("electrafi"), [600 * MB, 600 * MB])).toMatch(/over 1 GB together/);
+    expect(limitError(by("tezlab"), [51 * MB])).toBe("A file is over 50 MB.");
+    expect(limitError(by("tezlab"), [1, 1, 1, 1, 1])).toBe("Add at most 4 files.");
   });
   it("labels skip reasons and warnings", () => {
     expect(skipLabel("overlaps_live")).toBe("already recorded by your vehicle");
@@ -58,7 +67,20 @@ describe("importSourceLabel", () => {
     expect(importSourceLabel("electrafi_import")).toBe("ElectraFi");
     expect(importSourceLabel("tezlab_import")).toBe("TezLab");
     expect(importSourceLabel("abrp_import")).toBe("A Better Routeplanner");
+    expect(importSourceLabel("rivnly_import")).toBe("Rivnly");
     expect(importSourceLabel("tezlab")).toBe("TezLab");
     expect(importSourceLabel("other_import")).toBe("other_import");
+  });
+});
+
+// A file with no battery columns stores zeros: that is "not known", not an empty battery.
+describe("batterySpan", () => {
+  it("says nothing when neither end is known", () => {
+    expect(batterySpan(0, 0)).toBe("");
+  });
+  it("shows only what is known", () => {
+    expect(batterySpan(80.4, 74)).toBe("80% to 74%");
+    expect(batterySpan(0, 55)).toBe("to 55%");
+    expect(batterySpan(80, 0)).toBe("from 80%");
   });
 });

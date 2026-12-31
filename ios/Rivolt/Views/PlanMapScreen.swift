@@ -105,7 +105,7 @@ struct PlanMapScreen: View {
                     .coordinateSpace(name: "planMap")
                 if let v = model.moving {
                     // The stop follows the middle of the map: a crosshair there, and a bar to say what it does and to finish.
-                    Image(systemName: "plus.circle").font(.system(size: 30, weight: .light)).foregroundStyle(Theme.accent)
+                    AppIconView(.moveStop, size: 36, relativeTo: nil).foregroundStyle(Theme.accent)
                         .frame(maxHeight: .infinity, alignment: .center).allowsHitTesting(false).accessibilityHidden(true)
                     PlanMoveBar(name: v.name, lines: PlanSheetLogic.previewLines(model, metric: metric), previewing: model.preview == .loading,
                                 onCancel: { model.cancelMove() }, onDone: { Task { await model.confirmMove(source: state.client) } })
@@ -138,7 +138,7 @@ struct PlanMapScreen: View {
                         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                             if ax { axControls }
                             TripPlanResult(model: model, metric: metric, showsMap: false, onlyDay: day)
-                            if model.plan != nil, !state.isDemo { SaveTripSection(model: model, saved: saved) }
+                            if model.plan != nil, !state.isDemo { WithNextStop(saved: model.shown.saved) { SaveTripSection(model: model, saved: saved) } }
                         }
                         .onChange(of: model.focusedStop) { _, i in
                             guard let i else { return }
@@ -540,7 +540,7 @@ struct PlanPinCallout: View {
                     Text(PlanSheetLogic.chargerDetail(charger, offRoute: offRoute)).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                Button(action: onClose) { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                Button(action: onClose) { AppIconView(.close, size: 20).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
                     .accessibilityLabel("Close")
             }
@@ -578,7 +578,7 @@ struct PlanLegCallout: View {
             HStack(alignment: .top) {
                 Text(title).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button(action: onClose) { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                Button(action: onClose) { AppIconView(.close, size: 20).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
                     .accessibilityLabel("Close")
             }
@@ -684,7 +684,7 @@ struct WeatherToggle: View {
     var body: some View {
         if PlanRouteLogic.hasWeather(plan: model.plan, night: model.night) {
             Button { model.weatherOn.toggle() } label: {
-                Image(systemName: "cloud.sun").font(.system(size: 19, weight: .regular))
+                AppIconView(.weather, size: 23, relativeTo: nil)
                     .foregroundStyle(model.weatherOn ? Color.white : Theme.textSecondary)
                     .frame(width: 44, height: 44)
                     .background(model.weatherOn ? Theme.accentButton : Theme.card.opacity(0.92), in: Circle())
@@ -702,21 +702,19 @@ struct WeatherToggle: View {
 struct RadarControls: View {
     let model: RadarModel
     let toggle: () -> Void
-    @Environment(\.isDemo) private var isDemo
 
     var body: some View {
         if model.availability == .available {
             Button(action: toggle) {
                 // A set size: the 44 pt circle does not grow with the text, so neither may its glyph.
-                Image(systemName: "cloud.rain").font(.system(size: 19, weight: .regular))
+                AppIconView(.radar, size: 23, relativeTo: nil)
                     .foregroundStyle(model.isOn ? Color.white : Theme.textSecondary)
                     .frame(width: 44, height: 44)
                     .background(model.isOn ? Theme.accentButton : Theme.card.opacity(0.92), in: Circle())
                     .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                    .overlay(alignment: .bottomTrailing) { ProTag().dynamicTypeSize(...DynamicTypeSize.large).offset(x: 6, y: 4) }  // draws only in the demo; the button is a set size, so its tag is too (at AX3 it ran off the screen's edge)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isDemo ? "Radar, Pro feature" : "Radar")
+            .accessibilityLabel("Radar")
             .accessibilityValue(model.isOn ? "on" : "off")
             .accessibilityHint("Shows live rain radar from NOAA under the route")
         }

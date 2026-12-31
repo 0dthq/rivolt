@@ -1,0 +1,1 @@
+- Now on the web: sharing a drive makes a receipt like a trip's, with town names and the time of day only if you ask, and every receipt can be light or dark.

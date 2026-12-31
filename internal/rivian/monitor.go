@@ -84,7 +84,11 @@ type StateMonitor struct {
 	// (our clock, like the action log's), which the sleep gate only
 	// sees on its next tick. Written by putCacheLocked; guarded by mu.
 	wokeAt map[string]time.Time
-	active map[string]context.CancelFunc
+	// closuresLogAt: when each vehicle's unreported closures are due to be logged; the zero time once logged. Guarded by mu.
+	closuresLogAt map[string]time.Time
+	// closuresLogger writes that line: the registry's logger without the account id. nil = logger.
+	closuresLogger *slog.Logger
+	active         map[string]context.CancelFunc
 	// activeCtx[vehicleID] is the context of the run goroutine that
 	// active[vehicleID] cancels, so a goroutine exiting after a quick
 	// release → re-acquire removes only its own entry, not its
@@ -437,7 +441,9 @@ type StateMonitor struct {
 	lastVSFrame map[string]time.Time
 	// firstVSFrame is when this ownership's first vehicleState frame arrived (cleared with wsSeen when
 	// the vehicle is forgotten): the acquire-to-first-frame measurement reads it.
-	firstVSFrame   map[string]time.Time
+	firstVSFrame map[string]time.Time
+	// seedReadAt: see SeedReadAt (cleared with firstVSFrame).
+	seedReadAt     map[string]time.Time
 	restQuietSince map[string]time.Time
 	lastSafetyPoll map[string]time.Time
 
@@ -1718,7 +1724,12 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	delete(m.lastSessionFor, vehicleID)
 	delete(m.wsSeen, vehicleID)
 	delete(m.firstVSFrame, vehicleID)
+	delete(m.seedReadAt, vehicleID)
 	delete(m.wokeAt, vehicleID)
+	// Not logged yet: a truck taken back gets the whole wait again. Logged stays logged.
+	if !m.closuresLogAt[vehicleID].IsZero() {
+		delete(m.closuresLogAt, vehicleID)
+	}
 	m.mu.Unlock()
 	m.forgetAccess(vehicleID)
 	m.sessMu.Lock()
@@ -1870,35 +1881,8 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// other subscription-only fields stay zero here and get filled
 	// in once the first push arrives.
 	m.takeoverWait(ctx, "seed", "", active, vehicleID)
-	if st, err := m.restState(ctx, vehicleID, "seed", CallSiteSeed); err == nil && st != nil {
-		m.noteVehStateGPS(vehicleID, st)
-		m.logger.Info("rivian rest seed read", "vehicle", vehicleID, "gear", st.Gear, "power_state", st.PowerState)
-		m.mu.Lock()
-		var merged *State
-		prev := m.cache[vehicleID]
-		if prev == nil {
-			merged = st
-			m.mu.Unlock()
-			// An R2's REST state has no gear or power state, and the cloud replays only power on a resubscribe: the previous owner's
-			// published snapshot (90 s) still has both, so a hand-off does not start the trip blind.
-			if m.parallaxDriveDynamics && (strings.TrimSpace(merged.Gear) == "" || strings.TrimSpace(merged.PowerState) == "") {
-				merged = foldPeerGearAndPower(merged, m.RemoteLatest(ctx, vehicleID), m.clock())
-			}
-			m.mu.Lock()
-			if cur := m.cache[vehicleID]; cur != nil {
-				prev, merged = cur, mergeState(merged, cur) // a push raced the snapshot read
-			}
-		} else {
-			// A push may have raced us here; fold REST under it.
-			merged = mergeState(st, prev)
-		}
-		m.putCacheLocked(vehicleID, merged)
-		m.stamp[vehicleID] = m.clock()
-		m.mu.Unlock()
-		m.record(ctx, vehicleID, prev, merged)
-	} else if err != nil && ctx.Err() == nil {
-		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", Describe(err))
-	}
+	stopSeed := m.seedStart(ctx, vehicleID, active)
+	defer stopSeed()
 
 	// Periodic REST refresh: Rivian's subscription only pushes fields
 	// that *change*, and it doesn't replay static fields (odometer,
@@ -2149,6 +2133,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 			}
 		}
 	}
+	stopSeed() // before the release: a retried seed must not write after it
 	m.releaseActive(ctx, vehicleID)
 }
 
@@ -2382,22 +2367,29 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 	if skip {
 		return
 	}
+	m.foldREST(ctx, vehicleID, why)
+}
+
+// foldREST makes one REST poll, logged under why, and folds it under the cache. It returns what REST itself said, or nil.
+func (m *StateMonitor) foldREST(ctx context.Context, vehicleID, why string) *State {
 	st, err := m.restState(ctx, vehicleID, why, CallSiteRefreshOnce)
 	if err != nil {
 		if ctx.Err() == nil {
 			// Describe, not err.Error(): the class, HTTP status and GraphQL code, never response text. Warn so a
 			// vehicle whose state call keeps failing shows up (one line per refresh interval).
 			if errors.Is(err, errRefusedBackoff) {
-				return // refused vehicle between probes: nothing was sent
+				return nil // refused vehicle between probes: nothing was sent
 			}
 			m.logger.Warn("rivian rest refresh failed", "vehicle", vehicleID, "err", Describe(err))
 		}
-		return
+		return nil
 	}
 	if st == nil {
-		return
+		return nil
 	}
 	m.noteVehStateGPS(vehicleID, st)
+	// mergeState below fills st's blanks from the cache, so the answer is copied first.
+	answer := *st
 	m.mu.Lock()
 	var merged *State
 	prev := m.cache[vehicleID]
@@ -2427,6 +2419,7 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 	// drive into 40+ stub drives. Lifecycle is now WS-driven
 	// only; REST stays a pure cache backfill.
 	m.recordSampleOnly(ctx, vehicleID, prev, merged)
+	return &answer
 }
 
 // wakeWorthyTransition returns true when the REST snapshot reveals
@@ -2743,7 +2736,7 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.At = m.clock()
 	next.Latitude = g.Latitude
 	next.Longitude = g.Longitude
-	next.SpeedKph = g.SpeedMS * 3.6
+	next.SpeedKph, next.heldKph = g.SpeedMS*3.6, 0
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
@@ -3032,21 +3025,17 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 				d2, o2 := known(2)
 				d3, o3 := known(3)
 				d4, o4 := known(4)
-				if o1 && o2 && o3 && o4 {
-					next.DoorsClosed = d1 && d2 && d3 && d4
+				for i, d := range []struct{ closed, ok bool }{{d1, o1}, {d2, o2}, {d3, o3}, {d4, o4}} {
+					if d.ok {
+						next.setClosure(doorFL<<i, !d.closed)
+					}
 				}
-				if v, o := known(closInstFrunk); o {
-					next.FrunkClosed = v
+				for member, inst := range map[uint32]int{shutFrunk: closInstFrunk, shutLiftgate: closInstLiftgate, shutTailgate: closInstTailgate, shutTonneau: closInstTonneau} {
+					if closed, ok := known(inst); ok {
+						next.setClosure(member, !closed)
+					}
 				}
-				if v, o := known(closInstLiftgate); o {
-					next.LiftgateClosed = v
-				}
-				if v, o := known(closInstTailgate); o {
-					next.TailgateClosed = v
-				}
-				if v, o := known(closInstTonneau); o {
-					next.TonneauClosed = v
-				}
+				next.deriveClosures()
 				// Windows ride on the closures topic as instances 12-15
 				// (mapping confirmed live on the R1S — see the closInst*
 				// consts). Same "open"/"closed"/"" string shape the UI
@@ -3075,28 +3064,24 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 			"vehicle", vehicleID, "topic", "locks",
 			"px_ok", ok, "px_states", lk, "ts_ms", f.TimestampMs)
 		if m.parallaxDriveDynamics && ok {
-			// Locked = all four door locks present, known, and LOCKED.
-			allLocked, all4 := true, true
-			for inst := 1; inst <= 4; inst++ {
-				s, p := lk[inst]
-				if !p || s == 0 {
-					all4 = false
-					break
+			// Each door lock that is present and known; 1 is locked.
+			m.mu.Lock()
+			if base := m.cache[vehicleID]; base != nil {
+				next := *base
+				next.At = m.clock()
+				seen := false
+				for inst := 1; inst <= 4; inst++ {
+					if s, p := lk[inst]; p && s != 0 {
+						next.setClosure(lockFL<<(inst-1), s != lockStatusLocked)
+						seen = true
+					}
 				}
-				if s != lockStatusLocked {
-					allLocked = false
-				}
-			}
-			if all4 {
-				m.mu.Lock()
-				if base := m.cache[vehicleID]; base != nil {
-					next := *base
-					next.At = m.clock()
-					next.Locked = allLocked
+				if seen {
+					next.deriveClosures()
 					m.putCacheLocked(vehicleID, &next)
 				}
-				m.mu.Unlock()
 			}
+			m.mu.Unlock()
 		}
 	case rvmAlarmState:
 		// security.alarm.state field 1 = sound_alarm (APK enum). Applied
@@ -3846,8 +3831,23 @@ func mergeState(prev, next *State) *State {
 	mergeFloat(&out.Latitude, next.Latitude)
 	mergeFloat(&out.Longitude, next.Longitude)
 	mergeFloat(&out.SpeedKph, next.SpeedKph)
+	// A speed of 0 the truck sent is a real 0; only a frame without one keeps the last speed.
+	out.speedZero = false
+	switch {
+	case next.speedZero:
+		if prev.SpeedKph > 0 {
+			out.heldKph = prev.SpeedKph
+		}
+		out.SpeedKph = 0
+	case next.SpeedKph > 0:
+		out.heldKph = 0
+	case next.heldKph > 0:
+		// next is the cache folded over a REST poll, stopped with its speed held: its 0 and the held speed both stand.
+		out.SpeedKph, out.heldKph = 0, next.heldKph
+	}
 	mergeFloat(&out.HeadingDeg, next.HeadingDeg)
 	mergeFloat(&out.AltitudeM, next.AltitudeM)
+	out.SampleAltitude = next.SampleAltitude
 	mergeFloat(&out.CabinTempC, next.CabinTempC)
 	mergeFloat(&out.OutsideTempC, next.OutsideTempC)
 	mergeFloat(&out.OtaInstallProgress, next.OtaInstallProgress)
@@ -3902,24 +3902,14 @@ func mergeState(prev, next *State) *State {
 	mergeString(&out.TirePressureStatusFR, next.TirePressureStatusFR)
 	mergeString(&out.TirePressureStatusRL, next.TirePressureStatusRL)
 	mergeString(&out.TirePressureStatusRR, next.TirePressureStatusRR)
-
-	// Booleans: the aggregate helpers (aggregateLocked, aggregateClosed)
-	// default to true when every input is empty, so we can't
-	// distinguish "really locked" from "nothing reported yet". Only
-	// overwrite when the push actually carried door/lock fields —
-	// detected by non-empty PowerState or ChargerStatus which co-
-	// occur in real frames. This is a heuristic; the right fix is to
-	// mark individual raw lock/close values in State and aggregate at
-	// read time, but the heuristic holds for the frames Rivian
-	// actually sends.
-	if next.PowerState != "" || next.ChargerStatus != "" || next.Gear != "" {
-		out.Locked = next.Locked
-		out.DoorsClosed = next.DoorsClosed
-		out.FrunkClosed = next.FrunkClosed
-		out.LiftgateClosed = next.LiftgateClosed
-		out.TailgateClosed = next.TailgateClosed
-		out.TonneauClosed = next.TonneauClosed
+	for i, word := range []string{next.TirePressureStatusFL, next.TirePressureStatusFR, next.TirePressureStatusRL, next.TirePressureStatusRR} {
+		if word != "" {
+			out.TireStatusAt[i] = next.TireStatusAt[i]
+		}
 	}
+
+	// Booleans: each frame names the closures it says nothing about, so only the reported ones are taken.
+	mergeClosures(&out, next)
 	dropIdleChargerPower(&out)
 	if out.TimeToEndSource == timeToEndEstimate && !chargingNow(out.ChargerState) {
 		out.TimeToEndMins, out.TimeToEndSource = 0, ""
@@ -4392,6 +4382,8 @@ type LiveDrive struct {
 	EnergyUsedKWh   float64   `json:"energy_used_kwh"`
 	MiPerKWh        float64   `json:"mi_per_kwh"`
 	PackKWh         float64   `json:"pack_kwh"`
+	// Efficiency is the drive cut into equal pieces; omitted until there are pieces to show.
+	Efficiency *DriveEfficiency `json:"efficiency,omitempty"`
 }
 
 // ActiveDrive returns a snapshot of the in-flight drive session for
@@ -4414,6 +4406,7 @@ func (m *StateMonitor) ActiveDrive(vehicleID string) *LiveDrive {
 		return nil
 	}
 	d := *sess.drive // shallow copy so we can release the lock before math
+	d.pieces = d.pieces.clone()
 	m.sessMu.Unlock()
 	return m.driveView(vehicleID, &d)
 }
@@ -4459,6 +4452,7 @@ func (m *StateMonitor) driveView(vehicleID string, dp *liveDrive) *LiveDrive {
 		EnergyUsedKWh:   energy,
 		MiPerKWh:        mipk,
 		PackKWh:         pack,
+		Efficiency:      d.pieces.efficiency(d.startSoC, distance, pack),
 	}
 }
 
@@ -4474,7 +4468,14 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 		}
 		m.wokeAt[vehicleID] = m.clock()
 	}
+	if next != nil {
+		next.speedZero = false
+		if v := m.vehicleInfo[vehicleID]; v != nil {
+			next.ClosuresComplete = closuresComplete(v.Model, next.ClosuresSeen)
+		}
+	}
 	m.cache[vehicleID] = next
+	m.logUnreportedClosuresLocked(vehicleID, next)
 }
 
 // foldPeerGearAndPower fills the blank gear and power state of a freshly seeded state from the previous owner's published snapshot, when
@@ -5033,6 +5034,123 @@ func (m *StateMonitor) takeoverActive(ctx context.Context, vehicleID string) boo
 		return err == nil && row != nil && m.since(row.EndedAt) < liveChargeMaxGap
 	}
 	return false
+}
+
+// seedRetries, seedRetryStep and seedIdleDelay shape how a seed our own limiter refused is asked again: a few times, each no sooner than
+// the limiter named plus a random part that grows by a step, so the vehicles of a roll do not all come back together. Idle vehicles wait
+// longer, which leaves the refilling budget to driving and charging ones first.
+const (
+	seedRetries   = 5
+	seedRetryStep = time.Second
+	seedIdleDelay = 3 * time.Second
+)
+
+func seedWait(try int, named time.Duration, active bool) time.Duration {
+	named = max(named, 0)
+	d := max(named, min(named+rand.N(time.Duration(try)*seedRetryStep), infoRetryMaxWait))
+	if !active {
+		d += seedIdleDelay
+	}
+	return d
+}
+
+// refusedBeforeSending is our own limiter turning a call away before anything of it reached Rivian: only that is asked again.
+func refusedBeforeSending(err error) (*ErrRateLimited, bool) {
+	var rl *ErrRateLimited
+	ok := errors.As(err, &rl) && !rl.Sent
+	return rl, ok
+}
+
+// seedStart is the REST seed of a start. A roll starts every vehicle at once and our own limiter turns some of them away for a few hundred
+// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them. A takeover still costs Rivian
+// at most one seed per vehicle, and a pushed frame ends the retries. The returned func stops them and waits: run calls it before it
+// releases the vehicle, so a late read writes nothing after the release.
+func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active bool) (stop func()) {
+	err := m.seedCache(ctx, vehicleID)
+	rl, again := refusedBeforeSending(err)
+	if !again {
+		m.warnSeed(ctx, vehicleID, err)
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 1; i <= seedRetries && again; i++ {
+			t := time.NewTimer(seedWait(i, rl.RetryAfter, active))
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			if !m.FirstFrameAt(vehicleID).IsZero() {
+				return
+			}
+			err = m.seedCache(ctx, vehicleID)
+			rl, again = refusedBeforeSending(err)
+		}
+		m.warnSeed(ctx, vehicleID, err)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func (m *StateMonitor) warnSeed(ctx context.Context, vehicleID string, err error) {
+	if err != nil && ctx.Err() == nil {
+		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", Describe(err))
+	}
+}
+
+// seedCache reads the vehicle's state over REST once and folds it under whatever the subscription already delivered.
+func (m *StateMonitor) seedCache(ctx context.Context, vehicleID string) error {
+	st, err := m.restState(ctx, vehicleID, "seed", CallSiteSeed)
+	if err != nil || st == nil {
+		return err
+	}
+	m.noteVehStateGPS(vehicleID, st)
+	m.logger.Info("rivian rest seed read", "vehicle", vehicleID, "gear", st.Gear, "power_state", st.PowerState)
+	m.mu.Lock()
+	var merged *State
+	prev := m.cache[vehicleID]
+	if prev == nil {
+		merged = st
+		m.mu.Unlock()
+		// An R2's REST state has no gear or power state, and the cloud replays only power on a resubscribe: the previous owner's
+		// published snapshot (90 s) still has both, so a hand-off does not start the trip blind.
+		if m.parallaxDriveDynamics && (strings.TrimSpace(merged.Gear) == "" || strings.TrimSpace(merged.PowerState) == "") {
+			merged = foldPeerGearAndPower(merged, m.RemoteLatest(ctx, vehicleID), m.clock())
+		}
+		m.mu.Lock()
+		if cur := m.cache[vehicleID]; cur != nil {
+			prev, merged = cur, mergeState(merged, cur) // a push raced the snapshot read
+		}
+	} else {
+		// A push may have raced us here; fold REST under it.
+		merged = mergeState(st, prev)
+	}
+	if ctx.Err() != nil {
+		m.mu.Unlock() // the vehicle was let go while we read
+		return nil
+	}
+	m.putCacheLocked(vehicleID, merged)
+	m.stamp[vehicleID] = m.clock()
+	if m.seedReadAt == nil {
+		m.seedReadAt = make(map[string]time.Time)
+	}
+	m.seedReadAt[vehicleID] = m.clock()
+	m.mu.Unlock()
+	m.record(ctx, vehicleID, prev, merged)
+	return nil
+}
+
+// SeedReadAt is when this ownership's REST seed for the vehicle was read, or the zero time.
+func (m *StateMonitor) SeedReadAt(vehicleID string) time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.seedReadAt[vehicleID]
 }
 
 // takeoverWait paces one Rivian call of a takeover. shareKey lets the calls of one Rivian session's shared socket count once. A call held up for
