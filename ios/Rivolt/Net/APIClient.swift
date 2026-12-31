@@ -135,6 +135,12 @@ actor APIClient {
         try await request("GET", "/api/auth/me")
     }
 
+    /// Apple's attribution token for a new account (see `AdSource`).
+    func sendAdToken(_ token: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["token": token])
+        let _: Empty = try await request("POST", "/api/app/ad-source", body: RawJSONBody(data: body))
+    }
+
     // MARK: In-App Purchase
 
     /// Tells the server about a StoreKit transaction (its signed JWS). The server verifies the signature, the bundle, the environment, the product

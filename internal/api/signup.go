@@ -244,6 +244,8 @@ type meResponse struct {
 	// Passkeys is true when this server offers passkeys to the signed-in user (the routes under /api/auth/passkeys exist), so
 	// Settings shows the card only where it can work. Absent (false) where passkeys are off, such as prod today.
 	Passkeys bool `json:"passkeys,omitempty"`
+	// AdSourceWanted asks the iPhone app to send Apple's ad attribution token, once, for a new account (ad_source.go).
+	AdSourceWanted bool `json:"ad_source_wanted,omitempty"`
 	// ProPromptsHidden lists the Pro prompts the person turned away with "Not now" and that stay hidden now (pro_prompts.go); absent when
 	// none is. A failed read lists every place (fail closed). Only a free account has the Pro prompts; any account can have "plan_offer".
 	ProPromptsHidden []string `json:"pro_prompts_hidden,omitempty"`
@@ -421,6 +423,7 @@ func handleMeEnrichedPlan(svc *auth.Service, d *sql.DB, hideAdmin bool, unitsFor
 			Terms:               termsView(r.Context(), d, uid),
 			Passkeys:            passkeys,
 		}
+		me.AdSourceWanted = auth.ViaBearer(r.Context()) && db.AdSourceWanted(r.Context(), d, uid)
 		if unitsFor != nil {
 			me.Units = unitsFor(r.Context(), uid)
 		}

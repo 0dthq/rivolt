@@ -104,6 +104,7 @@ var routeClasses = map[string]windowClass{
 	// Exempt, with reasons.
 	"GET /api/export":                             {"exempt", always + ": the complete account export"},
 	"POST /api/app/export":                        {"exempt", always + ": the complete account export, for the iPhone app"},
+	"POST /api/app/ad-source":                     {"exempt", "no history: sends an Apple ad token for a new account"},
 	"GET /api/data/backup":                        {"exempt", always + ": the complete backup"},
 	"POST /api/data/restore":                      {"exempt", always + ": restoring the user's own backup"},
 	"DELETE /api/data/account":                    {"exempt", always + ": account deletion"},

@@ -2165,6 +2165,9 @@ func New(d Deps) http.Handler {
 			// Money tab; no secrets, no raw samples.
 			r.Get("/export", handleExport(d))
 			r.Post("/app/export", handleAppExport(d)) // the same for the iPhone app, on a step-up only
+			if d.DB != nil {
+				r.Post("/app/ad-source", appleAdsService.handle(d.DB)) // did a new app account come from an Apple ad (ad_source.go)
+			}
 			r.Post("/data/restore", handleDataRestore(d))
 			r.Delete("/data/sessions", handleDataReset(d))
 			r.Post("/data/delete-range", handleDataDeleteRange(d))

@@ -148,6 +148,8 @@ type exportData struct {
 	Onboarding db.OnboardingEmails
 	// Signup is how the account was created: the client and the source bucket (internal/signupsource).
 	Signup signupsource.Info
+	// AdSource is what is kept about an Apple ad (nil: nothing).
+	AdSource *db.AdSource
 }
 
 // exportSettings keeps only allowlisted keys.
@@ -354,7 +356,8 @@ vehicles.json    per-vehicle profile (pack capacity, tires, ...) and lease terms
 export.json      metadata: version, time, row counts, the Terms version you accepted,
                  the welcome/setup emails we sent (and whether you turned them off),
                  and how you joined (signup_client: iPhone app or browser; signup_source:
-                 roughly how you found Rivolt)
+                 roughly how you found Rivolt), and, if Apple said so, whether you came from an
+                 Apple ad (from_apple_ad, with Apple's campaign and keyword numbers)
 
 Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
@@ -398,6 +401,9 @@ func (e exportData) meta() map[string]any {
 	m["setup_emails_sent"] = e.Onboarding.NudgesSent
 	m["welcome_and_setup_emails_off_at"] = ts(e.Onboarding.OffAt)
 	m["signup_client"], m["signup_source"] = e.Signup.Client, e.Signup.Source
+	if a := e.AdSource; a != nil {
+		m["from_apple_ad"], m["apple_ad_campaign"], m["apple_ad_keyword"] = a.FromAd, a.CampaignID, a.KeywordID
+	}
 	m["terms_accepted_version"], m["terms_accepted_at"] = nil, nil
 	if e.Terms.Version != nil {
 		m["terms_accepted_version"] = *e.Terms.Version
@@ -653,6 +659,7 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 	e.Terms, _ = db.TermsFor(ctx, d.DB, uid)
 	e.Onboarding, _ = db.OnboardingEmailsFor(ctx, d.DB, uid)
 	e.Signup, _ = db.SignupInfoFor(ctx, d.DB, uid)
+	e.AdSource, _ = db.AdSourceFor(ctx, d.DB, uid)
 	e.Profiles = []exportProfile{}
 	e.Receipts = []receipts.Receipt{}
 	if d.DB != nil {

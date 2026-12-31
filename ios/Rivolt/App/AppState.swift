@@ -470,7 +470,9 @@ final class AppState {
         await refreshUnits()
         Task { await refreshDesignPreview() }
         // The widgets were showing "sign in"; they can fetch now, and they need the plan to know which of them are free.
-        _ = try? await readMe()
+        let me = try? await readMe()
+        // A new account may be asked once whether an Apple ad brought it; the sign-in does not wait for that.
+        Task { [client] in await AdSource.send(me, client: client) }
         WidgetCenter.shared.reloadAllTimelines()
         // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
         await startStoreUpdates()
