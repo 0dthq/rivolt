@@ -25,11 +25,13 @@ final class TruckLogicTests: XCTestCase {
         XCTAssertEqual(try Fixture.decode([Vehicle].self, "vehicles")[0].ota?.current?.version, "2026.34.1")
     }
 
-    /// The position is decoded only for the Now slot's map (latitude and longitude, never kept); heading and altitude stay out.
-    func testTheStateIsDecodedWithOnlyItsPosition() throws {
+    /// What may be decoded of where the truck is: latitude and longitude (the Now slot's map), heading and altitude (two rows on the Live
+    /// page, as on the website). All four are shown and dropped: none is stored, logged or sent to analytics. A new one needs a reason here.
+    func testTheStateDecodesNoMoreOfWhereTheTruckIs() throws {
         let s = try Fixture.decode(VehicleState.self, "state")
-        let fields = Mirror(reflecting: s).children.compactMap(\.label).map { $0.lowercased() }
-        XCTAssertFalse(fields.contains { $0.contains("heading") || $0.contains("altitude") })
+        let fields = Mirror(reflecting: s).children.compactMap(\.label)
+        let places = fields.filter { f in ["lat", "lon", "heading", "altitude", "elevation", "position", "location"].contains { f.lowercased().contains($0) } }
+        XCTAssertEqual(Set(places).subtracting(["locationFixAt"]), ["latitude", "longitude", "headingDeg", "altitudeM"])
         XCTAssertEqual(s.otaCurrentVersion, "2026.34.1")
     }
 

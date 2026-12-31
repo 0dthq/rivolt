@@ -207,7 +207,8 @@ struct HomeView: View {
                     NowLiveView(vehicle: vehicle, summary: summary, session: summary.freshness != .stale ? session : nil,
                                 liveDrive: summary.freshness != .stale ? liveDrive : nil, destination: summary.freshness != .stale && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
                                 tidy: tidy, images: vehicle.images, pictureState: vehicleState.map(VehiclePicture.LiveInputs.init),
-                                chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) }) { showLive = false }
+                                chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) },
+                                truckState: vehicleState) { showLive = false }
                         .toolbar(.hidden, for: .navigationBar)
                 }
             }
