@@ -27,6 +27,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -960,10 +961,10 @@ func TestNetworkState(t *testing.T) {
 		!strings.Contains(string(c.NetworkEvidence), `"tesla_sc"`) {
 		t.Fatalf("round trip: state %q conf %v evidence %s", c.NetworkState, c.NetworkConfidence, c.NetworkEvidence)
 	}
-	if n, a, err := store.NetworkToConfirm(ctx); err != nil || n != 2 || a != 1 {
+	if n, a, err := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); err != nil || n != 2 || a != 1 {
 		t.Fatalf("to confirm = %d / %d (%v), want 2 / 1", n, a, err)
 	}
-	if n, _, _ := factory.For(uidB).NetworkToConfirm(ctx); n != 0 {
+	if n, _, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidB, ledger.Config{}); n != 0 {
 		t.Fatalf("another user sees %d to confirm", n)
 	}
 
@@ -1068,7 +1069,7 @@ func TestNetworkState(t *testing.T) {
 			t.Fatalf("confirm again = %d (%v), want 1", n, err)
 		}
 	}
-	if n, a, _ := store.NetworkToConfirm(ctx); n != 1 || a != 1 {
+	if n, a, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); n != 1 || a != 1 {
 		t.Fatalf("to confirm after confirm = %d / %d, want 1 / 1", n, a)
 	}
 
@@ -1085,7 +1086,7 @@ func TestNetworkState(t *testing.T) {
 	if c := get("n-1"); c.NetworkState != "" || c.CostSource != "user" {
 		t.Fatalf("after free: state %q source %q", c.NetworkState, c.CostSource)
 	}
-	if n, _, _ := store.NetworkToConfirm(ctx); n != 0 {
+	if n, _, _ := ledger.CountToConfirm(ctx, envDB.(*sql.DB), uidA, ledger.Config{}); n != 0 {
 		t.Fatalf("to confirm at the end = %d", n)
 	}
 }

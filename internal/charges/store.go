@@ -1284,19 +1284,6 @@ func (s *Store) ReceiptPlaces(ctx context.Context, externalID string) (map[strin
 	return out, rows.Err()
 }
 
-// NetworkToConfirm counts this user's auto-detected charges still open
-// for verification: toConfirm covers both open states, needsAttention
-// only 'needs_confirmation'.
-func (s *Store) NetworkToConfirm(ctx context.Context) (toConfirm, needsAttention int, err error) {
-	err = s.db.QueryRowContext(ctx, `
-		SELECT count(*),
-		       count(*) FILTER (WHERE network_state = 'needs_confirmation')
-		FROM charges
-		WHERE user_id = $1 AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
-		  AND `+NotInProgressSQL, s.userID).Scan(&toConfirm, &needsAttention)
-	return toConfirm, needsAttention, err
-}
-
 // VerifiedNetwork is a DC fast charge of the user's own whose network
 // they confirmed or set themselves, and how far it is from a point.
 type VerifiedNetwork struct {

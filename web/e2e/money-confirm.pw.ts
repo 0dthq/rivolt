@@ -22,8 +22,8 @@ const estimate = (net: string, ppk: number) => ({
 });
 
 // A small server: the charges change as the real one changes them, and every write is kept for the assertions.
-async function setup(page: Page) {
-  await stubApi(page);
+async function setup(page: Page, opts: Parameters<typeof stubApi>[1] = {}) {
+  await stubApi(page, opts);
   const rows: Row[] = [
     charge(1, 1, estimate("Tesla Supercharger", 0.4)),
     charge(2, 2, { Cost: 0, PricePerKWh: 0, CostSource: "", network_state: "needs_confirmation", network_confidence: 0 }),
@@ -311,8 +311,8 @@ test("a refused confirm all says nothing was confirmed", async ({ page }) => {
 });
 
 // One stop, two sessions a minute apart: one Money row.
-async function twoPartStop(page: Page, first: Record<string, unknown>, second: Record<string, unknown>) {
-  const s = await setup(page);
+async function twoPartStop(page: Page, first: Record<string, unknown>, second: Record<string, unknown>, opts: Parameters<typeof stubApi>[1] = {}) {
+  const s = await setup(page, opts);
   s.rows.splice(0, s.rows.length, charge(1, 1, first), charge(2, 0.979, second));
   const base = ledgerMonthFixture(currentMonth(new Date(e2eNow())), new Date(e2eNow())).receipts.find((r) => r.kind === "dcfc")!;
   await page.route("**/api/ledger/monthly**", (r) => {
@@ -338,8 +338,11 @@ test("a stop of two sessions: one Confirm settles both, one Undo takes both back
   const panel = page.getByTestId("price-actions");
   await panel.first().waitFor();
   await expect(panel).toHaveCount(1);
+  // The row says it once: the button, then the green mark, never a grey word beside them.
+  await expect(moneyRow(page)).not.toContainText("Estimated, confirm");
   await panel.getByRole("button", { name: "Confirm" }).click();
   await expect(panel).toContainText("Confirmed");
+  await expect(moneyRow(page).getByText(/Confirmed/)).toHaveCount(1);
   expect(rows.map((r) => r.network_state)).toEqual(["confirmed", "confirmed"]);
   await expect(moneyRow(page)).not.toContainText(/\best\./);
   await panel.getByRole("button", { name: "Undo" }).click();
@@ -365,4 +368,25 @@ test("a network picked on one session is offered for the other", async ({ page }
   await offer.getByRole("button", { name: "Use Electrify America" }).click();
   await expect(page.getByTestId("stop-network")).toContainText("Electrify America is used for the whole stop.");
   expect(writes.filter((w) => w.path.endsWith("/pricing")).map((w) => w.path)).toEqual(["/api/charges/charge-1/pricing", "/api/charges/charge-2/pricing"]);
+});
+
+test("a second pick asks about the stop again", async ({ page }) => {
+  await twoPartStop(page, open("Tesla Supercharger"), open("Tesla Supercharger"), { designPreview: ["named_chargers"] });
+  await page.goto("/charges/charge-1");
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.locator("select").first().selectOption("Electrify America");
+  await page.getByRole("button", { name: "Use this network" }).click();
+  const offer = page.getByTestId("stop-network");
+  await offer.getByRole("button", { name: "Not now" }).click();
+  await expect(offer).toHaveCount(0);
+  const pick = async (name: string) => {
+    await page.getByLabel("Prefill from network").selectOption({ index: name === "Tesla Supercharger" ? 1 : 2 });
+    await page.getByRole("button", { name: "Save pricing" }).click();
+  };
+  await pick("Tesla Supercharger");
+  await offer.getByRole("button", { name: "Use Tesla Supercharger" }).click();
+  await expect(offer).toContainText("Tesla Supercharger is used for the whole stop.");
+  // The other session kept the first network picked for the stop: the next pick does not claim it.
+  await pick("Electrify America");
+  await expect(offer).toHaveCount(0);
 });

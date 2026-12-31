@@ -195,7 +195,7 @@ export default function ChargeDetailPage() {
       backend.updateChargePricing(id!, body),
     onSuccess: (_, body) => {
       const name = body.network ?? ownNetsQ.data?.find((n) => n.slug === body.network_slug)?.name;
-      setPicked((body.network_slug || body.network) && name ? { chargeID: id!, body, name, at: Date.now() } : null);
+      setPicked((prev) => ((body.network_slug || body.network) && name ? { chargeID: id!, body, name, at: (prev?.at ?? 0) + 1 } : null));
       // Charges are the input to the per-drive cost calculation, so
       // invalidate drives too — the next read will repaint with the
       // corrected rate flowing through.

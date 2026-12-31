@@ -175,29 +175,37 @@ func TestToConfirm_CountsAndIsolation(t *testing.T) {
 	ins(alice, va, "a-plain", base.AddDate(0, 3, 0), nil, "rivian")
 	ins(bob, vb, "b-need", base, "needs_confirmation", "network_estimate")
 
-	open, attention, err := ledger.CountToConfirm(ctx, pool, alice)
+	open, attention, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{})
 	if err != nil || open != 2 || attention != 1 {
 		t.Errorf("counts = %d/%d, %v; want 2/1", open, attention, err)
 	}
 	// A failed try is not in the count; one with a typed price is.
 	mustExec(t, pool, `UPDATE charges SET energy_added_kwh = 0 WHERE external_id = 'a-est'`)
-	if open, attention, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 1 || attention != 1 {
+	if open, attention, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{}); err != nil || open != 1 || attention != 1 {
 		t.Errorf("with a failed try = %d/%d, %v; want 1/1", open, attention, err)
 	}
 	mustExec(t, pool, `UPDATE charges SET cost_source = 'user' WHERE external_id = 'a-est'`)
-	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 2 {
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{}); err != nil || open != 2 {
 		t.Errorf("with a typed price = %d, %v; want 2", open, err)
 	}
 	// No state at the person's own rate counts too; a session still being recorded does not.
 	ins(alice, va, "a-bare", base.AddDate(0, 6, 0), nil, "network_estimate")
-	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 3 {
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{}); err != nil || open != 3 {
 		t.Errorf("with no state = %d, %v; want 3", open, err)
 	}
 	ins(alice, va, "a-run", time.Now().Add(-40*time.Minute), nil, "network_estimate")
 	mustExec(t, pool, `UPDATE charges SET final_state = 'charging_active', ended_at = NOW() WHERE external_id = 'a-run'`)
-	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 3 {
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{}); err != nil || open != 3 {
 		t.Errorf("while charging = %d, %v; want 3", open, err)
 	}
+	// Billed by Rivian: the list shows it as paid, so it is counted only while receipts are off.
+	mustExec(t, pool, `UPDATE charges SET receipt_cost = 12, receipt_currency = 'USD' WHERE external_id = 'a-need'`)
+	for billed, want := range map[bool]int{true: 2, false: 3} {
+		if open, _, err := ledger.CountToConfirm(ctx, pool, alice, ledger.Config{Billed: billed, Currency: "USD"}); err != nil || open != want {
+			t.Errorf("billed %v: %d, %v; want %d", billed, open, err, want)
+		}
+	}
+	mustExec(t, pool, `UPDATE charges SET receipt_cost = NULL, receipt_currency = NULL WHERE external_id = 'a-need'`)
 	// The window loader carries the same fields.
 	p, _ := ledger.ParsePeriod("2026-03", time.UTC)
 	from, to := ledger.LoadWindow(p)
@@ -205,7 +213,7 @@ func TestToConfirm_CountsAndIsolation(t *testing.T) {
 	if err != nil || len(win) != 1 || win[0].NetworkState != "estimated" {
 		t.Errorf("window = %+v, %v", win, err)
 	}
-	if n, _, err := ledger.CountToConfirm(ctx, pool, bob); err != nil || n != 1 {
+	if n, _, err := ledger.CountToConfirm(ctx, pool, bob, ledger.Config{}); err != nil || n != 1 {
 		t.Errorf("bob = %d, %v", n, err)
 	}
 }

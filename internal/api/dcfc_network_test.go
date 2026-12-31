@@ -184,7 +184,7 @@ func TestDecorateChargeNetworkFieldsNull(t *testing.T) {
 func TestLedger_SummaryToConfirmCounts(t *testing.T) {
 	uid := uuid.New()
 	la := (&fakeLedgerData{}).api(time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC))
-	la.toConfirmCount = func(context.Context, uuid.UUID) (int, int, error) { return 5, 2, nil }
+	la.toConfirmCount = func(context.Context, uuid.UUID, ledger.Config) (int, int, error) { return 5, 2, nil }
 	h := ledgerRouter(la)
 	rec := ledgerGET(t, h, uid, "/api/ledger/summary?months=1")
 	var sum ledgerSummaryResponse
