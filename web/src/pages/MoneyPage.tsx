@@ -440,10 +440,8 @@ function Statement({
               {formatMoney(m.spend.billed_total, cur)} billed by Rivian
               {m.billed_sessions != null && <span className="text-neutral-500"> · {m.billed_sessions} {m.billed_sessions === 1 ? "session" : "sessions"}</span>}
             </span>
-            <span className="text-neutral-400">
-              {formatMoney(m.spend.estimated_total, cur)} estimated
-              {m.estimated_sessions != null && <span className="text-neutral-500"> · {m.estimated_sessions} {m.estimated_sessions === 1 ? "session" : "sessions"}</span>}
-            </span>
+            <NotBilled label="estimated" total={m.spend.estimated_total - (m.spend.confirmed_total ?? 0)} sessions={m.estimated_sessions == null ? null : m.estimated_sessions - (m.spend.confirmed_sessions ?? 0)} currency={cur} />
+            {(m.spend.confirmed_sessions ?? 0) > 0 && <NotBilled label="confirmed" total={m.spend.confirmed_total ?? 0} sessions={m.spend.confirmed_sessions ?? 0} currency={cur} />}
           </p>
         )}
 
@@ -734,6 +732,17 @@ export function CsvDownloadLink({ month, vehicleID, disabled, proOnly = false, o
     <a href={statementCsvUrl(month, { vehicleID })} download={`rivolt-statement-${month}.csv`} data-csv-download onClick={() => track("statement_share", { kind: "csv" })} className={`${cls} hover:bg-neutral-800`} title="This month's totals and sessions as a spreadsheet file">
       Download CSV
     </a>
+  );
+}
+
+// One part of the month that Rivian did not bill.
+function NotBilled({ label, total, sessions, currency }: { label: string; total: number; sessions: number | null; currency: string }) {
+  if (sessions === 0) return null;
+  return (
+    <span className="text-neutral-400">
+      {formatMoney(total, currency)} {label}
+      {sessions != null && <span className="text-neutral-500"> · {sessions} {sessions === 1 ? "session" : "sessions"}</span>}
+    </span>
   );
 }
 

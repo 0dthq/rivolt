@@ -41,6 +41,45 @@ function withReceipts(on: boolean) {
   return m;
 }
 
+test("a confirmed price is not called estimated, and the three parts add up to the headline", async ({ page }) => {
+  await stubApi(page, { scenario: "parked" });
+  const m = withReceipts(true);
+  const r = m.receipts.find((x) => x.billed_cost == null && x.cost != null && x.cost > 0)!;
+  r.cost_source = "network_estimate";
+  r.network_state = "confirmed";
+  r.sessions.forEach((x) => Object.assign(x, { cost_source: "network_estimate", network_state: "confirmed" }));
+  // Whole cents, so three rounded amounts cannot differ from their rounded sum by one.
+  const whole = (v: number) => Math.round(v * 100) / 100;
+  m.spend.estimated_total = whole(m.spend.estimated_total!);
+  m.spend.confirmed_total = whole(r.cost!);
+  m.spend.confirmed_sessions = 1;
+  await page.route("**/api/ledger/monthly**", (route) => route.fulfill({ json: m }));
+  await page.goto("/money");
+  const split = page.locator("[data-billed-split]");
+  await expect(split).toContainText("confirmed");
+  const cents = (t: string) => Math.round(parseFloat(t.replace(/[^0-9.]/g, "")) * 100);
+  const amounts = [...(await split.innerText()).matchAll(/\$([\d,]+\.\d{2})/g)].map((x) => cents(x[1]));
+  expect(amounts.length).toBe(3);
+  expect(amounts.reduce((a, b) => a + b, 0)).toBe(cents(await page.locator("[data-money-headline]").innerText()));
+  const row = page.locator("li").filter({ hasText: "Confirmed" });
+  await expect(row.first()).toBeVisible();
+  await expect(row.first()).not.toContainText("Estimated ·");
+});
+
+test("a typed price is not called estimated on its row", async ({ page }) => {
+  await stubApi(page, { scenario: "parked" });
+  const m = withReceipts(true);
+  const r = m.receipts.find((x) => x.billed_cost == null && x.cost != null && x.cost > 0)!;
+  r.cost_source = "user";
+  r.network_state = null;
+  r.sessions.forEach((x) => Object.assign(x, { cost_source: "user", network_state: null }));
+  await page.route("**/api/ledger/monthly**", (route) => route.fulfill({ json: m }));
+  await page.goto("/money");
+  const row = page.locator("li").filter({ hasText: "Entered by you" });
+  await expect(row.first()).toBeVisible();
+  await expect(row.first()).not.toContainText("Estimated ·");
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const w of [390, 1280, 1440] as const) {
     test(`Money billed vs estimated · ${w}px · ${theme}`, async ({ browser }) => {

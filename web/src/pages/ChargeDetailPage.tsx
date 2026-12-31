@@ -901,7 +901,8 @@ export function chargeCostHint(c: import("../lib/api").Charge, readOnly = false,
   if ((c.cost_source_effective ?? c.cost_source) === "observed_estimate") {
     // Never an undated tracker figure: without a real month the caption doesn't name the tracker either.
     const month = monthLabelShort(c.estimate_month);
-    return month ? `estimate · typical price seen by DCFC Tracker, ${month}` : "estimate · typical observed price (date unknown)";
+    const word = c.network_state === "confirmed" ? "confirmed" : "estimate";
+    return month ? `${word} · typical price seen by DCFC Tracker, ${month}` : `${word} · typical observed price (date unknown)`;
   }
   if (c.Cost > 0) {
     const ppk =
@@ -1839,7 +1840,7 @@ function RateNote({ charge }: { charge: import("../lib/api").Charge }) {
       {observed ? (
         month ? (
           <p>
-            Estimate: typical price seen by{" "}
+            {charge.network_state === "confirmed" ? "Typical" : "Estimate: typical"} price seen by{" "}
             {url ? (
               <a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-neutral-100">
                 DCFC Tracker
@@ -1850,7 +1851,7 @@ function RateNote({ charge }: { charge: import("../lib/api").Charge }) {
             , {month}. The price at the charger may differ.
           </p>
         ) : (
-          <p>Estimate (typical observed price, date unknown). The price at the charger may differ.</p>
+          <p>{charge.network_state === "confirmed" ? "Typical observed price" : "Estimate (typical observed price, date unknown)"}. The price at the charger may differ.</p>
         )
       ) : (
         <p>Needs a price.</p>

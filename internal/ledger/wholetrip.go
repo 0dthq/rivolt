@@ -205,7 +205,7 @@ func tripDays(o []tripEvent, cfg Config, loc *time.Location, broken []bool) []Tr
 			switch {
 			case v.spendOK:
 				d.Cost += *c.Cost
-				if v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate {
+				if isEstimate(c, v.source) {
 					d.EstimatedCost += *c.Cost
 				}
 			case hasEnergy(c) && !hasFlag(v.flags, FlagCurrencyMismatch):

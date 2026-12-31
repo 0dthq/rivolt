@@ -676,3 +676,14 @@ func TestRender_LinksAndGreysAreDarkInline(t *testing.T) {
 		t.Errorf("rule or muted lines not classed")
 	}
 }
+
+func TestSourceLabel_AConfirmedPriceIsNotCalledEstimated(t *testing.T) {
+	r := ledger.Receipt{CostSource: "network_estimate", Sessions: []ledger.ReceiptSession{{CostSource: "network_estimate", NetworkState: sp("estimated")}}}
+	if got := sourceLabel(r); got != "estimated" {
+		t.Errorf("open price labelled %q", got)
+	}
+	r.Sessions[0].NetworkState = sp("confirmed")
+	if got := sourceLabel(r); got != "confirmed" {
+		t.Errorf("confirmed price labelled %q", got)
+	}
+}
