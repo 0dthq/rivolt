@@ -172,6 +172,7 @@ final class FixtureURLProtocol: URLProtocol {
             return args.contains("-uitest-charging") ? "config_now_charge" : args.contains("-uitest-driving") ? "config_now_drive" : args.contains("-uitest-parked") ? "config_now_parked" : args.contains("-uitest-trip-receipt") ? "config_trip_receipt" : args.contains("-uitest-whole-trip") ? "config_whole_trip" : args.contains("-uitest-share-map") ? "config_share_map" : args.contains("-uitest-now-v2") ? "config_now_v2" : args.contains("-uitest-theme-switch") ? "config_theme_switch" : nil
         // The round-trip launch: one merged drive of three real legs (a zero-distance stub between two of them left out), each leg's own route and the samples.
         case ("GET", "/api/activity") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "activity_round_trip"
+        case ("GET", "/api/samples") where ProcessInfo.processInfo.arguments.contains("-uitest-charge-curve"): return "samples_charge_curve"
         case ("GET", "/api/samples") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "samples_round_trip"
         // The road trips list and one whole trip, with its drives, charges and routes; a name saved is answered as kept.
         case ("GET", "/api/ledger/trips") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "road_trips"

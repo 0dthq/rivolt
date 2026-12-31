@@ -1,0 +1,1 @@
+- iPhone: on a charge's page, a swipe that starts on the chart scrolls the page; on the Live page the charger and charge port lines show only when they say something.

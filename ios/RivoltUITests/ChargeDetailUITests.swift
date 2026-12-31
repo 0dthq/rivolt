@@ -3,8 +3,9 @@ import XCTest
 /// A charge opened from Activity, driven like a person would with every call answered from fixtures (Rivolt/App/UITestFixtures.swift): the screen says what
 /// the charge was (its kind, how long, the battery before and after, the energy, the peak power and what it cost), and the way back to the list works.
 final class ChargeDetailUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments += extra
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
@@ -64,6 +65,32 @@ final class ChargeDetailUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(card.frame.minY, cost.frame.maxY, "round \(round): the Charge card starts under the cost tile")
         }
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "cost-tile"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    /// A swipe up that starts on the charge curve scrolls the page, like a swipe anywhere else: the chart's own touch once held the page still.
+    func testASwipeThatStartsOnTheCurveScrollsThePage() {
+        let app = launch(["-uitest-charge-curve"])
+        let tab = app.buttons["Activity"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let chart = app.descendants(matching: .any)["Charging curve"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 20), "the curve is drawn")
+        for _ in 0..<6 {
+            if chart.isHittable { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.45)))
+        }
+        XCTAssertTrue(chart.isHittable)
+        // Let the page come to rest: a touch on a page that is still coasting is the page's, whatever lies under it.
+        Thread.sleep(forTimeInterval: 4)
+        let before = chart.frame.minY
+        let from = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -250)), withVelocity: .default, thenHoldForDuration: 0.2)
+        print("CHART-DRAG before=\(before) after=\(chart.frame.minY) height=\(chart.frame.height) screen=\(app.frame.height)")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "after-swipe"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertLessThan(chart.frame.minY, before - 100, "the page moved with the finger")
     }
 
     /// The price is set on the phone: Edit price opens the editor (no web page), a total typed fills the rate (total over the energy the
