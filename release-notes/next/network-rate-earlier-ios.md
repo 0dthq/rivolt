@@ -1,0 +1,1 @@
+- iPhone: when you change a network’s price, Rivolt asks whether earlier sessions there should use it, shows their total before and after, and lets you undo.

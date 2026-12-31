@@ -1,3 +1,5 @@
 {
-  "network_slug" : "example-network"
+  "include_earlier" : false,
+  "network_slug" : "example-network",
+  "token" : "example-token"
 }

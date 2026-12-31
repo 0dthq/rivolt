@@ -403,9 +403,18 @@ actor APIClient {
         let _: Empty = try await request("DELETE", "/api/vehicles/\(pathID(vehicleID))/lease")
     }
 
-    /// Prices earlier sessions at the saved rate for one network. Never a price the person entered, a bill or a receipt.
-    func applyNetworkRate(slug: String) async throws -> ApplyRateResult {
-        try await request("POST", "/api/charges/apply-rate", body: ApplyRateBody(networkSlug: slug))
+    /// The saved rate for one network over earlier sessions: what it would change, the change, and taking it back. Never a price the
+    /// person entered, a bill or a receipt.
+    func previewNetworkRate(slug: String) async throws -> RatePreview {
+        try await request("GET", "/api/charges/apply-rate?network_slug=\(queryValue(slug))")
+    }
+
+    func applyNetworkRate(slug: String, token: String, includeEarlier: Bool) async throws -> ApplyRateResult {
+        try await request("POST", "/api/charges/apply-rate", body: ApplyRateBody(networkSlug: slug, token: token, includeEarlier: includeEarlier))
+    }
+
+    func undoNetworkRate(batch: String) async throws -> UndoRateResult {
+        try await request("POST", "/api/charges/apply-rate/undo", body: UndoRateBody(batch: batch))
     }
 
     // MARK: Now detail reads (the same ones the web's Now page makes)

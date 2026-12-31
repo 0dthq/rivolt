@@ -7,24 +7,66 @@ enum ChargingNetworksForm {
     static let explanation = "Member rates and the \"I have this plan\" toggle feed the trip planner cost strip. Guest rate doubles as the one-click prefill on each charge's pricing card."
     static let emptyNote = "No networks configured yet. Add EVgo, Electrify America, or whichever fast-charge networks you use most so you can one-click apply their rate when pricing a session."
     static let locationHint = "Only used to label your own charges near it. Clear it to remove it."
-    static let applyNote = "Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt."
 
-    /// What the confirmation says: the rate that will be applied (the server's rule: the member rate while the membership is on, else the
-    /// guest one), what it touches, and that nothing puts the old estimates back.
-    static func applyConfirm(_ n: ChargingNetwork) -> String {
-        let rate = ChargePricingForm.effectiveRate(n)
-        // As many decimals as the rate has (3 to 5): the words must be the rate that is applied.
-        let digits = (3...4).first { abs((rate * pow(10, Double($0))).rounded() / pow(10, Double($0)) - rate) < 0.000_001 } ?? 5
-        return "Your rate: \(NumberText.money(rate, "USD", digits: digits))/kWh. \(applyNote) There is no undo. Each session's price can still be changed on its own."
+    // MARK: Earlier sessions at a saved rate, in the web's words
+
+    private static func sessions(_ n: Int) -> String { "\(n) \(n == 1 ? "session" : "sessions")" }
+    private static func dollars(_ v: Double) -> String { NumberText.money(v, "USD", digits: 2) }
+
+    /// As many decimals as the rate has (2 to 5): the words must be the rate that is applied.
+    static func rateText(_ rate: Double) -> String {
+        let digits = (2...4).first { abs((rate * pow(10, Double($0))).rounded() / pow(10, Double($0)) - rate) < 0.000_001 } ?? 5
+        return NumberText.money(rate, "USD", digits: digits)
     }
 
-    /// How pricing earlier sessions went, in the web's words.
-    static func applied(_ r: ApplyRateResult) -> String {
-        r.priced > 0 ? "Priced \(r.priced) \(r.priced == 1 ? "session" : "sessions") at your \(r.network) rate." : "Nothing to update for \(r.network)."
+    /// Sessions a yes prices without being asked twice.
+    static func mainCount(_ p: RatePreview) -> Int { p.typical.count + p.unpriced.count }
+
+    static func question(_ p: RatePreview) -> String {
+        let n = mainCount(p)
+        let lead = "\(n) earlier \(n == 1 ? "session" : "sessions")"
+        if p.unpriced.count == 0 { return "\(lead) \(n == 1 ? "uses" : "use") a typical price. Use your \(rateText(p.pricePerKwh)) instead?" }
+        if p.typical.count == 0 { return "\(lead) \(n == 1 ? "has" : "have") no price. Use your \(rateText(p.pricePerKwh))?" }
+        return "\(lead) have a typical price or none. Use your \(rateText(p.pricePerKwh)) instead?"
     }
+
+    static func earlierLine(_ p: RatePreview) -> String {
+        let price = p.earlierPrice > 0 ? "your earlier price of \(rateText(p.earlierPrice))" : "an earlier price of yours"
+        return "\(sessions(p.earlier.count)) \(p.earlier.count == 1 ? "uses" : "use") \(price)"
+    }
+
+    static func totals(_ p: RatePreview, includeEarlier: Bool) -> String {
+        let picked = [p.typical, p.unpriced] + (includeEarlier ? [p.earlier] : [])
+        return "Their total: \(dollars(picked.reduce(0) { $0 + $1.before })) now, \(dollars(picked.reduce(0) { $0 + $1.after })) after."
+    }
+
+    /// The button with the number; nil when there is nothing to update.
+    static func offerTitle(_ p: RatePreview) -> String? {
+        let n = mainCount(p) > 0 ? mainCount(p) : p.earlier.count
+        return n > 0 ? "Update \(n) earlier \(n == 1 ? "session" : "sessions")" : nil
+    }
+
+    static func updated(_ n: Int) -> String { "\(sessions(n)) updated" }
+
+    static func putBack(_ r: UndoRateResult) -> String {
+        let first = r.undone > 0 ? "Put back as they were." : "Nothing was put back."
+        guard r.left > 0 else { return first }
+        return "\(first) \(sessions(r.left)) changed since \(r.left == 1 ? "was left as it is" : "were left as they are")."
+    }
+
+    static let rateSetChanged = "These sessions changed since you were asked. Here they are now."
 
     static func applyFailed(_ e: ChargingRatesModel.SaveError) -> String {
-        e == .unknown ? "No answer from the server, so we can't say whether they were priced. Look at Money, or try again: it's safe to repeat." : e.message
+        e == .unknown ? "No answer from the server, so we can't say whether they were updated. Look at Money, or try again: it's safe to repeat." : e.message
+    }
+
+    /// The networks to ask about after a save: built-in ones whose own price this save set or changed.
+    static func changedRates(from old: [ChargingNetwork], to new: [ChargingNetwork]) -> Set<String> {
+        Set(new.compactMap { n -> String? in
+            guard let slug = n.slug, !slug.isEmpty, n.pricePerKwh > 0 else { return nil }
+            guard let was = old.first(where: { $0.slug == slug }), was.pricePerKwh > 0 else { return slug }
+            return ChargePricingForm.effectiveRate(was) != ChargePricingForm.effectiveRate(n) ? slug : nil
+        })
     }
     static let resetWarning = "Reset all networks to the built-in defaults? Your customizations will be lost."
     static let maxRate = 5.0

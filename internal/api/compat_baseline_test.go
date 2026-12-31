@@ -60,9 +60,12 @@ var compatRetiredRoutes = map[string]string{
 // clients send (the iPhone app's encoders, recorded by its tests). An old-build request fixture with no entry here fails, so none is skipped.
 func requestFixtureTargets() map[string]any {
 	return map[string]any{
-		"app_token_body.json":     &appTokenRequest{},
-		"app_export.json":         &appExportRequest{},
-		"apply_rate.json":         &applyRateRequest{},
+		"app_token_body.json": &appTokenRequest{},
+		"app_export.json":     &appExportRequest{},
+		"apply_rate.json":     &applyRateRequest{},
+		"apply_rate_undo.json": &struct {
+			Batch string `json:"batch"`
+		}{},
 		"delete_range.json":       &deleteRangeRequest{},
 		"plug_reminder_put.json":  &engagementPut{},
 		"plug_reminder_zone.json": &engagementPut{},

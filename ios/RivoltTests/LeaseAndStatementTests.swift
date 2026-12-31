@@ -71,24 +71,47 @@ final class LeaseFormTests: XCTestCase {
 }
 
 final class ApplyRateWordsTests: XCTestCase {
-    func testTheResultIsSaidInTheWebsWords() throws {
-        XCTAssertEqual(ChargingNetworksForm.applied(.init(priced: 1, network: "EVgo")), "Priced 1 session at your EVgo rate.")
-        XCTAssertEqual(ChargingNetworksForm.applied(.init(priced: 3, network: "EVgo")), "Priced 3 sessions at your EVgo rate.")
-        XCTAssertEqual(ChargingNetworksForm.applied(.init(priced: 0, network: "EVgo")), "Nothing to update for EVgo.")
-        XCTAssertTrue(ChargingNetworksForm.applyFailed(.unknown).contains("can't say whether they were priced"))
+    private func preview(typical: Int = 6, unpriced: Int = 0, earlier: Int = 0, earlierPrice: Double = 0) -> RatePreview {
+        RatePreview(network: "EVgo", pricePerKwh: 0.52, typical: .init(count: typical, before: 187.2, after: 162.24),
+                    unpriced: .init(count: unpriced, before: 0, after: unpriced > 0 ? 20 : 0),
+                    earlier: .init(count: earlier, before: earlier > 0 ? 69.12 : 0, after: earlier > 0 ? 74.88 : 0), earlierPrice: earlierPrice, token: "t")
+    }
+
+    func testTheQuestionAndItsFiguresAreInTheWebsWords() {
+        XCTAssertEqual(ChargingNetworksForm.question(preview()), "6 earlier sessions use a typical price. Use your $0.52 instead?")
+        XCTAssertEqual(ChargingNetworksForm.question(preview(typical: 0, unpriced: 1)), "1 earlier session has no price. Use your $0.52?")
+        XCTAssertEqual(ChargingNetworksForm.question(preview(typical: 4, unpriced: 2)), "6 earlier sessions have a typical price or none. Use your $0.52 instead?")
+        let p = preview(earlier: 3, earlierPrice: 0.48)
+        XCTAssertEqual(ChargingNetworksForm.earlierLine(p), "3 sessions use your earlier price of $0.48")
+        XCTAssertEqual(ChargingNetworksForm.earlierLine(preview(earlier: 1)), "1 session uses an earlier price of yours")
+        XCTAssertEqual(ChargingNetworksForm.totals(p, includeEarlier: false), "Their total: $187.20 now, $162.24 after.")
+        XCTAssertEqual(ChargingNetworksForm.totals(p, includeEarlier: true), "Their total: $256.32 now, $237.12 after.")
+        XCTAssertEqual(ChargingNetworksForm.offerTitle(p), "Update 6 earlier sessions")
+        XCTAssertNil(ChargingNetworksForm.offerTitle(preview(typical: 0)))
+        for (rate, words) in [(0.4825, "$0.4825"), (0.48251, "$0.48251"), (0.483, "$0.483")] {
+            XCTAssertEqual(ChargingNetworksForm.rateText(rate), words, "not rounded")
+        }
+    }
+
+    func testTheResultAndUndoAreSaid() {
+        XCTAssertEqual(ChargingNetworksForm.updated(1), "1 session updated")
+        XCTAssertEqual(ChargingNetworksForm.updated(6), "6 sessions updated")
+        XCTAssertEqual(ChargingNetworksForm.putBack(.init(undone: 6, left: 0)), "Put back as they were.")
+        XCTAssertEqual(ChargingNetworksForm.putBack(.init(undone: 0, left: 1)), "Nothing was put back. 1 session changed since was left as it is.")
+        XCTAssertTrue(ChargingNetworksForm.applyFailed(.unknown).contains("can't say whether they were updated"))
         XCTAssertEqual(ChargingNetworksForm.applyFailed(.serverError), ChargingRatesModel.SaveError.serverError.message)
     }
 
-    func testTheConfirmationShowsTheRateThatWillBeApplied() {
-        var n = ChargingNetwork(name: "EVgo", pricePerKwh: 0.59, currency: "USD", memberPricePerKwh: 0.45, memberActive: false, slug: "evgo")
-        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("0.59"), ChargingNetworksForm.applyConfirm(n))
-        n.memberActive = true
-        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("0.45"), "the member rate while the membership is on, as the server prices")
-        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("no undo"))
-        for (rate, words) in [(0.4825, "0.4825"), (0.48251, "0.48251"), (0.483, "0.483/")] {
-            n.memberPricePerKwh = rate
-            XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains(words), "not rounded: \(ChargingNetworksForm.applyConfirm(n))")
-        }
+    func testOnlyAChangedPriceIsAskedAbout() {
+        let evgo = ChargingNetwork(name: "EVgo", pricePerKwh: 0.59, currency: "USD", memberPricePerKwh: 0.45, memberActive: false, slug: "evgo")
+        var same = evgo
+        same.name = "EVgo fast"
+        XCTAssertEqual(ChargingNetworksForm.changedRates(from: [evgo], to: [same]), [])
+        var member = evgo
+        member.memberActive = true
+        XCTAssertEqual(ChargingNetworksForm.changedRates(from: [evgo], to: [member]), ["evgo"], "the member rate is now the one paid")
+        XCTAssertEqual(ChargingNetworksForm.changedRates(from: [], to: [evgo]), ["evgo"])
+        XCTAssertEqual(ChargingNetworksForm.changedRates(from: [evgo], to: [ChargingNetwork(name: "Mine", pricePerKwh: 0.3, currency: "USD")]), [])
     }
 
     func testAnAccountWithNoEmailIsToldSo() {

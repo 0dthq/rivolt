@@ -44,12 +44,43 @@ struct PlugReminderBody: Encodable, Equatable {
     let timezone: String
 }
 
-/// `POST /api/charges/apply-rate`: price the past fast sessions at one network that are still estimated or unpriced at the person's saved rate.
+/// `POST /api/charges/apply-rate`: the person's saved rate at one network over their earlier sessions. `token` names what they were
+/// shown (the server answers 409 when that changed); the sessions at their own earlier rate are priced only when asked for.
 struct ApplyRateBody: Encodable {
     let networkSlug: String
+    let token: String
+    let includeEarlier: Bool
 }
 
 struct ApplyRateResult: Decodable, Equatable {
     let priced: Int
     let network: String
+    /// What Undo takes back.
+    let batch: String
+}
+
+/// One kind of session a rate would change: how many, what they cost now and what they would cost.
+struct RateGroup: Decodable, Equatable {
+    let count: Int
+    let before: Double
+    let after: Double
+}
+
+/// `GET /api/charges/apply-rate`: what a yes would change. `earlierPrice` is 0 when there is more than one.
+struct RatePreview: Decodable, Equatable {
+    let network: String
+    let pricePerKwh: Double
+    let typical: RateGroup
+    let unpriced: RateGroup
+    let earlier: RateGroup
+    let earlierPrice: Double
+    let token: String
+}
+
+/// `POST /api/charges/apply-rate/undo`.
+struct UndoRateBody: Encodable { let batch: String }
+
+struct UndoRateResult: Decodable, Equatable {
+    let undone: Int
+    let left: Int
 }
