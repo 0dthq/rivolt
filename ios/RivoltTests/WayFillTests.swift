@@ -232,6 +232,22 @@ final class WayFillTests: XCTestCase {
         XCTAssertEqual(both.flatMap(\.gaps).count, 2, "neither way recorded that stretch")
     }
 
+    func testAWayRecordedOnlyInFarApartFixesLendsNoRoad() async throws {
+        let there = await RouteSnap.snap(holedThere, source: HoleRouter(north: 3000))
+        let sparse = path((0...3).map { rec(8, 2000 - Double($0) * 600, 1000 + Double($0) * 60) })
+        let snapped = await RouteSnap.snap(sparse, source: HoleRouter(north: 3000))
+        let home = try XCTUnwrap(snapped, "nothing but holes, and they are declared")
+        XCTAssertEqual(home.gaps.count, 3)
+        XCTAssertEqual(home.filledShare, 1, accuracy: 0.01)
+        let both = RouteSnap.fillFromOtherWay([try XCTUnwrap(there), home], recorded: [holedThere.points, sparse.points])
+        XCTAssertEqual(both[0].gaps.count, 1, "its straight steps are not a road")
+        // And it takes the road of a way that did record it.
+        let out = path((0...20).map { rec(0, Double($0) * 100, Double($0) * 10) })
+        let whole = await RouteSnap.snap(out, source: HoleRouter(north: 3000))
+        let taken = RouteSnap.fillFromOtherWay([home, try XCTUnwrap(whole)], recorded: [sparse.points, out.points])
+        XCTAssertEqual(taken[0].gaps.count, 0)
+    }
+
     private func wholeBack() -> RouteSnap.Path { path((0...20).map { rec(8, 2000 - Double($0) * 100, 1000 + Double($0) * 10) }) }
 
     private func open(_ way: RouteSnap.Path) async throws -> (before: Int, after: Int) {

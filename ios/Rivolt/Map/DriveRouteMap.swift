@@ -183,7 +183,7 @@ struct DriveRouteMap: View {
             drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
         }
         // A way lends its road only once both are matched: until then a way's line says nothing about what it did not record.
-        if snappedAny { drawing = RouteSnap.loopDrawing(RouteSnap.fillFromOtherWay(current, recorded: recorded), of: path, halves: parts) }
+        if snappedAny, !Task.isCancelled { drawing = RouteSnap.loopDrawing(RouteSnap.fillFromOtherWay(current, recorded: recorded), of: path, halves: parts) }
     }
 
     /// A round trip: each leg's own line (its samples, snapped), joined, with a "Parked N min" label where the truck stopped.

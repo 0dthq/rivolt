@@ -501,7 +501,8 @@ extension RouteSnap {
         let cleaned = clean(recorded)
         guard cleaned.count >= 2 else { return nil }
         let (segments, splitGaps, splitBefore) = split(cleaned)
-        guard !segments.isEmpty else { return nil }
+        // No two fixes close enough to make a line: all holes, which still have to be declared (a raw line would pass for recorded road).
+        guard !segments.isEmpty || !splitGaps.isEmpty else { return nil }
         var pieces: [Piece] = []
         var allRuns: [Run] = []
         var gaps = splitGaps

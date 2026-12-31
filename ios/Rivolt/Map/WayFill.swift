@@ -118,6 +118,7 @@ extension RouteSnap {
     /// Where among a leg's runs the fill of `gap` belongs, so they stay in the order driven: between the two it joins, or beside the one there
     /// is (a hole next to a pin or a lone fix has a line on one side only).
     private static func place(of gap: Gap, in runs: [Run]) -> Int? {
+        if runs.isEmpty { return 0 }
         let ends = runs.map { metres($0.coords[$0.coords.count - 1], gap.from) }, starts = runs.map { metres($0.coords[0], gap.to) }
         let both = (0..<max(0, runs.count - 1)).filter { ends[$0] <= tailToleranceM && starts[$0 + 1] <= tailToleranceM }
         if let k = both.min(by: { ends[$0] + starts[$0 + 1] < ends[$1] + starts[$1 + 1] }) { return k + 1 }
