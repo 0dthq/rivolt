@@ -306,7 +306,7 @@ struct EarlierSessionsRow: View {
                 done = r.priced > 0 ? r : nil
                 if r.priced > 0 { state.chargePricingChanged() }
                 announce(ChargingNetworksForm.updated(r.priced))
-            } catch APIError.server(status: 409, message: _) {
+            } catch APIError.server(status: 409, message: _, _) {
                 await read() // the question is behind
                 say(ChargingNetworksForm.rateSetChanged)
             } catch {

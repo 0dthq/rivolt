@@ -382,3 +382,31 @@ final class ActivityWordingTests: XCTestCase {
         XCTAssertEqual(fast?.hint, "billed")
     }
 }
+
+/// Once a network price is confirmed, "est." goes.
+final class SettledEstimateTests: XCTestCase {
+    func testAConfirmedNetworkPriceReadsAsSettled() {
+        var c = charge(cost: 20, source: "network_estimate")
+        XCTAssertEqual(ActivityLogic.costLine(c).tone, .estimate)
+        c.networkState = "confirmed"
+        XCTAssertEqual(ActivityLogic.costLine(c).tone, .billed)
+        XCTAssertEqual(ChargePricing.summary(c).source, "Your network rate, confirmed")
+    }
+}
+
+extension SettledEstimateTests {
+    func testAMixedRowIsAnEstimateOnlyWhileANetworkPriceIsUnconfirmed() throws {
+        func grammar(_ state: String) throws -> MoneyLogic.Grammar {
+            let session = { (source: String, s: String) in
+                #"{"charge_id":"\#(source)","started_at":"2026-12-01T10:00:00Z","kwh":20,"cost":8,"cost_source":"\#(source)","network_state":"\#(s)","flags":[]}"#
+            }
+            let json = """
+            {"receipt_id":"r","kind":"dcfc","place":"away","started_at":"2026-12-01T10:00:00Z","local_date":"2026-12-01","spans_days":1,"kwh":40,"cost":16,
+            "cost_source":"mixed","flags":[],"session_count":2,"unpriced_sessions":0,"sessions":[\(session("user", "confirmed")),\(session("network_estimate", state))]}
+            """
+            return MoneyLogic.grammar(MoneyLogic.Priceable(try JSON.decoder().decode(LedgerReceipt.self, from: Data(json.utf8))))
+        }
+        XCTAssertEqual(try grammar("confirmed"), .recorded)
+        XCTAssertEqual(try grammar("estimated"), .estimated)
+    }
+}
