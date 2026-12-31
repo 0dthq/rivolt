@@ -395,10 +395,10 @@ jobs:
 
       - name: UI tests
         if: ${{ !cancelled() && steps.sim.outcome == 'success' }}   # a red unit test does not stop them
-        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 55 (about 36 with
-        # the build on a slow Mac, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
-        # still runs. It was 42, which cut "rest" off with 63 of its 85 tests passed and none failed (run 51485709457).
-        timeout-minutes: 55
+        # A test that hangs fails by name after 4 minutes (the longest passing ones take about 2 on a slow Mac), and the step as a whole after 65
+        # (about 50 for the build and "data" on a slow Mac, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and
+        # why), so the summary step below still runs. It was 55, which cut off the second run after one stalled test (Dec 30).
+        timeout-minutes: 65
         run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" --shard "$SHARD"
 
       - name: Test summary (fail if no tests ran)
@@ -413,9 +413,17 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-ui-xcresult-${{ env.SHARD }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/ui.xcresult
-            ${{ runner.temp }}/ui-again.xcresult
+          path: ${{ runner.temp }}/ui.xcresult
+          retention-days: 7
+
+      # Its own artifact: a second run cut off by the step's limit must not take the first run's evidence with it (the upload of both failed, Dec 30).
+      - name: Upload the second run's result bundle
+        if: ${{ !cancelled() && (failure() || steps.summary.outputs.second_try == 'true') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-ui-xcresult-${{ env.SHARD }}-again-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-again.xcresult
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Save the build cache (main)
