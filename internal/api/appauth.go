@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"sort"
@@ -16,8 +18,11 @@ import (
 
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/entitlements"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/sessions"
+	"github.com/apohor/rivolt/internal/signupgate"
+	"github.com/apohor/rivolt/internal/signupsource"
 )
 
 // AppAuth is the server side of the iPhone app's sign-in (internal/appauth,
@@ -148,16 +153,17 @@ func (a *AppAuth) handleAppStart(d Deps) http.HandlerFunc {
 		}
 		providers := d.OIDC.Providers()
 		sort.Slice(providers, func(i, j int) bool { return providers[i].Name < providers[j].Name })
-		switch len(providers) {
-		case 0:
+		if len(providers) == 0 {
 			http.Error(w, "sign-in isn't configured on this server", http.StatusServiceUnavailable)
-		case 1:
-			http.Redirect(w, r, providers[0].StartURL+"?return="+url.QueryEscape(appFinishPath), http.StatusFound)
-		default:
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			_ = appChooseProvider.Execute(w, providerChoices(providers))
+			return
 		}
+		page := appChooseData(d, providers)
+		if only := page.only(); only != "" {
+			http.Redirect(w, r, only, http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = appChooseProvider.Execute(w, page)
 	}
 }
 
@@ -183,11 +189,12 @@ func (a *AppAuth) handleAppFinishPage(d Deps) http.HandlerFunc {
 		if d.sysDB() != nil {
 			_ = d.sysDB().QueryRowContext(r.Context(), `SELECT username FROM users WHERE id = $1`, uid).Scan(&name) // system pool: the app sign-in exchange runs before the app has a session
 		}
-		consentHeaders(w)
+		consentPageHeaders(w)
 		_ = appConsentPage.Execute(w, appConsent{
 			Username: emailOff(name),
 			Action:   appFinishPath,
 			Token:    a.Store.ConsentToken(c.Value),
+			Font:     appPageFont(d.WebFS),
 		})
 	}
 }
@@ -246,6 +253,12 @@ func consentHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 }
 
+// consentPageHeaders: consentHeaders, and the page's font file from this server.
+func consentPageHeaders(w http.ResponseWriter) {
+	consentHeaders(w)
+	w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; font-src 'self'")
+}
+
 type appConsent struct {
 	// Username is trusted HTML (emailOff: escaped, then wrapped in markers),
 	// safe only as element text. In an attribute, URL or script it needs its
@@ -253,6 +266,8 @@ type appConsent struct {
 	Username template.HTML
 	Action   string
 	Token    string
+	// Font as in appChoose.
+	Font string
 }
 
 // emailOff escapes the username and wraps it in Cloudflare's email_off
@@ -265,28 +280,6 @@ type appConsent struct {
 func emailOff(name string) template.HTML {
 	return template.HTML("<!--email_off-->" + template.HTMLEscapeString(name) + "<!--/email_off-->")
 }
-
-// appConsentPage asks before handing the app a session. html/template
-// escapes the token; emailOff escapes the username.
-var appConsentPage = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to the Rivolt app</title>
-<meta name="color-scheme" content="light dark">
-<style>:root{color-scheme:light dark}
-body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;background:#fff;color:#111}
-button{display:block;width:100%;font:inherit;padding:.9rem;margin:.6rem 0;border-radius:.6rem;border:1px solid #ccc;background:none;color:#111}
-button[value=allow]{background:#0a7d32;color:#fff;border-color:#0a7d32}.note{color:#666;font-size:15px}
-@media (prefers-color-scheme:dark){body{background:#111;color:#f2f2f2}button{color:#f2f2f2;border-color:#666}button[value=allow]{background:#2fb466;color:#06210f;border-color:#2fb466}.note{color:#b0b0b0}}</style>
-</head><body>
-<h1>Sign in to the Rivolt iPhone app?</h1>
-<p>The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
-<p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="consent" value="{{.Token}}">
-<button type="submit" name="decision" value="allow">Continue</button>
-<button type="submit" name="decision" value="deny">Cancel</button>
-</form>
-</body></html>`))
 
 func (a *AppAuth) toCallback(w http.ResponseWriter, r *http.Request, key, value string) {
 	u, err := url.Parse(a.CallbackURL)
@@ -372,25 +365,92 @@ func deviceLabel(s string) string {
 type appProviderChoice struct {
 	Name string
 	Href string
+	// Kind is "apple", "google" or "github" for the provider's own mark and button rules, else "".
+	Kind string
 }
 
-func providerChoices(ps []oidc.ProviderListing) []appProviderChoice {
-	out := make([]appProviderChoice, 0, len(ps))
-	for _, p := range ps {
-		out = append(out, appProviderChoice{
-			Name: p.DisplayName,
-			Href: p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
-		})
+// appChoose is what the app's sign-in page shows.
+type appChoose struct {
+	// Providers are the sign-ins that also create the account; Apple first.
+	Providers []appProviderChoice
+	// EmailHref is the one email button: the page that both signs in and creates accounts, or only the sign-in form while no account can be
+	// made by email. "" without Email sign-in.
+	EmailHref string
+	// New: an account can be created here.
+	New bool
+	// Trial is the free-trial line, "" where new accounts get none.
+	Trial string
+	// Font is the address of the build's Geist file on this server, "" without one: then the system font.
+	Font string
+}
+
+// appPageFont finds this build's Geist file (Vite puts a hash in the name).
+func appPageFont(web fs.FS) string {
+	if web == nil {
+		return ""
 	}
-	return out
+	entries, _ := fs.ReadDir(web, "assets") // no web build: no entries
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, "geist-latin-wght-normal-") && strings.HasSuffix(n, ".woff2") {
+			return "/assets/" + n
+		}
+	}
+	return ""
 }
 
-// appChooseProvider is shown only by a self-hosted server with more than one
-// sign-in provider. html/template escapes the names and links.
-var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to Rivolt</title>
-<style>body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}a{display:block;padding:.9rem 1rem;margin:.6rem 0;border:1px solid #ccc;border-radius:.6rem;text-decoration:none;color:inherit}</style>
-</head><body><h1>Sign in to Rivolt</h1>
-{{range .}}<a href="{{.Href}}">Continue with {{.Name}}</a>{{end}}
-</body></html>`))
+// appProviderOrder: Apple first (its rules), then the most used. Others follow by name.
+var appProviderOrder = map[string]int{"apple": 1, "google": 2, "github": 3}
+
+func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
+	c := appChoose{Font: appPageFont(d.WebFS), New: !signupgate.Disabled()}
+	for _, p := range ps {
+		href := p.StartURL + "?return=" + url.QueryEscape(appFinishPath)
+		if p.Name == "hydra" {
+			c.EmailHref = href
+			// The same condition as the /api/signup routes.
+			if c.New && d.SignupRequests != nil {
+				c.EmailHref = appEmailPage
+			}
+			continue
+		}
+		kind := ""
+		if appProviderOrder[p.Name] > 0 {
+			kind = p.Name
+		}
+		c.Providers = append(c.Providers, appProviderChoice{Name: p.DisplayName, Href: href, Kind: kind})
+	}
+	rank := func(p appProviderChoice) int {
+		if n := appProviderOrder[p.Kind]; n > 0 {
+			return n
+		}
+		return len(appProviderOrder) + 1
+	}
+	sort.SliceStable(c.Providers, func(i, j int) bool { return rank(c.Providers[i]) < rank(c.Providers[j]) })
+	if c.New {
+		c.Trial = appTrialLine(d.Entitlements.ModelPolicy(), time.Now())
+	}
+	return c
+}
+
+// appEmailPage signs in and creates accounts by email.
+const appEmailPage = "/signup?from=" + signupsource.FromApp
+
+// only is the one provider's address where there is nothing to choose: no other provider and no account to create.
+func (c appChoose) only() string {
+	switch {
+	case len(c.Providers) == 0 && c.EmailHref != appEmailPage:
+		return c.EmailHref
+	case len(c.Providers) == 1 && c.EmailHref == "":
+		return c.Providers[0].Href
+	}
+	return ""
+}
+
+// appTrialLine is "30 days free, no card." with the server's own trial length, or "" where an account made now gets no trial.
+func appTrialLine(p entitlements.Policy, now time.Time) string {
+	days := int(p.Trial / (24 * time.Hour))
+	if !p.On() || now.Before(p.From) || days < 1 {
+		return ""
+	}
+	return fmt.Sprintf("%d days free, no card.", days)
+}

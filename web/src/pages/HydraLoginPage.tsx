@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, backend } from "../lib/api";
+import { AppButton, AppField, AppLoading, AppPassword, AppSheet, EmailChoice } from "../components/AppSheet";
 import Logo from "../components/Logo";
+import { inAppSheet } from "../lib/appSheet";
+import { useSignupEnabled } from "../lib/config";
 import { forgetSigninEmail, readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
+import { useSystemTheme } from "../lib/theme";
 import { getPasskey, passkeysSupported, signInFailureMessage } from "../lib/passkeys";
 
 // HydraLoginPage handles the browser side of an OIDC code flow when
@@ -24,6 +28,7 @@ type LoginMeta = {
   requested_scope: string[];
   login_hint?: string;
   passkeys: boolean;
+  fresh: boolean;
 };
 
 // Hydra "skip" responses bypass the form: a remembered prior login
@@ -36,6 +41,7 @@ function isSkip(
 
 export default function HydraLoginPage() {
   const [params] = useSearchParams();
+  const signupEnabled = useSignupEnabled();
   const challenge = params.get("login_challenge") ?? "";
 
   const [meta, setMeta] = useState<LoginMeta | null>(null);
@@ -44,6 +50,7 @@ export default function HydraLoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fromAppSheet] = useState(inAppSheet);
 
   useEffect(() => {
     if (!challenge) {
@@ -70,6 +77,7 @@ export default function HydraLoginPage() {
           requested_scope: m.requested_scope ?? [],
           login_hint: m.login_hint,
           passkeys: m.passkeys === true,
+          fresh: m.fresh === true,
         });
         // The hint wins; otherwise what was typed before this form was restarted or reloaded (never the password).
         const remembered = readSigninEmail();
@@ -143,7 +151,37 @@ export default function HydraLoginPage() {
   }
 
   const ready = meta !== null && metaError === null;
+  // The app's email page has this form as its Sign in side. Only for our own app's ordinary sign-in: Grafana, ArgoCD, the admin site and the
+  // sign-in that confirms an action (fresh) keep the usual form.
+  const appSheet = fromAppSheet && (meta === null || (!meta.fresh && /^Rivolt( \(preview\))?$/.test(meta.client_name)));
+  useSystemTheme(appSheet);
   const passkeyOffered = ready && meta.passkeys && passkeysSupported();
+
+  if (appSheet) {
+    return (
+      <AppSheet back>
+        {signupEnabled === true && <EmailChoice open="signin" />}
+        <h1>Sign in to Rivolt</h1>
+        {metaError ? (
+          <p role="alert" className="as-lead">This sign-in couldn't be loaded. It may have expired. Close this page and start again in the app.</p>
+        ) : !ready ? (
+          <AppLoading>Loading…</AppLoading>
+        ) : (
+          <form onSubmit={onSubmit}>
+            <p className="as-lead">Use your Rivolt email and password.</p>
+            <AppField label="Email" type="email" autoComplete="username" autoCapitalize="none" required value={email}
+              onChange={(v) => { setEmail(v); rememberSigninEmail(v); setFormError(null); }} />
+            <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
+              onChange={(v) => { setPassword(v); setFormError(null); }} />
+            <AppButton busy={submitting} busyText="Signing in…">Sign in</AppButton>
+            {passkeyOffered && (
+              <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
+            )}
+          </form>
+        )}
+      </AppSheet>
+    );
+  }
 
   return (
     <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">

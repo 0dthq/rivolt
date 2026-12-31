@@ -89,6 +89,17 @@ func TestSignupRequestAutoApprove(t *testing.T) {
 		t.Fatalf("link mail = %v", mail.links)
 	}
 
+	// Asked for in the iPhone app's sheet: the link carries the fixed word, and only that word.
+	for from, want := range map[string]bool{"app": true, "app&x=1": false} {
+		addr := strings.ReplaceAll(from, "&x=1", "-odd") + "@example.com"
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest("POST", "/api/signup/request", strings.NewReader(`{"email":"`+addr+`","from":"`+from+`"}`)))
+		wg.Wait()
+		if l := mail.links[addr]; rec.Code != 201 || len(l) != 1 || strings.HasSuffix(l[0], "&from=app") != want || strings.Contains(l[0], "x=1") {
+			t.Fatalf("from %q: %d, link mail = %v", from, rec.Code, l)
+		}
+	}
+
 	// An address with an account: same answer, no mail, no row.
 	if _, err := db.EnsureUser(ctx, pool, "b@example.com"); err != nil {
 		t.Fatal(err)

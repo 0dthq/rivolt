@@ -5,9 +5,11 @@ import { backend, ApiError, type OIDCProvider } from "../lib/api";
 import { ProviderButton } from "../components/ProviderButton";
 import Logo from "../components/Logo";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
+import { apiMessage, passwordRules as rules } from "../lib/signupForm";
 import { track } from "../lib/track";
 import { rememberTermsTick } from "../lib/termsTick";
 import { Icon, doneIcon, ruleOpenIcon } from "../icons";
+import AppSignup from "./AppSignup";
 
 // Providers we surface on the signup page. Hydra is rivolt's own
 // federation backend (used by downstream apps) — it doesn't make
@@ -15,25 +17,6 @@ import { Icon, doneIcon, ruleOpenIcon } from "../icons";
 // out and keep the OAuth buttons to Google + GitHub. Add to this
 // whitelist if a new social-sign-in provider gets configured.
 const SIGNUP_PROVIDER_WHITELIST = new Set(["apple", "google", "github"]);
-
-// Password complexity rules — must mirror backend validatePassword in
-// internal/api/signup.go so the live checklist and the server agree.
-// A 429 from the edge (Cloudflare's rate rule answers with plain text such as "error code: 1015")
-// has no JSON body of ours: say what to do instead of "Error 429".
-const TOO_MANY = "Too many tries. Wait a minute and try again.";
-const apiMessage = (err: ApiError): string => {
-  const msg = (err.body as { error?: string } | null)?.error;
-  if (typeof msg === "string" && msg.length > 0) return msg;
-  return err.status === 429 ? TOO_MANY : `Error ${err.status}`;
-};
-
-const rules = [
-  { id: "len", label: "At least 12 characters", test: (p: string) => p.length >= 12 },
-  { id: "upper", label: "One uppercase letter", test: (p: string) => /[A-Z]/.test(p) },
-  { id: "lower", label: "One lowercase letter", test: (p: string) => /[a-z]/.test(p) },
-  { id: "digit", label: "One digit", test: (p: string) => /[0-9]/.test(p) },
-  { id: "special", label: "One special character", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
-];
 
 function TermsBox({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) => void }) {
   const link = "text-emerald-500 underline underline-offset-2 hover:text-emerald-400";
@@ -50,6 +33,12 @@ function TermsBox({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean
 }
 
 export default function SignupPage() {
+  const [search] = useSearchParams();
+  const { pathname } = useLocation();
+  return pathname === "/signup" && search.get("from") === "app" ? <AppSignup /> : <WebSignup />;
+}
+
+function WebSignup() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [search] = useSearchParams();
