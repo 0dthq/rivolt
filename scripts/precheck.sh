@@ -34,6 +34,13 @@ step() {
 # `//go:embed all:dist` needs a file there when the web app was never built.
 [ -n "$(ls internal/web/dist 2>/dev/null)" ] || { mkdir -p internal/web/dist && echo '<!-- placeholder --><p>build with make web</p>' > internal/web/dist/index.html; }
 
+# A chart changed with its version left as main's fails CI's chart job (ct lint), a whole round later.
+chart_bumped() {
+  local was; was=$(git show "origin/main:$1/Chart.yaml" 2>/dev/null | grep '^version:')
+  [ "$was" != "$(grep '^version:' "$1/Chart.yaml")" ] || { echo "$1 changed and its Chart.yaml is still at main's $was: bump it"; return 1; }
+}
+for chart in $(grep -oE '^deploy/helm/[^/]+' <<<"$changed" | sort -u); do step "chart version bumped" chart_bumped "$chart"; done
+
 step "rules: fences and modules" go test ./internal/fence ./internal/arch ./internal/entitlements ./internal/privacy
 # The contract tests, and every test that reads the web or iOS tree (a change there, with no Go change, can fail one). Picked from the files themselves.
 contract_files=$({ ls internal/api/contract*_test.go internal/api/*fixture*_test.go cmd/rivolt/*_test.go; grep -lE '"(\.\./)+(web|ios)/|Join\([^)]*"(web|ios)"' internal/*/*_test.go; } 2>/dev/null | grep -v '_integration_test' | sort -u)

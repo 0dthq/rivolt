@@ -221,9 +221,9 @@ type Report struct {
 }
 
 // A running pod touches its report every TouchEvery; one not heard from for
-// RunningWithin (three missed touches) is gone.
+// RunningWithin (three missed touches) is gone without having said so.
 const (
-	TouchEvery    = 5 * time.Minute
+	TouchEvery    = time.Minute
 	RunningWithin = 3 * TouchEvery
 )
 
@@ -243,7 +243,9 @@ func Write(ctx context.Context, d *sql.DB, r Report) error {
 		INSERT INTO deploy_config_reports (pod, site, role, version, admin_only, demo, vars, started_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
 		ON CONFLICT (pod) DO UPDATE SET site = EXCLUDED.site, role = EXCLUDED.role, version = EXCLUDED.version,
-			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, started_at = EXCLUDED.started_at, seen_at = now()`,
+			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, seen_at = now(),
+			-- a restart in place (a crash loop) is not a new start: the page times a roll from it
+			started_at = CASE WHEN deploy_config_reports.version = EXCLUDED.version THEN deploy_config_reports.started_at ELSE now() END`,
 		r.Pod, r.Site, r.Role, r.Version, r.AdminOnly, r.Demo, vars); err != nil {
 		return fmt.Errorf("deploy config: write: %w", err)
 	}
@@ -264,6 +266,43 @@ func Touch(ctx context.Context, d *sql.DB, r Report) error {
 		return Write(ctx, d, r)
 	}
 	return nil
+}
+
+// stopped marks pod's report as no longer running: last heard from just longer
+// ago than a running pod may be silent. Keep counts from there.
+func stopped(ctx context.Context, d *sql.DB, pod string) error {
+	if _, err := d.ExecContext(ctx, `UPDATE deploy_config_reports SET seen_at = now() - make_interval(secs => $2) WHERE pod = $1`,
+		pod, (RunningWithin + time.Second).Seconds()); err != nil {
+		return fmt.Errorf("deploy config: stopped: %w", err)
+	}
+	return nil
+}
+
+// KeepReporting writes r and says every TouchEvery that the pod is running,
+// until stop closes (the pod is shutting down, and it says that too) or ctx
+// ends. Best effort: what fails goes to failed and the next turn tries again.
+func KeepReporting(ctx context.Context, stop <-chan struct{}, d *sql.DB, r Report, failed func(error)) {
+	try := func(ctx context.Context, save func(context.Context) error) {
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := save(wctx); err != nil && ctx.Err() == nil {
+			failed(err)
+		}
+	}
+	try(ctx, func(c context.Context) error { return Write(c, d, r) })
+	tick := time.NewTicker(TouchEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stop:
+			try(context.WithoutCancel(ctx), func(c context.Context) error { return stopped(c, d, r.Pod) })
+			return
+		case <-tick.C:
+			try(ctx, func(c context.Context) error { return Touch(c, d, r) })
+		}
+	}
 }
 
 // MaxReports bounds what Latest returns.

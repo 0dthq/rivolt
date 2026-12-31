@@ -28,8 +28,8 @@ func handleAdminDeployConfig(d *sql.DB) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"expected": expected,
-			"reports":  reports, "keep_days": int(deployconfig.Keep.Hours() / 24), "max": deployconfig.MaxReports,
+			"expected": expected, "expected_release": deployconfig.ReadRelease(deployconfig.ExpectedDir),
+			"reports": reports, "keep_days": int(deployconfig.Keep.Hours() / 24), "max": deployconfig.MaxReports,
 		})
 	}
 }

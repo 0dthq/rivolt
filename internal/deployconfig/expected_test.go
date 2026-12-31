@@ -28,6 +28,18 @@ func TestExpected(t *testing.T) {
 	if len(lab) != 2 || lab[0].Name != "RIVOLT_KEK" || lab[0].Value != nil || lab[0].State != StateSecret || lab[1].Value == nil || *lab[1].Value != "lab" {
 		t.Fatalf("vars are filtered as a pod's are: %+v", lab)
 	}
+	if got := ReadRelease(dir); got != "" {
+		t.Fatalf("no release published: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release"), []byte("1.5.51\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadRelease(dir); got != "1.5.51" {
+		t.Fatalf("release: %q", got)
+	}
+	if got, err := ReadExpected(dir); err != nil || len(got) != 2 {
+		t.Fatalf("the release is no part: %v %v", got, err)
+	}
 	if got, err := ReadExpected(filepath.Join(dir, "missing")); err != nil || len(got) != 0 {
 		t.Fatalf("not mounted: %v %v", got, err)
 	}

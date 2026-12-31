@@ -21,6 +21,10 @@ func TestDeployConfigReport(t *testing.T) {
 		t.Fatalf("pod id from RIVOLT_POD_ID: %+v", rep)
 	}
 	env["RIVOLT_POD_ID"] = ""
+	// Preview's servers also offer the sample account (RIVOLT_DEMO). That does not make them the public demo, a part of its own on the Deploy page.
+	if rep := deployConfigReport(getenv, nil, host, rolePlan{Role: roleAPI, Demo: true}, "dev"); rep.Demo {
+		t.Fatalf("a server with the sample account is not the demo: %+v", rep)
+	}
 	if rep := deployConfigReport(getenv, nil, func() (string, error) { return "", errors.New("no host") }, rolePlan{Role: roleAll}, "dev"); rep.Pod != "" {
 		t.Fatalf("no pod name: %+v", rep)
 	}

@@ -17,7 +17,8 @@ export type DeployReport = {
   vars: DeployVar[] | null;
 };
 export type DeployExpected = { site: string; role: string; vars: DeployVar[] | null };
-export type DeployConfig = { reports: DeployReport[]; expected: DeployExpected[] | null; keep_days: number; max: number };
+// expected_release is the image tag Git's settings were rendered with; absent from a chart that does not publish it.
+export type DeployConfig = { reports: DeployReport[]; expected: DeployExpected[] | null; expected_release?: string; keep_days: number; max: number };
 
 export const deployConfig = { get: () => api.get<DeployConfig>("/api/admin/config/deploy") };
 
@@ -38,7 +39,37 @@ export type DeployView = {
 const MODES = ["ingest", "api", "jobs", "all", "admin"];
 const modeOf = (r: DeployReport) => (r.admin_only ? "admin" : r.demo ? `${r.role || "all"} (demo)` : r.role || "all");
 const keyOf = (site: string, mode: string) => `${site}/${mode}`;
-const titleOf = (site: string, mode: string) => (site ? `${site} ${mode}` : mode);
+// titleOf names a part; where there is only one place to run in, by its mode alone.
+const titleOf = (site: string, mode: string, onePlace: boolean) => (site && !onePlace ? `${site} ${mode}` : mode);
+// oneSite: the pods running and Git's parts name one site at most, as on preview, which has no cloud side.
+const oneSite = (c: DeployConfig) => new Set([...c.reports.filter((r) => r.running), ...(c.expected ?? [])].map((p) => p.site).filter(Boolean)).size < 2;
+
+// A roll takes a few minutes, the API's canary about five; a part still behind after this is worth a warning.
+const ROLL_MS = 15 * 60_000;
+
+// onGit: whether a pod's release is the one whose image tag Git's settings were rendered with. A commit-tagged pod's version
+// ends in that tag (v1.6.0-dev.3+sha-abc1234), a release's is the tag.
+const onGit = (version: string, tag: string | undefined) => !!tag && (version === tag || version.endsWith(`+${tag}`));
+
+// releaseState judges the releases the pods are on against the target, the release of the pod started last, running or not: a new
+// pod that keeps crashing is silent for minutes at a time and is still where the roll is going.
+function releaseState(c: DeployConfig, now: number) {
+  const all = newestFirst(c.reports);
+  const target = all[0]?.version ?? "";
+  const running = all.filter((r) => r.running);
+  const targetRuns = running.some((r) => r.version === target);
+  // A release Git names, with no pod of the target running, is one that was given up and put back: nothing is behind it.
+  const behind = (v: string) => v !== target && (targetRuns || !onGit(v, c.expected_release));
+  // How long v has been behind: since the first pod of another release that started after v's last one. So the clock is not reset
+  // by further releases, nor by a crash, which keeps the pod's start.
+  const overdue = (v: string) => {
+    const last = Math.max(...all.filter((r) => r.version === v).map((r) => t(r.started_at)));
+    const after = all.filter((r) => r.version !== v && t(r.started_at) > last).map((r) => t(r.started_at));
+    return behind(v) && (!after.length || now - Math.min(...after) >= ROLL_MS);
+  };
+  const rolling = running.some((r) => behind(r.version) && !overdue(r.version));
+  return { target, rolling, behind, overdue, newest: rolling ? target : (running[0]?.version ?? "") };
+}
 const byName = (vars: DeployVar[] | null) => new Map((vars ?? []).map((v) => [v.name, v]));
 const t = (iso: string) => Date.parse(iso) || 0;
 
@@ -79,31 +110,38 @@ function offLine(warnings: DeployWarning[]) {
   return `${differ}, and ${other === 1 ? "1 other thing is" : `${other} other things are`} off.`;
 }
 
-export function deployView(c: DeployConfig): DeployView {
+export function deployView(c: DeployConfig, now = Date.now()): DeployView {
   const running = group(c.reports.filter((r) => r.running));
   const expected = new Map((c.expected ?? []).map((e) => [keyOf(e.site, e.role), e]));
   const sites = new Set([...running.values()].map((p) => p[0].site));
+  const onePlace = oneSite(c);
   const columns: DeployColumn[] = [...running].map(([key, pods]) => ({
-    key, site: pods[0].site, mode: modeOf(pods[0]), title: titleOf(pods[0].site, modeOf(pods[0])), reporting: true,
+    key, site: pods[0].site, mode: modeOf(pods[0]), title: titleOf(pods[0].site, modeOf(pods[0]), onePlace), reporting: true,
     pods: pods.map((p) => p.pod), vars: byName(pods[0].vars),
   }));
   const warnings: DeployWarning[] = [];
   for (const [key, e] of expected) {
     if (running.has(key)) continue;
-    const title = titleOf(e.site, e.role);
-    // A site where some part runs should have all of Git's parts running; a site with none is a standby.
-    if (sites.has(e.site)) warnings.push({ column: key, text: `${title}: Git has this part, and no pod of it is running.` });
+    const title = titleOf(e.site, e.role, onePlace);
+    // A site where some part runs should have all of Git's parts running; a site with none is a standby, where there are two.
+    if (onePlace || sites.has(e.site)) warnings.push({ column: key, text: `${title}: Git has this part, and no pod of it is running.` });
     else columns.push({ key, site: e.site, mode: e.role, title, reporting: false, pods: [], vars: byName(e.vars) });
   }
   const order = (m: string) => (MODES.indexOf(m) + 1 || MODES.length + 1);
   columns.sort((a, b) => Number(b.reporting) - Number(a.reporting) || a.site.localeCompare(b.site) || order(a.mode) - order(b.mode));
 
-  const newest = newestFirst(c.reports.filter((r) => r.running))[0];
+  const release = releaseState(c, now);
+  let skipped = false; // a part whose settings Git speaks of another release than its pods are on
   for (const [key, pods] of running) {
-    const title = titleOf(pods[0].site, modeOf(pods[0]));
+    const title = titleOf(pods[0].site, modeOf(pods[0]), onePlace);
     const versions = [...new Set(pods.map((p) => p.version))];
-    if (versions.length > 1) warnings.push({ column: key, text: `${title}: its pods run different releases, ${versions.map(releaseName).join(" and ")}.` });
-    else if (versions[0] !== newest.version) warnings.push({ column: key, text: `${title} runs ${releaseName(versions[0])}, not ${releaseName(newest.version)}.` });
+    // While a release rolls out, parts and pods are on two releases: that is a warning only once one has been behind too long.
+    if (versions.some(release.overdue)) {
+      const text = versions.length > 1
+        ? `${title}: its pods run different releases, ${versions.map(releaseName).join(" and ")}.`
+        : `${title} runs ${releaseName(versions[0])}, not ${releaseName(release.target)}.`;
+      warnings.push({ column: key, text });
+    }
     const all = pods.map((p) => byName(p.vars));
     // Pods of two releases are expected to differ; that is already said.
     if (versions.length === 1) {
@@ -115,9 +153,15 @@ export function deployView(c: DeployConfig): DeployView {
       }
     }
     const want = expected.get(key);
-    if (!want) continue;
+    // Git's settings are those of one release, and only a pod on it is held to them.
+    const held = c.expected_release
+      ? pods.find((p) => onGit(p.version, c.expected_release))
+      : release.rolling ? pods.find((p) => p.version === release.target) : pods[0];
+    if (want && !held) skipped = true;
+    if (!want || !held) continue;
+    const heldVars = byName(held.vars);
     for (const [name, w] of byName(want.vars)) {
-      const has = all[0].get(name);
+      const has = heldVars.get(name);
       const git = w.value ?? "";
       if (!has) warnings.push({ column: key, name, git, text: `${title}: Git sets ${name}, and the pod started without it.` });
       else if (!same(has, w)) warnings.push({ column: key, name, git, text: `${title}: ${name} is ${has.value}, Git says ${w.value}.` });
@@ -125,18 +169,18 @@ export function deployView(c: DeployConfig): DeployView {
   }
 
   let headline = "No server part is reporting.";
-  if (newest) {
-    const where = warnings.length ? "" : `${releaseName(newest.version)} is running everywhere`;
+  if (running.size) {
+    const where = warnings.length ? "" : `${releaseName(release.newest)} is ${release.rolling ? "rolling out" : "running everywhere"}`;
     // Without Git's settings nothing was compared, and the line says so: no warnings is not "as expected".
     const git = expected.size ? "" : " Git's settings not available, so nothing is compared with Git.";
     headline = warnings.length
       ? `${offLine(warnings)}${git}`
-      : `${where}${expected.size ? ", settings as expected." : `.${git}`}`;
+      : `${where}${expected.size && !release.rolling && !skipped ? ", settings as expected." : `.${git}`}`;
   }
   // A setting Git gives a part gets a row even when no pod has it.
   const names = [...new Set([...columns.flatMap((col) => [...col.vars.keys()]), ...warnings.flatMap((w) => (w.name ? [w.name] : []))])].sort();
   const rendered = new Set((c.expected ?? []).flatMap((e) => (e.vars ?? []).map((v) => v.name)));
-  return { headline, columns, names, rendered, warnings, releases: releases(c.reports) };
+  return { headline, columns, names, rendered, warnings, releases: releases(c.reports, onePlace) };
 }
 
 // A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts. git is what Git
@@ -187,7 +231,8 @@ type Part = { site: string; mode: string; title: string };
 function siteNames(parts: Part[], shown: Part[]) {
   const whole = [...new Set(parts.map((p) => p.site))].filter((site) => {
     const of = shown.filter((p) => p.site === site);
-    return site && of.length > 1 && of.every((p) => parts.some((q) => q.title === p.title));
+    // A site whose parts are named without it is never named alone either.
+    return site && of.length > 1 && of.some((p) => p.title !== p.mode) && of.every((p) => parts.some((q) => q.title === p.title));
   });
   return { whole, rest: parts.filter((p) => !whole.includes(p.site)) };
 }
@@ -204,7 +249,7 @@ function partNames(columns: DeployColumn[], all: DeployColumn[], shown: DeployCo
 }
 
 // releases lists what each release changed against the one before it, part by part: a part that only one of the two had says nothing.
-function releases(reports: DeployReport[]): DeployRelease[] {
+function releases(reports: DeployReport[], onePlace: boolean): DeployRelease[] {
   const byVersion = new Map<string, DeployReport[]>();
   for (const r of reports) byVersion.set(r.version, [...(byVersion.get(r.version) ?? []), r]);
   const inOrder = [...byVersion]
@@ -220,7 +265,7 @@ function releases(reports: DeployReport[]): DeployRelease[] {
       if (!before) continue;
       const was = byName(before[0].vars);
       const now = byName(pods[0].vars);
-      const part = { site: pods[0].site, mode: modeOf(pods[0]), title: titleOf(pods[0].site, modeOf(pods[0])) };
+      const part = { site: pods[0].site, mode: modeOf(pods[0]), title: titleOf(pods[0].site, modeOf(pods[0]), onePlace) };
       for (const name of new Set([...was.keys(), ...now.keys()])) {
         had.set(name, [...(had.get(name) ?? []), part]);
         const a = was.get(name);
