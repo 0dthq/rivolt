@@ -2,7 +2,6 @@ import { attachRoutes, drivesAllQuery, drivesRoutesQuery, chargesAllQuery } from
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, energyKWhText, isEnergyEstimated } from "../lib/energyEstimated";
 import { formatMoney } from "../lib/ledger";
 import { PeriodPicker } from "../components/PeriodPicker";
-import { ProNote } from "../components/ProTag";
 import { earlyMonthFallback, filterByRange, LAST_30, periodLabel, periodPhrase, periodRange, usePeriod } from "../lib/period";
 import { EarlyMonthNote, NEW_ACCOUNT_LINE, emptyMonthLine } from "../components/EarlyMonthNote";
 import { displayTimeZone } from "../lib/format";
@@ -176,7 +175,6 @@ export default function ActivityPage() {
         }
       />
       <VehicleScopeNote />
-      <ProNote>Full history is part of Pro</ProNote>
       {early && <EarlyMonthNote />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Filter" className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">

@@ -72,7 +72,7 @@ func handleLiveSessionForwarded(c rivian.Client, mon *rivian.StateMonitor, store
 // handleLiveSessionForwarded for charges. The monitor is the sole source of
 // truth — there's no REST read, and the snapshot is derived
 // entirely from locally-observed telemetry frames.
-func handleLiveDrive(c rivian.Client, mon *rivian.StateMonitor, sf *stateForward) http.HandlerFunc {
+func handleLiveDrive(c rivian.Client, mon *rivian.StateMonitor, store *settings.Store, sf *stateForward) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "vehicleID")
 		if id == "" {
@@ -95,8 +95,31 @@ func handleLiveDrive(c rivian.Client, mon *rivian.StateMonitor, sf *stateForward
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		writeJSON(w, http.StatusOK, drive)
+		// The settings read is made only for a drive with energy to price.
+		var cfg settings.ChargingConfig
+		if drive.EnergyUsedKWh > 0 {
+			if got, err := settings.GetChargingConfig(r.Context(), store); err == nil {
+				cfg = got
+			}
+		}
+		writeJSON(w, http.StatusOK, liveDriveOf(drive, cfg))
 	}
+}
+
+// liveDriveOf prices the drive's energy at the home rate; without a rate or energy there is no cost.
+func liveDriveOf(drive *rivian.LiveDrive, cfg settings.ChargingConfig) liveDriveResponse {
+	resp := liveDriveResponse{LiveDrive: drive}
+	if drive.EnergyUsedKWh > 0 && cfg.HomePricePerKWh > 0 {
+		resp.EstimatedCost, resp.EstimatedCurrency = drive.EnergyUsedKWh*cfg.HomePricePerKWh, cfg.HomeCurrency
+	}
+	return resp
+}
+
+// liveDriveResponse is /api/live-drive/:id: the drive, and what its energy costs at the user's home rate when a rate is set.
+type liveDriveResponse struct {
+	*rivian.LiveDrive
+	EstimatedCost     float64 `json:"estimated_cost,omitempty"`
+	EstimatedCurrency string  `json:"estimated_currency,omitempty"`
 }
 
 // liveSessionResponse is the wire shape for /api/live-session/:id —

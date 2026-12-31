@@ -35,12 +35,34 @@ export const SOURCES: SourceInfo[] = [
     maxMB: 50,
     maxFiles: 4,
   },
+  {
+    id: "rivnly",
+    label: "Rivnly",
+    how: ["In Rivnly, open Settings, then Data.", "Export your drives and your charging sessions as CSV.", "Add both files here."],
+    files: "Drives and charges files",
+    help: "https://rivnly.com",
+    accept: ".csv,text/csv",
+    maxMB: 50,
+    maxFiles: 4,
+  },
+  {
+    id: "csv",
+    label: "Other tools (CSV, or a copy as ZIP)",
+    how: ["Save your drives or your charges as a CSV file with a header line, or download your copy of your data as a ZIP.", "Add one file, then say which column is which."],
+    files: "One CSV or ZIP file",
+    help: "",
+    accept: ".csv,.zip,text/csv,application/zip",
+    maxMB: 50,
+    maxFiles: 1,
+  },
 ];
 
 // The Imports list gets the batch's own source name from the server ("tezlab_import"), which is not the id the picker uses.
 const BATCH_SOURCE_LABELS: Record<string, string> = {
   tezlab_import: "TezLab",
   abrp_import: "A Better Routeplanner",
+  rivnly_import: "Rivnly",
+  csv_import: "Your own file",
   electrafi_import: "ElectraFi",
 };
 export function importSourceLabel(source: string): string {
@@ -69,6 +91,8 @@ export function fmtDay(iso: string): string {
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const drivesText = (n: number) => plural(n, "drive", "drives");
 export const chargesText = (n: number) => plural(n, "charge", "charges");
+// "12 drives and 4 charges", without the one there is none of.
+export const addedText = (drives: number, charges: number) => [drives ? drivesText(drives) : "", charges ? chargesText(charges) : ""].filter(Boolean).join(" and ");
 
 export function addedSummary(drives: number, charges: number): string {
   return `Added ${drivesText(drives)}, ${chargesText(charges)}.`;
@@ -123,6 +147,9 @@ export function importFailure(err: unknown): ImportFailure {
   if (!(err instanceof ApiError)) return { text: "Something went wrong. Try again." };
   const b = (err.body && typeof err.body === "object" ? err.body : {}) as { id?: string; code?: string; error?: string; header?: string[]; need?: string[]; vehicles?: string[] };
   switch (b.code) {
+    case "need_columns":
+      // The picker itself asks; there is nothing wrong to report.
+      return { text: "" };
     case "need_choice":
       return { text: "The file does not say everything we need. Choose below.", need: b.need ?? [], vehicles: b.vehicles };
     case "unknown_columns":

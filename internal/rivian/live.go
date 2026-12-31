@@ -1733,7 +1733,7 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 	at := time.Now().UTC()
 	fixAt := parseGNSSFixTime(vs.GNSSLocation.TimeStamp)
 	ps := func(s permissiveString) string { return string(s) }
-	return &State{
+	st := &State{
 		At:                 at,
 		LocationFixAt:      fixAt,
 		VehicleID:          vehicleID,
@@ -1804,7 +1804,9 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 		// subscription-only. The REST vehicleState query above
 		// doesn't return them populated; only stateFromVehicleStateData
 		// (ws.go) sets them. Leaving zero here matches that.
-	}, nil
+	}
+	st.markUnreportedClosures(data)
+	return st, nil
 }
 
 // aggregateLocked: locked iff none of vs equals "unlocked". All-empty → locked.

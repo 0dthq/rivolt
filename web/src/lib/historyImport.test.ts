@@ -67,6 +67,7 @@ describe("importSourceLabel", () => {
     expect(importSourceLabel("electrafi_import")).toBe("ElectraFi");
     expect(importSourceLabel("tezlab_import")).toBe("TezLab");
     expect(importSourceLabel("abrp_import")).toBe("A Better Routeplanner");
+    expect(importSourceLabel("rivnly_import")).toBe("Rivnly");
     expect(importSourceLabel("tezlab")).toBe("TezLab");
     expect(importSourceLabel("other_import")).toBe("other_import");
   });

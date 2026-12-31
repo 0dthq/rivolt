@@ -50,11 +50,12 @@ type Options struct {
 
 // Report says what happened to every row, so the preview can show that new + skipped = rows.
 type Report struct {
-	Rows      int            // data rows read
-	Accepted  int            // sessions produced
-	Skipped   map[string]int // sessions or rows left out, by reason (a points file counts points for parse failures and sessions for the rest)
-	BadRows   int            // rows behind failing sessions: what MaxBadRowFraction is measured on
-	Ambiguous int            // local times inside a DST fall-back hour, kept as the first instant
+	Rows       int            // data rows read
+	Accepted   int            // sessions produced
+	Skipped    map[string]int // sessions or rows left out, by reason (a points file counts points for parse failures and sessions for the rest)
+	BadRows    int            // rows behind failing sessions: what MaxBadRowFraction is measured on
+	Ambiguous  int            // local times inside a DST fall-back hour, kept as the first instant
+	LocalTimes bool           // some time carried no zone of its own, so the user's zone decided it
 	// DroppedCoords counts session positions that were off the globe (or 0,0) and were left out; the session itself is kept.
 	DroppedCoords int
 	// Assumptions the numbers rest on, shown in the preview.
@@ -183,7 +184,15 @@ func (p *parser) val(row []string, name string) string {
 	if !ok || c.idx >= len(row) {
 		return ""
 	}
-	return strings.TrimSpace(row[c.idx])
+	return unguard(strings.TrimSpace(row[c.idx]))
+}
+
+// unguard drops the ' an exporter puts before a cell that a spreadsheet would run as a formula; a negative longitude gets one.
+func unguard(v string) string {
+	if len(v) > 1 && v[0] == '\'' && strings.IndexByte("=+-@", v[1]) >= 0 {
+		return v[1:]
+	}
+	return v
 }
 
 // label reads a short text field (a vehicle name, a currency) as a copy cut to maxLabel bytes: a kept string would otherwise pin the whole CSV
@@ -274,6 +283,9 @@ func (p *parser) when(row []string, name string) (time.Time, error) {
 	}
 	if needLoc {
 		return time.Time{}, errNeedZone
+	}
+	if !pt.zoned {
+		p.rep.LocalTimes = true
 	}
 	if pt.ambigu {
 		p.rep.Ambiguous++

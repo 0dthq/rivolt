@@ -214,6 +214,26 @@ test("don't-ask-while-asleep is one row of trucks, changed like the sleep settin
   expect(puts.map((p) => p.body.value)).toEqual([{ rest_quiet: { vehicles: ["01-000000001", "01-000000002", "01-000000099"] } }]);
 });
 
+test("reverting a change that only touched retired switches says so; a save that drops a stored timing lists it", async ({ page }) => {
+  const same = { vehicles: ["01-000000001"] };
+  const stored = { rest_quiet: same, hold_max: "45m" };
+  const effective = { capture_off: {}, rest_quiet: same, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "45m0s" };
+  const item = { ...(ITEMS() as Record<string, unknown>[]).find((x) => x.name === "wake_safety")!, value: stored, effective };
+  const before = { rest_quiet: same };
+  await open(page, {
+    to: "/admin/settings?revert=42", extra: [item],
+    history: { "42": { audit_id: 42, name: "wake_safety", at: "2026-12-01T09:00:00Z", before, before_missing: false, before_effective: { ...effective, hold_max: "30m0s" }, after: stored, changed_since: false, item } },
+  });
+  const r = row(page, "wake_safety");
+  await expect(r.locator("[data-setting-revert]")).toContainText("That change only touched switches that are retired, so there is nothing to revert.");
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
+  await r.getByRole("button", { name: "Close" }).click();
+  await r.getByRole("button", { name: "Change Don't ask Rivian while a truck sleeps" }).click();
+  await r.getByRole("checkbox", { name: "Ann · R1T 2022" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("[data-setting-review] tr[data-changed]").filter({ hasText: "Retired timings" })).toHaveText(/Retired timings: stored\s*Retired timings: removed/);
+});
+
 test("a save carries the version the editor opened with, even after the list reloads", async ({ page }) => {
   const puts = await open(page, { meanwhile: true });
   const d = row(page, "dcfc_auto_network");

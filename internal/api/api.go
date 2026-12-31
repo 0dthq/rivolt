@@ -1356,7 +1356,7 @@ func New(d Deps) http.Handler {
 				handleLiveDestination(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
 			}))
 			r.With(vehicleScoped, vehicleGate).Get("/live-drive/{vehicleID}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
+				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.Settings.For(uid), d.stateForward(uid))(w, r)
 			}))
 			if d.AdminDebugProbes { // the same gate as state/{id}/debug above
 				r.Get("/charging-schema", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -1841,6 +1841,22 @@ func New(d Deps) http.Handler {
 			}))
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/confirm-all", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleConfirmAllCharges(st)(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/confirm-all/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUndoConfirmAllCharges(st)(w, r)
 			}))
 			// The user's own correction of whether a trailer was connected on a drive (drive_trailer.go): web only, not on
 			// the app write allowlist.

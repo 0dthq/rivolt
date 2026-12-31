@@ -91,6 +91,9 @@ type LiveDriveSnapshot struct {
 	Moved        bool   `json:"moved,omitempty"`
 	GhostReason  string `json:"ghost_reason,omitempty"`
 	GhostCounted bool   `json:"ghost_counted,omitempty"`
+	// Pieces mirrors liveDrive.pieces, so the efficiency pieces of a drive handed over are the same on the next pod. A snapshot from before it
+	// leaves what was already driven unknown.
+	Pieces *pieceMarks `json:"pieces,omitempty"`
 }
 
 // LiveChargeSnapshot mirrors liveCharge.
@@ -155,8 +158,10 @@ func (s *liveSessions) snapshot() LiveStateSnapshot {
 			path = make([][2]float64, len(d.path))
 			copy(path, d.path)
 		}
+		pieces := d.pieces.clone()
 		snap.Drive = &LiveDriveSnapshot{
-			ID: d.id, Number: d.number, StartedAt: d.startedAt,
+			Pieces: &pieces,
+			ID:     d.id, Number: d.number, StartedAt: d.startedAt,
 			StartSoC: d.startSoC, StartOdoMi: d.startOdoMi,
 			StartLat: d.startLat, StartLon: d.startLon,
 			MaxSpeed: d.maxSpeed, SumSpeed: d.sumSpeed, SpeedN: d.speedN,
@@ -201,8 +206,13 @@ func liveSessionsFromSnapshot(snap LiveStateSnapshot) *liveSessions {
 			path = make([][2]float64, len(d.Path))
 			copy(path, d.Path)
 		}
+		var pieces pieceMarks
+		if d.Pieces != nil {
+			pieces = d.Pieces.clone()
+		}
 		s.drive = &liveDrive{
-			id: d.ID, number: d.Number, startedAt: d.StartedAt,
+			pieces: pieces,
+			id:     d.ID, number: d.Number, startedAt: d.StartedAt,
 			startSoC: d.StartSoC, startOdoMi: d.StartOdoMi,
 			startLat: d.StartLat, startLon: d.StartLon,
 			maxSpeed: d.MaxSpeed, sumSpeed: d.SumSpeed, speedN: d.SpeedN,

@@ -872,7 +872,7 @@ func New() *Metrics {
 		}),
 		HistoryImportAttempts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_history_import_attempts_total",
-			Help: "History-import previews of an upload, by source (tezlab, abrp).",
+			Help: "History-import previews of an upload, by source (tezlab, abrp, rivnly, csv).",
 		}, []string{"source"}),
 		HistoryImportRejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_history_import_rejected_total",
@@ -1669,7 +1669,7 @@ var IngestMoveReasons = []string{"idle", "awake", "charging", "drive_end", "cap"
 var LeaseShedChoices = []string{"idle", "awake", "deferred"}
 
 // ImportSources are the source label values of the rivolt_history_import_* counters; "unknown" is a refusal before the form named a source.
-var ImportSources = []string{"tezlab", "abrp", "electrafi", "unknown"}
+var ImportSources = []string{"tezlab", "abrp", "rivnly", "csv", "electrafi", "unknown"}
 
 // ImportRejectReasons are the reason label values of rivolt_history_import_rejected_total.
 var ImportRejectReasons = []string{"unknown_header", "bad_row", "size", "parse"}
