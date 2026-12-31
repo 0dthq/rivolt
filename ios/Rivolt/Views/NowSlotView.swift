@@ -59,14 +59,14 @@ struct NowSlotView: View {
     private func placeLine(_ text: String, weather: NowSlotModel.Weather? = nil) -> some View {
         let more = [weather?.condition, weather?.wind].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: 8) {
-            Image(systemName: "mappin.and.ellipse").font(.caption).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            AppIconView(.place, size: 14, relativeTo: .caption).foregroundStyle(Theme.accent).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(text).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.tail)
                 if !more.isEmpty { Text(more).themeText(.caption, color: Theme.textSecondary).lineLimit(1).truncationMode(.tail) }
             }
             if let weather {
                 Spacer(minLength: 8)
-                if let symbol = weather.symbol { Image(systemName: symbol).font(.body).foregroundStyle(Theme.estimate).accessibilityHidden(true) }
+                if let icon = weather.icon { AppIconView(icon, size: 20).foregroundStyle(Theme.estimate).accessibilityHidden(true) }
                 Text(weather.temp).font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).foregroundStyle(Theme.textPrimary).monospacedDigit().fixedSize()
             }
         }
@@ -149,7 +149,7 @@ struct NowSlotView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         return layout {
             HStack(spacing: 8) {
-                if let symbol = w.symbol { Image(systemName: symbol).font(.title2).foregroundStyle(Theme.estimate).accessibilityHidden(true) }
+                if let icon = w.icon { AppIconView(icon, size: 26, relativeTo: .title2).foregroundStyle(Theme.estimate).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(w.temp).themeText(.title)
                     if let c = w.condition { Text(c).themeText(.subline, color: Theme.textSecondary) }

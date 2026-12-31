@@ -46,6 +46,10 @@ func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, are
 			return
 		}
 		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		if legs := r.URL.Query().Get("legs"); legs != "" {
+			writeLegsPostcard(w, r, store, settingsStore, userKey, id, strings.Split(legs, ","))
+			return
+		}
 		d, err := store.Get(r.Context(), id)
 		if err != nil {
 			http.Error(w, "could not read the drive", http.StatusInternalServerError)
@@ -59,10 +63,7 @@ func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, are
 			writeOutsideFreeWindow(w, r)
 			return
 		}
-		var home *tripshare.Circle
-		if h, err := settings.GetHomeLocation(r.Context(), settingsStore); err == nil && h.Set {
-			home = &tripshare.Circle{Lat: h.Latitude, Lon: h.Longitude, RadiusM: rivian.HomeRadiusM}
-		}
+		home := postcardHome(r.Context(), settingsStore)
 		line := drives.DecodeRoute(d.RoutePolyline)
 		trim, err := tripshare.TrimDrive(line, home, postcardCut(userKey, d.ID))
 		switch {
@@ -92,4 +93,75 @@ func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, are
 			Route:      tripshare.RouteOut{Segments: trim.Segments},
 		})
 	}
+}
+
+func postcardHome(ctx context.Context, settingsStore *settings.Store) *tripshare.Circle {
+	if h, err := settings.GetHomeLocation(ctx, settingsStore); err == nil && h.Set {
+		return &tripshare.Circle{Lat: h.Latitude, Lon: h.Longitude, RadiusM: rivian.HomeRadiusM}
+	}
+	return nil
+}
+
+// maxPostcardLegs bounds the drive reads of one merged round trip.
+const maxPostcardLegs = 50
+
+// legsPostcard is GET /api/drives/{id}/postcard?legs=id,id,…: the map of a merged round trip, whose id is its first leg's. No places.
+type legsPostcard struct {
+	Version int                `json:"version"`
+	Route   tripshare.RouteOut `json:"route"`
+	Of      []int              `json:"of"` // which leg each segment is from
+}
+
+// writeLegsPostcard cuts the legs together with the trip-share rule (tripshare.TrimTrip): every place a leg began or ended is cut out of
+// every line, so a leg passing the start or a stop does not show it. A leg with no route, or cut away whole, is left out.
+func writeLegsPostcard(w http.ResponseWriter, r *http.Request, store *drives.Store, settingsStore *settings.Store, userKey, id string, legs []string) {
+	if len(legs) < 2 || len(legs) > maxPostcardLegs || legs[0] != id {
+		http.Error(w, "bad legs", http.StatusBadRequest)
+		return
+	}
+	var private [][2]float64
+	var routes [][][2]float64
+	var leg []int // of each route
+	vehicle := ""
+	for i, legID := range legs {
+		d, err := store.Get(r.Context(), legID)
+		if err != nil {
+			http.Error(w, "could not read the drive", http.StatusInternalServerError)
+			return
+		}
+		// One truck only: the vehicle limit was checked on the first leg.
+		if d == nil || (i > 0 && d.VehicleID != vehicle) {
+			http.NotFound(w, r)
+			return
+		}
+		if !histwin.Allows(r.Context(), d.StartedAt) {
+			writeOutsideFreeWindow(w, r)
+			return
+		}
+		vehicle = d.VehicleID
+		for _, p := range [][2]float64{{d.StartLat, d.StartLon}, {d.EndLat, d.EndLon}} {
+			if p != ([2]float64{}) {
+				private = append(private, p)
+			}
+		}
+		if line := drives.DecodeRoute(d.RoutePolyline); len(line) >= 2 {
+			routes, leg = append(routes, line), append(leg, i)
+			private = append(private, line[0], line[len(line)-1])
+		}
+	}
+	if len(routes) == 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "this drive has no route to share", "code": "no_route"})
+		return
+	}
+	// The same radius the whole-trip card uses for an own trip that begins with this drive.
+	segments, of := tripshare.TrimTrip(routes, private, postcardHome(r.Context(), settingsStore), postcardCut(userKey, "trip_"+id))
+	if len(segments) == 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "this drive is too short to share without showing where it starts", "code": "too_short"})
+		return
+	}
+	for i := range of {
+		of[i] = leg[of[i]]
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, legsPostcard{Version: 1, Route: tripshare.RouteOut{Segments: segments}, Of: of})
 }

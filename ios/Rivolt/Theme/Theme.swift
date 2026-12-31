@@ -32,6 +32,9 @@ enum Theme {
     /// A road trip's routes by the way they went, the web's DIRECTION_COLOR (the same on the dark and the light map).
     static let tripOut = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x34D399, 1), light: ThemeTokens.Rgba(0x34D399, 1)))
     static let tripBack = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x60A5FA, 1), light: ThemeTokens.Rgba(0x60A5FA, 1)))
+    /// A there and back's two lanes, the web's WAY_DARK on the dark map and WAY_LIGHT on the light one.
+    static let tripLaneOut = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x34D399, 1), light: ThemeTokens.Rgba(0x047857, 1)))
+    static let tripLaneBack = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x60A5FA, 1), light: ThemeTokens.Rgba(0x2563EB, 1)))
     static let tripLocal = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0xA3A3A3, 1), light: ThemeTokens.Rgba(0xA3A3A3, 1)))
     static let brandMark = color(ThemeTokens.brandMark)
     static let accentFill = color(ThemeTokens.accentFill)

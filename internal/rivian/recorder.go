@@ -191,6 +191,8 @@ type liveDrive struct {
 	speedN     int
 	// trailer integrates the trailer connector's state over the drive (trailer.go).
 	trailer trailerAcc
+	// pieces is the battery at the end of every whole piece of the drive (drive_pieces.go).
+	pieces pieceMarks
 
 	// locFixes counts the distinct location fixes the drive's driving frames carried (locKey is the last one's key: the GNSS fix
 	// time when the frame has one, else the position). A truck that sends no live location repeats one stale fix, or none, however far
@@ -1073,6 +1075,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 				noteRoutePointRefused("fix_offglobe", s.drive.id)
 			}
 		}
+		s.drive.notePieces()
 		m.upsertLiveDrive(ctx, curr.VehicleID, s.drive)
 		return s.drive.number
 	}
@@ -1105,6 +1108,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			}
 			s.drive.endOdoMi = odoMi
 		}
+		s.drive.notePieces()
 		s.drive.noteMotion(curr)
 		// A driving frame cancels any pending (uncorroborated) close —
 		// the P that started it was a phantom blip.

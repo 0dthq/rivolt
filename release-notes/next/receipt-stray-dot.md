@@ -1,0 +1,1 @@
+- On rivolt.dev, a shared receipt without a map picture no longer has a stray dot left of its totals.

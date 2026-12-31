@@ -41,38 +41,38 @@ enum SettingsLogic {
             }
         }
 
-        var symbol: String {
+        var icon: AppIcon {
             switch self {
-            case .plan: return "sparkles"
-            case .notices: return "bell.badge"
-            case .rivian: return "key"
-            case .connection: return "antenna.radiowaves.left.and.right"
-            case .signOut: return "rectangle.portrait.and.arrow.right"
-            case .devices: return "macbook.and.iphone"
-            case .passkeys: return "person.badge.key"
-            case .vehicleProfile: return "car"
-            case .primaryVehicle: return "car.2"
-            case .lease: return "calendar"
-            case .homeLocation: return "house"
-            case .units: return "ruler"
-            case .outsideTemperature: return "thermometer.medium"
-            case .chargingRates: return "bolt"
-            case .offpeak: return "moon.stars"
-            case .chargingNetworks: return "ev.charger"
-            case .receipts: return "doc.plaintext"
-            case .plannerDefaults: return "map"
-            case .notifications: return "bell"
-            case .recaps: return "newspaper"
-            case .statement: return "envelope"
-            case .r2Month: return "calendar.badge.clock"
-            case .appearance: return "circle.lefthalf.filled"
-            case .export: return "square.and.arrow.up"
-            case .deleteHistory: return "calendar.badge.minus"
-            case .deleteAccount: return "trash"
-            case .privacy: return "hand.raised"
-            case .terms: return "doc.text"
-            case .support: return "questionmark.circle"
-            case .acknowledgements: return "heart"
+            case .plan: return .pro
+            case .notices: return .notifyOn
+            case .rivian: return .signInKey
+            case .connection: return .connection
+            case .signOut: return .signOut
+            case .devices: return .devices
+            case .passkeys: return .passkey
+            case .vehicleProfile: return .vehicleProfile
+            case .primaryVehicle: return .vehicleSwitch
+            case .lease: return .date
+            case .homeLocation: return .home
+            case .units: return .units
+            case .outsideTemperature: return .temperature
+            case .chargingRates: return .chargingRates
+            case .offpeak: return .offPeak
+            case .chargingNetworks: return .chargingNetworks
+            case .receipts: return .receipts
+            case .plannerDefaults: return .plannerDefaults
+            case .notifications: return .notify
+            case .recaps: return .recaps
+            case .statement: return .email
+            case .r2Month: return .r2Month
+            case .appearance: return .themeAuto
+            case .export: return .export
+            case .deleteHistory: return .deleteHistory
+            case .deleteAccount: return .delete
+            case .privacy: return .privacy
+            case .terms: return .terms
+            case .support: return .support
+            case .acknowledgements: return .acknowledgements
             }
         }
     }
@@ -378,7 +378,7 @@ struct SettingsRowLabel: View {
     var body: some View {
         HStack(alignment: .center, spacing: 3 * Theme.unit) {
             if !typeSize.isAccessibilitySize {
-                Image(systemName: row.symbol).imageScale(.large)
+                AppIconView(row.icon, size: 22)
                     .foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
                     .frame(width: iconWidth, alignment: .center)
                     .accessibilityHidden(true)

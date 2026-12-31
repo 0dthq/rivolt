@@ -176,7 +176,7 @@ struct NoTruckContent: View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             ForEach(Onboarding.reassurance, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
-                    Image(systemName: "checkmark").font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote)).foregroundStyle(Theme.accent)
+                    AppIconView(.included, size: ThemeTokens.typeSubline * 1.2, relativeTo: .footnote).foregroundStyle(Theme.accent)
                         .accessibilityHidden(true)
                     Text(line).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
                 }

@@ -61,8 +61,6 @@ struct ThemeTopBar<Trailing: View>: View {
 /// (the largest text sizes on a small phone).
 struct ThemeTitleRow<Trailing: View>: View {
     let title: String
-    /// A short row: the tab bar already names the screen, so the title is a line, not a block.
-    var compact = false
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -72,28 +70,67 @@ struct ThemeTitleRow<Trailing: View>: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 8) { trailing }.fixedSize()
             }
-            VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                heading.lineLimit(1).minimumScaleFactor(0.5)
+            VStack(alignment: .leading, spacing: 0) {
+                heading.lineLimit(1).minimumScaleFactor(0.5).frame(minHeight: 44)
                 HStack(spacing: 8) { trailing }
             }
         }
-        .padding(.horizontal, 4 * Theme.unit)
-        .padding(.vertical, (compact ? 1 : 2) * Theme.unit)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .themeTitleBacking()
     }
 
     private var heading: some View {
-        Text(title).themeText(compact ? .title : .hero).accessibilityAddTraits(.isHeader)
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader)
     }
 }
 
-/// One tab of the bottom bar: its icon (from the tokens), label and what to show.
+extension EnvironmentValues {
+    /// Content is scrolled under the page title row.
+    @Entry var titleStuck = false
+}
+
+/// The place of a page title: straight on the page, like the web's, with a backing and a line only while content scrolls under it.
+private struct ThemeTitleBacking: ViewModifier {
+    @Environment(\.titleStuck) private var stuck
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 4 * Theme.unit)
+            // The same height with and without a control, so the title is at one place on every page.
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, Theme.unit)
+            .background(stuck ? Theme.background : .clear)
+            .overlay(alignment: .bottom) { if stuck { Rectangle().fill(Theme.border).frame(height: 1) } }
+    }
+}
+
+extension View {
+    func themeTitleBacking() -> some View { modifier(ThemeTitleBacking()) }
+
+    /// Pins the top bar and the page title over this screen's scroll view, and tells the title when content is under it.
+    func themeTitleBar(@ViewBuilder _ bar: () -> some View) -> some View { modifier(ThemeTitleBar(bar: bar())) }
+}
+
+private struct ThemeTitleBar<Bar: View>: ViewModifier {
+    let bar: Bar
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 0.5 }) { _, under in scrolled = under }
+                .safeAreaInset(edge: .top, spacing: 0) { bar.environment(\.titleStuck, scrolled) }
+        } else {
+            // iOS 17 can't tell how far the page is scrolled: the title keeps its backing.
+            content.safeAreaInset(edge: .top, spacing: 0) { bar.environment(\.titleStuck, true) }
+        }
+    }
+}
+
+/// One tab of the bottom bar: its icon, label and what to show.
 struct ThemeTabItem: Identifiable, Equatable {
     let id: String
     let label: String
-    let icon: String
+    let icon: AppIcon
 }
 
 /// The bottom tab bar: the solid bar colour with a hairline above, an icon over a caption-size medium label, the accent
@@ -109,9 +146,7 @@ struct ThemeTabBar: View {
                 let active = item.id == selection
                 Button { selection = item.id } label: {
                     VStack(spacing: 2) {
-                        ThemeIcon(paths: ThemeTokens.iconPaths[item.icon] ?? [])
-                            .stroke(style: StrokeStyle(lineWidth: ThemeTokens.iconStroke * ThemeTokens.tabBarIcon / 24, lineCap: .round, lineJoin: .round))
-                            .frame(width: ThemeTokens.tabBarIcon, height: ThemeTokens.tabBarIcon)
+                        AppIconView(item.icon, size: ThemeTokens.tabBarIcon, relativeTo: nil, on: active)
                         Text(item.label).font(Theme.sans(ThemeTokens.typeCaption, .medium, relativeTo: .caption2))
                     }
                     .foregroundStyle(active ? Theme.accent : Theme.textTertiary)
@@ -149,13 +184,13 @@ struct ThemeStepper: View {
     var body: some View {
         HStack(spacing: 0) {
             if canStep {
-                Button(action: previous) { Image(systemName: "arrowtriangle.left.fill").font(.system(size: ThemeTokens.typeCaption)) }
+                Button(action: previous) { AppIconView(.previous, size: ThemeTokens.typeCaption * 1.4, relativeTo: nil) }
                     .accessibilityLabel("Previous \(noun)")
                     .frame(width: 40, height: 36)
             }
             titleView
             if canStep {
-                Button(action: next) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: ThemeTokens.typeCaption)) }
+                Button(action: next) { AppIconView(.next, size: ThemeTokens.typeCaption * 1.4, relativeTo: nil) }
                     .disabled(!canGoForward)
                     .accessibilityLabel("Next \(noun)")
                     .frame(width: 40, height: 36)
@@ -192,7 +227,7 @@ struct ThemeModeSwitch: View {
     var body: some View {
         let toLight = scheme == .dark
         Button { appearance = toLight ? .light : .dark } label: {
-            Image(systemName: toLight ? "sun.max" : "moon").font(.body).foregroundStyle(Theme.textSecondary)
+            AppIconView(toLight ? .themeLight : .themeDark, size: 20).foregroundStyle(Theme.textSecondary)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

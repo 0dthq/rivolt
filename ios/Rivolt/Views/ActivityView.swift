@@ -61,7 +61,7 @@ struct ActivityView: View {
                 if shownMode == .list && !onlyTrips && model.isLoading && model.response == nil { ProgressView().controlSize(.large) }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     // The demo menu's Refresh reads whichever view is open again.
                     ThemeTopBar {
@@ -351,7 +351,7 @@ struct ActivityControls: View {
                 Text("View: \(mode.label)")
                     .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body))
                     .foregroundStyle(Theme.textPrimary)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Theme.textSecondary)
+                AppIconView(.pickerMenu, size: 16, relativeTo: .footnote).foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2 * Theme.unit)
             .frame(maxWidth: .infinity, alignment: .leading)

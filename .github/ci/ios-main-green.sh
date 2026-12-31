@@ -4,7 +4,8 @@
 #   .github/ci/ios-main-green.sh SHA
 #
 # One full run is enough. Either of these passes:
-#   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml and scripts/ios-ci.sh are
+#   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml, scripts/ios-ci.sh and the UI split
+#      (scripts/ios_split.py, ios-times.tsv) are
 #      byte-identical in both, and no other commit since touched them. The last part matters because a PR run checks out the PR merged with
 #      main, not the head it is listed under: a change on main that was later reverted would have been in the run and not in SHA.
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
@@ -14,8 +15,8 @@
 # scripts/ios-ci-local.sh runs the workflow's own steps for that head on a maintainer's Mac and posts it. GitHub lets only accounts that can
 # write to the repo post a status, and one posted by a bot or a workflow does not count. A job that started on GitHub and failed, timed out or was
 # cancelled still fails here, also when a later try never started, until it passes there. One exception: a UI group our own workflows stopped
-# (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us. The small-phone
-# group, ui-tests (plan-small), repeats tests of the other groups and does not hold a release; screenshots and appstore are not part of the suite.
+# (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us.
+#
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
@@ -26,8 +27,11 @@ set -euo pipefail
 sha=${1:?usage: ios-main-green.sh SHA}
 want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
-suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh)
+suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_split.py .github/ci/ios-times.tsv)
 
+# The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
+# (ios-main-green.test.sh compares this list with ios.yml).
+needed='["build-test","unit-tests-ios-26-compat","ui-tests (data)","ui-tests (trips)","ui-tests (rest)"]'
 runs_api() { gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f per_page=100 "$@"; }
 jobs_of() {
   if [ -n "${JOBS_DIR:-}" ]; then cat "$JOBS_DIR/$1.json"; else gh api -X GET "repos/$GH_REPO/actions/runs/$1/jobs" -f per_page=100; fi
@@ -37,12 +41,11 @@ jobs_of() {
 suite_passed() {
   local jobs
   jobs=$(jobs_of "$1") || return 1
-  jq -e '
+  jq -e --argjson needed "$needed" '
     [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not)
-             | select(.name | IN("screenshots", "appstore", "ui-tests (plan-small)") | not)] as $mac
+             | select(.name | IN("screenshots", "appstore") | not)] as $mac
     | (.total_count == (.jobs | length))
-      and any($mac[]; .name == "build-test") and any($mac[]; .name == "unit-tests-ios-26-compat")
-      and any($mac[]; .name | startswith("ui-tests ("))
+      and ($needed - [$mac[].name] == [])
       and all($mac[]; .conclusion == "success" and (.runner_name // "") != "")' >/dev/null <<<"$jobs"
 }
 
@@ -100,9 +103,9 @@ pr_suite_passed() {
   local jobs tries statuses stopped
   jobs=$(jobs_of "$1") && tries=$(head_jobs "$2") && statuses=$(statuses_of "$2") && stopped=$(stopped_by_us "$tries") || return 1
   # As files: a long list does not fit in one argument on Linux.
-  jq -er --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
+  jq -er --argjson needed "$needed" --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
     $t[0] as $tries | $s[0] as $statuses |
-    def exempt: .name | IN("screenshots", "appstore", "ui-tests (plan-small)");
+    def exempt: .name | IN("screenshots", "appstore");
     # Cancelled with a Mac: it started, and GitHub also calls a job cancelled that hung until its time limit.
     def ran: .conclusion != null and .conclusion != "skipped" and (.conclusion != "cancelled" or ((.runner_name // "") != "" and (.id | IN($stopped[]) | not)));
     def locally: ("local/" + .) as $c
@@ -114,7 +117,7 @@ pr_suite_passed() {
     [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not) | select(exempt | not) | .name] as $mac
     | [$mac[] | {name: ., by: verdict}] as $v
     | if (.total_count == (.jobs | length))
-        and any($mac[]; . == "build-test") and any($mac[]; . == "unit-tests-ios-26-compat") and any($mac[]; startswith("ui-tests ("))
+        and ($needed - $mac == [])
         and all($v[]; .by != "none") and all(.jobs[]; exempt or (ran | not) or .conclusion == "success")
       then [$v[] | select(.by == "local") | .name] | join(", ") else empty end' <<<"$jobs"
 }

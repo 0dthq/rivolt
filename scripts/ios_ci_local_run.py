@@ -30,9 +30,6 @@ import time
 
 EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
 SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE", re.I)
-# The only step conditions this runner reproduces; any other `if:` refuses.
-ALWAYS_AFTER_SIM = "always() && steps.sim.outcome == 'success'"
-AFTER_SIM = (ALWAYS_AFTER_SIM, "${{ !cancelled() && steps.sim.outcome == 'success' }}")   # the second: not after a cancel on GitHub
 # The step that merges today's main into GitHub's cached merge commit of a PR: here the checkout under test is what ios-ci-local.sh made, so it is skipped.
 MERGE_MAIN = ("Test today's main", "github.event_name == 'pull_request'")
 SELF_HOSTED_ONLY = "always() && runner.environment == 'self-hosted'"
@@ -219,6 +216,25 @@ def tail(path, n=30):
         return ""
 
 
+def wanted(cond, env, failed_step, sim_ok):
+    """Whether a `run:` step's `if:` holds here, for the shapes ios.yml uses: parts joined by &&."""
+    body = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", cond.strip())
+    parts = [p.strip() for p in (body.group(1) if body else cond).split("&&")]
+    status = False
+    ok = True
+    for part in parts:
+        m = re.fullmatch(r"env\.(\w+) == '([^']*)'", part)
+        if m:
+            ok = ok and env.get(m.group(1)) == m.group(2)
+        elif part in ("!cancelled()", "always()"):
+            status = True
+        elif part == "steps.sim.outcome == 'success'":
+            ok = ok and sim_ok
+        else:
+            raise Unsupported(f"if: {cond}")
+    return ok and (status or not failed_step)   # GitHub adds success() to a condition with no status function
+
+
 def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebuild_v, xcodegen_v, label, sim_env, created):
     """The job's steps in order; returns the name of the first failed step or None. Fresh simulators it creates are appended to CREATED."""
     failed_step = None
@@ -243,10 +259,8 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
             continue
         if cond == SELF_HOSTED_ONLY:   # cleanup for a shared self-hosted Mac; this run is not a runner
             continue
-        if cond is not None and cond not in AFTER_SIM:
-            raise Unsupported(f"step '{sname}' if: {cond}")
-        if cond in AFTER_SIM:
-            if ctx["steps"].get("sim", {}).get("outcome") != "success":
+        if cond is not None:
+            if not wanted(cond, base_env, failed_step, ctx["steps"].get("sim", {}).get("outcome") == "success"):
                 continue
         elif failed_step:
             print(f"-- skip: {sname} (after the failed step '{failed_step}')")
@@ -292,7 +306,7 @@ def run_check(wf, name, checkout, temp, result_path):
     extra = set(job) - {"name", "if", "runs-on", "needs", "concurrency", "timeout-minutes", "env", "steps", "strategy", "permissions"}
     if extra:
         raise Unsupported("job keys " + ", ".join(sorted(extra)))
-    env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
+    env_wf = {k: subst(str(v), {"matrix": entry or {}}) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
     dev_dir = xcode_dev_dir(env_wf.get("XCODE_APP"))
     rt = env_wf.get("SIM_RUNTIME", "")
     if rt and not runtime_present(rt, dev_dir):
@@ -329,11 +343,14 @@ def run_check(wf, name, checkout, temp, result_path):
                 print(f"-- deleted the fresh simulator {u}")
 
     counts = {}
-    try:
-        s = json.load(open(os.path.join(temp, "summary.json")))
-        counts = {k: s.get(k) for k in ("passedTests", "failedTests", "skippedTests", "totalTestCount")}
-    except (OSError, ValueError):
-        pass
+    for part in ("unit-summary.json", "summary.json"):   # build-test runs unit and UI tests: the status counts both
+        try:
+            with open(os.path.join(temp, part)) as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            continue
+        for k in ("passedTests", "failedTests", "skippedTests", "totalTestCount"):
+            counts[k] = (counts.get(k) or 0) + (s.get(k) or 0)
     state = "failure" if failed_step else "success"
     res = {"state": state, "seconds": int(time.time() - t0), "xcode": xcodebuild_v, "xcodegen": xcodegen_v,
            "failed_step": failed_step, **counts}

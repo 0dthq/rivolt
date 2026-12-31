@@ -29,7 +29,7 @@ func TestWriteAndLatest(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An old pod, written straight in: past Keep.
-	if _, err := pool.ExecContext(ctx, `INSERT INTO deploy_config_reports (pod, started_at) VALUES ('old-pod', now() - interval '8 days')`); err != nil {
+	if _, err := pool.ExecContext(ctx, `INSERT INTO deploy_config_reports (pod, started_at, seen_at) VALUES ('old-pod', now() - interval '31 days', now() - interval '31 days')`); err != nil {
 		t.Fatal(err)
 	}
 	got, err := deployconfig.Latest(ctx, pool)
@@ -77,5 +77,54 @@ func TestWriteAndLatest(t *testing.T) {
 				t.Fatal("RIVOLT_KEK must be stored without its value")
 			}
 		}
+	}
+}
+
+// A report is running while its pod keeps saying so: Touch moves seen_at and
+// nothing else, and writes the report again if its row is gone.
+func TestTouchKeepsAReportRunning(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	rep := deployconfig.Report{Pod: "rivolt-jobs-1", Site: "lab", Role: "jobs", Version: "1.0.0"}
+	latest := func() deployconfig.Report {
+		t.Helper()
+		got, err := deployconfig.Latest(ctx, pool)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("one report: %v %+v", err, got)
+		}
+		return got[0]
+	}
+	if err := deployconfig.Write(ctx, pool, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !latest().Running {
+		t.Fatal("a report just written is running")
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE deploy_config_reports SET started_at = now() - interval '2 days', seen_at = now() - interval '16 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	before := latest()
+	if before.Running {
+		t.Fatal("a pod not heard from for 16 minutes is not running")
+	}
+	if err := deployconfig.Touch(ctx, pool, rep); err != nil {
+		t.Fatal(err)
+	}
+	if after := latest(); !after.Running || !after.StartedAt.Equal(before.StartedAt) {
+		t.Fatalf("touched: running, same start: %+v", after)
+	}
+	if _, err := pool.ExecContext(ctx, `DELETE FROM deploy_config_reports`); err != nil {
+		t.Fatal(err)
+	}
+	if err := deployconfig.Touch(ctx, pool, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !latest().Running {
+		t.Fatal("a missing row is written again")
 	}
 }

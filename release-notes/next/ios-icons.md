@@ -1,0 +1,1 @@
+- iPhone: the same set of icons as the web, sized with your text.

@@ -45,7 +45,7 @@ export function projectSegments(segments: Pt[][], extra: Pt[]): { paths: string[
 
 function Shell({ children }: { children: React.ReactNode }) {
   useSystemTheme(true);
-  const iosAppUrl = useIosAppUrl();
+  const iosAppUrl = useIosAppUrl("trip");
   useEffect(() => {
     const meta = [["robots", "noindex, nofollow"], ["referrer", "no-referrer"]].map(([name, content]) => {
       const m = document.createElement("meta");

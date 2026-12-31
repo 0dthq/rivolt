@@ -32,17 +32,31 @@ func deployConfigReport(getenv func(string) string, environ []string, hostname f
 	}
 }
 
-// writeDeployConfig records rep once, in the background: best effort, so a
-// pod that starts before the migration that adds the table only logs it.
+// writeDeployConfig records rep in the background and keeps saying the pod is
+// running until ctx ends: best effort, so a pod that starts before the
+// migration that adds the table only logs it.
 func writeDeployConfig(ctx context.Context, plan rolePlan, d *sql.DB, rep deployconfig.Report, logger *slog.Logger) {
 	if d == nil || rep.Pod == "" {
 		return
 	}
 	plan.start("deploy_config_report", func() {
-		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if err := deployconfig.Write(wctx, d, rep); err != nil {
-			logger.Warn("deploy config report not written", "err", err.Error())
+		write := func(save func(context.Context, *sql.DB, deployconfig.Report) error) {
+			wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			if err := save(wctx, d, rep); err != nil && ctx.Err() == nil {
+				logger.Warn("deploy config report not written", "err", err.Error())
+			}
+		}
+		write(deployconfig.Write)
+		tick := time.NewTicker(deployconfig.TouchEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				write(deployconfig.Touch)
+			}
 		}
 	})
 }

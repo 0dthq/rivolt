@@ -183,7 +183,15 @@ func (p *parser) val(row []string, name string) string {
 	if !ok || c.idx >= len(row) {
 		return ""
 	}
-	return strings.TrimSpace(row[c.idx])
+	return unguard(strings.TrimSpace(row[c.idx]))
+}
+
+// unguard drops the ' an exporter puts before a cell that a spreadsheet would run as a formula; a negative longitude gets one.
+func unguard(v string) string {
+	if len(v) > 1 && v[0] == '\'' && strings.IndexByte("=+-@", v[1]) >= 0 {
+		return v[1:]
+	}
+	return v
 }
 
 // label reads a short text field (a vehicle name, a currency) as a copy cut to maxLabel bytes: a kept string would otherwise pin the whole CSV

@@ -83,7 +83,7 @@ struct TruckView: View {
                 // Until a chip is picked: the coldest one with enough history (the winter question).
                 if pickedTemp == nil, autoTemp == nil, let a = model.cold?.value?.available.min() { autoTemp = a }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await reload() } }) }
                     titleRow
@@ -103,7 +103,7 @@ struct TruckView: View {
                         ForEach(vehicles) { v in Text(VehicleChoice.label(v)).tag(v.id) }
                     }
                 } label: {
-                    Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Switch vehicle")

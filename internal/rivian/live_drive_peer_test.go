@@ -118,3 +118,16 @@ func TestPeerDriveRemembersAStoreFailureBriefly(t *testing.T) {
 		t.Errorf("after the TTL: drive %v, %d reads; want none and one more read", d, store.loads.Load())
 	}
 }
+
+// The efficiency pieces are the same on every pod, recorded from the frames and not from the database.
+func TestPeerPodSeesTheSameEfficiencyPieces(t *testing.T) {
+	r := newDriveRig(t, 30)
+	own, peer := r.owner.ActiveDrive(chargeTestVehicle), r.peer.ActiveDrive(chargeTestVehicle)
+	if own == nil || own.Efficiency == nil || own.Efficiency.Mi == nil || len(own.Efficiency.Mi.Values) != 4 {
+		t.Fatalf("owner's pieces: %+v", own)
+	}
+	if peer == nil || peer.Efficiency == nil {
+		t.Fatalf("peer's pieces: %+v", peer)
+	}
+	same(t, values(peer.Efficiency.Mi), values(own.Efficiency.Mi)...)
+}

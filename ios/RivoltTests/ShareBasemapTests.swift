@@ -1,3 +1,4 @@
+import SwiftUI
 import CoreLocation
 import UIKit
 import XCTest
@@ -100,6 +101,37 @@ final class ShareBasemapTests: XCTestCase {
         a.name = "share-card-synthetic-basemap.png"
         a.lifetime = .keepAlways
         add(a)
+    }
+
+    /// On the light map the two ways are drawn in exactly the legend's colours.
+    @MainActor
+    func testTheCardsLanesAreTheLegendsColours() throws {
+        Theme.registerFonts()
+        let size = TripReceiptCanvas.mapSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(origin: .zero, size: size))
+        }
+        let line = [CGPoint(x: 100, y: 280), CGPoint(x: 800, y: 280)]
+        var pic = ShareBasemap.Picture(image: image, lines: [line, line.reversed()], size: size)
+        pic.light = true
+        let view = Canvas { ctx, _ in
+            MoneyShareCardCanvas.drawBasemap(ctx, pic, ways: ["out", "back"], x: 0, y: 0, w: size.width, h: size.height)
+        }.frame(width: size.width, height: size.height)
+        let r = ImageRenderer(content: view)
+        r.scale = 1
+        let cg = try XCTUnwrap(r.cgImage)
+        var px = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        // Down the middle column: the lane below the road goes out, the one above comes back.
+        let column = (0..<cg.height).map { y -> [Int] in let i = (y * cg.width + 300) * 4; return [Int(px[i]), Int(px[i + 1]), Int(px[i + 2])] }
+        func drawn(_ rgb: [Int]) -> Bool { column.contains { zip($0, rgb).allSatisfy { abs($0 - $1) <= 6 } } }
+        XCTAssertTrue(drawn([0x04, 0x78, 0x57]), "the way there, as in the legend")
+        XCTAssertTrue(drawn([0x25, 0x63, 0xEB]), "the way back, as in the legend")
     }
 
     /// Real tiles from a server's public tile archive (not part of the suite unless SHARE_BASEMAP_DUMP names a directory and

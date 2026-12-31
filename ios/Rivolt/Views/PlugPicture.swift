@@ -47,8 +47,7 @@ private struct PlugPictureOverlay: ViewModifier {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: charging ? "bolt.fill" : "powerplug")
-                        .font(.system(size: 12, weight: .semibold))
+                    AppIconView(charging ? .charging : .pluggedIn, size: 15, relativeTo: nil, on: charging)
                         .foregroundStyle(charging ? Color.green : Color.secondary)
                         .frame(width: 24, height: 24)
                         .background(Circle().fill(charging ? Color.green.opacity(0.2) : Color.gray.opacity(0.25)))
