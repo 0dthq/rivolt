@@ -400,5 +400,6 @@ test("a typical public price says so beside Confirm, and after it", async ({ pag
   await expect(moneyRow(page)).toContainText("Estimate: typical price seen by DCFC Tracker, Oct 2026");
   await panel.getByRole("button", { name: "Confirm" }).click();
   await expect(panel).toContainText("Confirmed");
-  await expect(moneyRow(page)).toContainText("Confirmed · typical price seen by DCFC Tracker, Oct 2026");
+  await expect(moneyRow(page)).toContainText("Typical price seen by DCFC Tracker, Oct 2026");
+  await expect(moneyRow(page).getByText(/Confirmed/)).toHaveCount(1);
 });

@@ -1851,7 +1851,7 @@ function RateNote({ charge }: { charge: import("../lib/api").Charge }) {
             , {month}. The price at the charger may differ.
           </p>
         ) : (
-          <p>Estimate (typical observed price, date unknown). The price at the charger may differ.</p>
+          <p>{charge.network_state === "confirmed" ? "Typical observed price" : "Estimate (typical observed price, date unknown)"}. The price at the charger may differ.</p>
         )
       ) : (
         <p>Needs a price.</p>

@@ -735,9 +735,6 @@ export function CsvDownloadLink({ month, vehicleID, disabled, proOnly = false, o
   );
 }
 
-// One-time notice (per device): fast-charging sessions without the user's own rate are now estimated from a typical price,
-// not an old table. Hidden for good once dismissed.
-const OBSERVED_NOTICE_KEY = "rivolt.money.observedNotice.v1";
 // One part of the month that Rivian did not bill.
 function NotBilled({ label, total, sessions, currency }: { label: string; total: number; sessions: number | null; currency: string }) {
   if (sessions === 0) return null;
@@ -749,6 +746,9 @@ function NotBilled({ label, total, sessions, currency }: { label: string; total:
   );
 }
 
+// One-time notice (per device): fast-charging sessions without the user's own rate are now estimated from a typical price,
+// not an old table. Hidden for good once dismissed.
+const OBSERVED_NOTICE_KEY = "rivolt.money.observedNotice.v1";
 function ObservedEstimateNotice() {
   const [gone, setGone] = useState(() => {
     try {

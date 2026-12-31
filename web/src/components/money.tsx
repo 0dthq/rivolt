@@ -377,7 +377,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && !(g === "recorded" && isConfirmedNetwork(rl)) && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
                 )}
-                {sourceLabel(rl, currency)}
+                {/* With the green mark below, the line leaves "Confirmed" to it. */}
+                {panels.length > 0 ? sourceLabel(rl, currency).replace(/^Confirmed · t/, "T") : sourceLabel(rl, currency)}
                 {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
