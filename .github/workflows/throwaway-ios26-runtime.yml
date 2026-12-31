@@ -1,4 +1,4 @@
-# Throwaway (never merged): can an xcode-27 runner fetch an iOS 26.2 simulator and run the unit tests on it, and how long does that take?
+# Throwaway (never merged): why did the receipt paint test fail with the Xcode 27.2 build on an iOS 26.2 simulator? One test, everything printed.
 name: throwaway-ios26-runtime
 on: pull_request
 permissions:
@@ -6,19 +6,14 @@ permissions:
 jobs:
   probe:
     if: github.head_ref == 'test-speed/proof-compile-fault'
-    concurrency: { group: ios-mac-b, queue: max }
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Before
-        run: xcrun simctl list runtimes; df -h /
       - name: Fetch the iOS 26.2 simulator
         run: xcodebuild -downloadPlatform iOS -buildVersion 26.2
-      - name: After
-        run: xcrun simctl list runtimes; df -h /
       - name: XcodeGen
         run: |
           set -euo pipefail
@@ -27,11 +22,21 @@ jobs:
           echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
           cd "$GITHUB_WORKSPACE/ios" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: Unit tests on iOS 26.2, built by Xcode 27.2
+      - name: The receipt paint test on iOS 26.2
+        env:
+          TEST_RUNNER_PROBE_OUT: ${{ runner.temp }}/probe
         run: |
           set -euo pipefail
+          mkdir -p "$TEST_RUNNER_PROBE_OUT"
           udid=$(xcrun simctl create probe26 com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-2)
           scripts/ios-ci.sh resolve Rivolt
-          xcodebuild test -project ios/Rivolt.xcodeproj -scheme Rivolt -destination "id=$udid" -only-testing:RivoltTests \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet
+          xcodebuild test -project ios/Rivolt.xcodeproj -scheme Rivolt -destination "id=$udid" \
+            -only-testing:RivoltTests/TripReceiptTests/testItPaintsAPngAsTallAsTheReceiptNeeds \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/probe/result.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: receipt-probe
+          path: ${{ runner.temp }}/probe
+          retention-days: 3

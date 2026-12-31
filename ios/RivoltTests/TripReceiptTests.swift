@@ -282,6 +282,21 @@ final class TripReceiptTests: XCTestCase {
     @MainActor
     func testItPaintsAPngAsTallAsTheReceiptNeeds() throws {
         let r = try receipt(sketch: "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        // probe: what the simulator has and what each paint gives, printed before anything is asserted
+        let out = ProcessInfo.processInfo.environment["PROBE_OUT"] ?? NSTemporaryDirectory()
+        print("PROBE system \(UIDevice.current.systemVersion) screen scale \(UIScreen.main.scale) families \(UIFont.familyNames.count)")
+        for (n, f) in [("sans", UIFont.systemFont(ofSize: 64, weight: .heavy)), ("mono", UIFont.monospacedSystemFont(ofSize: 32, weight: .regular))] {
+            print("PROBE font \(n) \(f.fontName) line \(f.lineHeight) width \(("Trinidad area to Walsenburg area" as NSString).size(withAttributes: [.font: f]).width)")
+        }
+        let longRows = "[" + (0..<12).map { _ in #"{"kind":"drive","from":"A area","to":"B area","dist_m":80000,"dur_s":3600,"from_soc":90,"to_soc":60,"rounded":false}"# }.joined(separator: ",") + "]"
+        let cases: [(String, TripReceiptModel)] = [("plain", model(r)), ("sketch", model(r, parts: ShareParts(places: true, map: true))), ("tall", model(try receipt(rows: longRows))),
+            ("named", model(r, name: "The long way round to the quarry with everyone from the climbing club", parts: ShareParts(name: true, places: true))), ("plain-again", model(r))]
+        for (n, m) in cases {
+            let data = TripReceiptCanvas.png(m)
+            let size = data.flatMap(UIImage.init(data:))?.size
+            print("PROBE paint \(n) bytes \(data?.count ?? -1) size \(size?.width ?? -1)x\(size?.height ?? -1)")
+            try data?.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(n).png"))
+        }
         let plain = try XCTUnwrap(TripReceiptCanvas.png(model(r)).flatMap(UIImage.init(data:)))
         let sketch = try XCTUnwrap(TripReceiptCanvas.png(model(r, parts: ShareParts(places: true, map: true))).flatMap(UIImage.init(data:)))
         XCTAssertEqual(plain.size.width, 1080)
