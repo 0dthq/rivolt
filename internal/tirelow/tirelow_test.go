@@ -397,3 +397,14 @@ func TestEachWheelGoesByItsOwnTime(t *testing.T) {
 		}
 	}
 }
+
+// "OK" is what trucks send for a fine tire: a wheel that was low for a moment and then reads "OK" is not low any more.
+func TestTheTrucksOKResetsTheThirtyMinutes(t *testing.T) {
+	r := newRig(t)
+	r.tick(0, state("P", "warning_soft", "OK", "OK", "OK"), false)
+	r.tick(time.Minute, state("P", "OK", "OK", "OK", "OK"), false)
+	r.tick(31*time.Minute, state("P", "OK", "OK", "OK", "OK"), false)
+	if len(r.sent) != 0 {
+		t.Errorf("alerted on a wheel the truck calls OK: %v", r.sent)
+	}
+}
