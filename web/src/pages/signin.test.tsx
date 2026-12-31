@@ -150,6 +150,21 @@ describe("the email form across a restart or reload", () => {
       expect(screen.queryByRole("navigation")).toBeNull();
     }
   });
+
+  it("in the app's sheet, only a sign-in the server refuses has expired; a lost connection or a server error is named as that", async () => {
+    window.sessionStorage.setItem("rivolt.signin.app", "1");
+    for (const [status, words] of [[410, /This sign-in has expired/], [502, /This page couldn't load/], [0, /This page couldn't load/]] as const) {
+      stubFetchRoutes({ "/api/config": { body: {} }, "/api/auth/hydra/login": { status: status || 500, body: { error: "x" } } });
+      if (!status) vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter initialEntries={["/auth/hydra/login?login_challenge=c1"]}><HydraLoginPage /></MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect((await screen.findByRole("alert")).textContent, String(status)).toMatch(words);
+      cleanup();
+    }
+  });
 });
 
 describe("the note under Continue with Apple", () => {

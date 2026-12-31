@@ -29,7 +29,7 @@ function Terms({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) =
 type Step =
   | { at: "checking" }
   | { at: "email"; badLink?: boolean }
-  | { at: "sent"; now: boolean; email: string } // now: the link is on its way; else the request waits for room
+  | { at: "sent"; now: boolean; email: string; badLink?: boolean } // now: the link is on its way; else the request waits for room
   | { at: "password"; email: string }
   | { at: "ready"; email: string; signedIn: boolean }
   | { at: "account"; name: string }; // this browser is signed in: maybe a Google or Apple account, or another address than the link's
@@ -54,6 +54,17 @@ export default function AppSignup() {
       cancelled = true;
     };
   }, [token]);
+
+  // The next page's heading takes the focus, so a screen reader says where the person is now. Not on the first page.
+  const before = useRef(step.at);
+  useEffect(() => {
+    const first = before.current === "checking" || before.current === step.at;
+    before.current = step.at;
+    if (first) return;
+    const h = document.querySelector<HTMLElement>(".as h1");
+    h?.setAttribute("tabindex", "-1");
+    h?.focus();
+  }, [step.at]);
 
   // signup_start: the form is open (not when sign-ups are closed, not for someone signed in already).
   const started = useRef(false);
@@ -81,9 +92,9 @@ export default function AppSignup() {
   }
   switch (step.at) {
     case "email":
-      return <EmailStep badLink={step.badLink === true} onSent={(now, email) => setStep({ at: "sent", now, email })} />;
+      return <EmailStep badLink={step.badLink === true} onSent={(now, email) => setStep({ at: "sent", now, email, badLink: step.badLink })} />;
     case "sent":
-      return <SentStep now={step.now} email={step.email} again={() => setStep({ at: "email" })} />;
+      return <SentStep now={step.now} email={step.email} badLink={step.badLink === true} again={() => setStep({ at: "email", badLink: step.badLink })} />;
     case "password":
       return <PasswordStep token={token} email={step.email} onDone={(signedIn) => setStep({ at: "ready", email: step.email, signedIn })} />;
     case "ready":
@@ -152,7 +163,8 @@ function EmailStep({ badLink, onSent }: { badLink: boolean; onSent: (now: boolea
   );
 }
 
-function SentStep({ now, email, again }: { now: boolean; email: string; again: () => void }) {
+// badLink: opened from a mailed link, so mostly in Safari, where no sign-in of the app is waiting: no Sign in link, it would end nowhere.
+function SentStep({ now, email, badLink, again }: { now: boolean; email: string; badLink: boolean; again: () => void }) {
   return (
     <AppSheet>
       <Icon svg={emailIcon} size={44} className="as-art as-done" />
@@ -166,7 +178,7 @@ function SentStep({ now, email, again }: { now: boolean; email: string; again: (
         <p className="as-lead">We email <strong>{email}</strong> a link as soon as there's room.</p>
       )}
       <p className="as-note" data-signup-have-account>
-        No mail? Look in your spam folder. You may already have an account: <EmailSignInLink className="as-link" />
+        No mail? Look in your spam folder. You may already have an account: {badLink ? "open the Rivolt app and sign in." : <EmailSignInLink className="as-link" />}
       </p>
       <p className="as-note">
         <button type="button" className="as-link" onClick={again}>Use another email</button>

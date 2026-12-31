@@ -6,10 +6,10 @@ import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // /signup?from=app: the page the iPhone app's sign-in sheet opens for a new person, and the page their mailed link opens in Safari.
 // Everything on it must lead back to the app, never on into the website.
-async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean; requestStatus?: number } = {}) {
+async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean; requestStatus?: number; preview?: string[] } = {}) {
   vi.resetModules();
   const fetch = stubFetchRoutes({
-    "/api/config": { body: { features: { signup_enabled: true, demo_enabled: true, design_preview: ["signup_v2"], terms_version: "2026-12-28" } } },
+    "/api/config": { body: { features: { signup_enabled: true, demo_enabled: true, design_preview: opts.preview ?? ["signup_v2"], terms_version: "2026-12-28" } } },
     "/api/auth/oidc": { body: [{ name: "google", display_name: "Google", start_url: "/auth/google" }] },
     "/api/auth/me": { body: opts.signedIn ? { user_id: "u1", username: "a@b.c", role: "user" } : { authenticated: false } },
     "/api/signup/token/T1": { body: { email: "new@example.com" } },
@@ -36,7 +36,7 @@ async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?:
   };
 }
 
-async function createAccount() {
+async function fillPasswords() {
   const [pw, again] = await vi.waitFor(() => {
     const f = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')];
     if (f.length !== 2) throw new Error("no password form");
@@ -44,6 +44,9 @@ async function createAccount() {
   });
   fireEvent.change(pw, { target: { value: "Correct-Horse-9-Battery" } });
   fireEvent.change(again, { target: { value: "Correct-Horse-9-Battery" } });
+}
+async function createAccount() {
+  await fillPasswords();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 }
@@ -142,6 +145,40 @@ describe("/signup?from=app", () => {
     expect(screen.getByLabelText("Email")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByText(/Already have an account\? Open the Rivolt app and sign in/)).toBeTruthy();
+    // The same on the pages after it: this browser has no sign-in of the app waiting.
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
+    const inbox = await screen.findByRole("heading", { name: "Check your inbox" });
+    expect(document.activeElement).toBe(inbox); // a screen reader hears the new page
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(screen.getByText(/You may already have an account: open the Rivolt app and sign in\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use another email" }));
+    await screen.findByLabelText("Email");
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("the terms are asked where the account is made: no account without the tick, and the tick is recorded with its version", async () => {
+    const posted = await mount("/signup?token=T1&from=app");
+    await fillPasswords();
+    const create = screen.getByRole("button", { name: "Create account" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.submit(create.closest("form")!);
+    expect(posted("/api/signup")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    await screen.findByRole("heading", { name: "Your account is ready" });
+    expect(posted("/api/terms/accept")).toEqual([{ version: "2026-12-28" }]);
+  });
+
+  it("where the app asks for the terms after the sign-in, this page neither asks nor records them", async () => {
+    const posted = await mount("/signup?token=T1&from=app", { preview: [] });
+    await fillPasswords();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await screen.findByRole("heading", { name: "Your account is ready" });
+    expect(posted("/api/terms/accept")).toHaveLength(0);
   });
 
   it("sends the word with the request, and the confirmation says how to come back and what no mail means", async () => {

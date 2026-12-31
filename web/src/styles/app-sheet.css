@@ -39,6 +39,7 @@
 .as-brand { display: flex; align-items: center; gap: 0.55rem; font-size: 20px; font-weight: 600; letter-spacing: -0.025em; }
 .as-brand svg, .as-done { color: var(--mark); }
 .as h1 { font-size: 27px; line-height: 1.12; letter-spacing: -0.03em; font-weight: 600; text-wrap: balance; }
+.as h1:focus { outline: none; } /* focused by the page for screen readers, not by a tap */
 .as-lead { margin-top: 0.45rem; color: var(--soft); overflow-wrap: anywhere; text-wrap: pretty; }
 .as-lead strong, .as-note strong { color: var(--ink); font-weight: 600; }
 .as-note { margin-top: 1.25rem; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
