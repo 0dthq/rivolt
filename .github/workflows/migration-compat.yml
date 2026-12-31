@@ -26,9 +26,11 @@ on:
 permissions:
   contents: read
 
+# Never cancels: a run cancelled for a second event on the same head leaves a cancelled check, which gh lists as "fail" until the
+# newer run reaches its job. Events on one head run one after another, so the newest result is the last one.
 concurrency:
-  group: migration-compat-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: migration-compat-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
 
 jobs:
   pick:
