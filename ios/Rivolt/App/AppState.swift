@@ -330,10 +330,10 @@ final class AppState {
                 phase = .loggedIn(username: me.username)
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
-                // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
+                // Purchases first, the App Store's own included: neither may wait for iOS or our server to answer about notifications.
                 await startStoreUpdates()
-                await notifications.signedIn(server: client)
                 await promoted.resume()
+                await notifications.signedIn(server: client)
                 return
             } catch where APIError.isTransient(error) {
                 guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
@@ -474,10 +474,10 @@ final class AppState {
         let me = try? await readMe()
         askAboutAdSource { me }
         WidgetCenter.shared.reloadAllTimelines()
-        // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
+        // Purchases first, the App Store's own included: neither may wait for iOS or our server to answer about notifications.
         await startStoreUpdates()
-        await notifications.signedIn(server: client)
         await promoted.resume()
+        await notifications.signedIn(server: client)
     }
 
     /// Deletes the account, confirmed with a new sign-in, and signs this phone out. If no answer comes, `recheckAfterDeletion` finds out.
