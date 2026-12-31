@@ -10,7 +10,7 @@ case " $* " in *" test-without-building "*) ;; *) exit 0 ;; esac
 args="$*"
 while [ $# -gt 0 ]; do [ "$1" = -resultBundlePath ] && bundle=$2; shift; done
 mkdir -p "$bundle"
-case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; [ ! -e "$FAKE/goes-silent" ] || exec sleep 60; exit 65 ;; esac
+case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; [ ! -e "$FAKE/goes-silent" ] || exec sleep 60; [ ! -e "$FAKE/first-passes" ] || exit 0; exit 65 ;; esac
 printf '%s\n' "$args" > "$FAKE/again.args"
 cat "$FAKE/again.log" 2>/dev/null
 [ ! -e "$FAKE/goes-silent-again" ] || exec sleep 60
@@ -60,6 +60,16 @@ summary again-summary.json 1 0
 run
 has "ui-tests rc=0"; has "stalled: ATests/testOne()"; has "ui-summary rc=0"; hasnt "passed on a fresh simulator"
 grep -q "Stalled:" "$dir/step" || { echo "FAIL $name: not in the job summary"; fail=1; }
+
+# Run 52988596317: the upload step reads second_try, and without it the only spindump of the stall is dropped with the Mac.
+name="a stall that passes on xcodebuild's own retry keeps the result bundle"; case_dir stall-retry
+touch "$dir/first-passes"
+jq -nc '{testNodes:[{nodeType:"Test Case",nodeIdentifier:"ATests/testOne()",result:"Passed",children:[{nodeType:"Repetition",result:"Failed"},{nodeType:"Repetition",result:"Passed"}]}]}' > "$dir/first-tests.json"
+summary first-summary.json 7 0
+echo "/x/ATests.swift:42: error: -[RivoltUITests.ATests testOne] : Failed to get matching snapshots: Timed out while evaluating UI query." > "$dir/first.log"
+run
+has "ui-tests rc=0"; has "stalled: ATests/testOne"; has "ui-summary rc=0"
+grep -qx "second_try=true" "$dir/output" 2>/dev/null || { echo "FAIL $name: the bundle is not uploaded"; fail=1; }
 
 name="a plain failure that passes on the fresh simulator stays a flake"; case_dir flake
 test_json "ATests/testOne()" Failed > "$dir/first-tests.json"

@@ -259,8 +259,9 @@ ui_summary() {
   if [ -s "$tmp/stalled.txt" ]; then echo "stalled: $(paste -sd, "$tmp/stalled.txt")"; fi
   if [ -s "$tmp/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried.txt")"; fi
   if [ -s "$tmp/rescued.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued.txt")"; fi
-  # A green job with a second try keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
-  if [ -e "$again" ] || [ -s "$tmp/retried.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
+  # A green job with a second try or a stall keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
+  # A stall that passed on retry is in stalled.txt only: it was cut from retried.txt above.
+  if [ -e "$again" ] || [ -s "$tmp/retried.txt" ] || [ -s "$tmp/stalled.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
   {
     echo "### iOS UI tests ($shard)"
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"
