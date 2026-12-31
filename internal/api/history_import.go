@@ -65,6 +65,7 @@ var importFieldNames = map[string]bool{
 var importSources = map[string][]histimport.Format{
 	"tezlab": {histimport.TezLabDrives, histimport.TezLabCharges},
 	"abrp":   {histimport.ABRPPoints},
+	"rivnly": {histimport.RivnlyDrives, histimport.RivnlyCharges},
 }
 
 type historyImportAPI struct {
@@ -257,7 +258,7 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 	req.source = fields["source"]
 	req.formats = importSources[req.source]
 	if req.formats == nil {
-		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab or ABRP.")
+		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab, ABRP or Rivnly.")
 		return nil, false
 	}
 	req.rivianID = fields["vehicle_id"]

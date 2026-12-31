@@ -24,13 +24,16 @@ export default function DrainCard({ vehicleID }: { vehicleID: string }) {
         aria-label="Loading parked drain"
         aria-busy="true"
         data-testid="drain-skeleton"
-        className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4"
+        className="@container rounded-xl border border-neutral-800 bg-neutral-900/50 p-4"
       >
         <h2 className="text-base font-semibold text-neutral-100">Parked drain</h2>
-        <div className="mt-3 space-y-2 animate-pulse" aria-hidden>
+        {/* The finished card's usual height at this card width (measured), so the cards below don't move when it lands. */}
+        <div className="mt-3 flex flex-col gap-2 animate-pulse min-h-[457px] @[255px]:min-h-[437px] @[315px]:min-h-[417px] @[342px]:min-h-[384px] @[371px]:min-h-[364px] @[385px]:min-h-[348px] @[401px]:min-h-[331px] @[611px]:min-h-[311px] @[730px]:min-h-[291px]" aria-hidden>
           <div className="h-8 w-40 max-w-full rounded-sm bg-neutral-800/70" />
           <div className="h-3 w-3/4 rounded-sm bg-neutral-800/60" />
+          <div className="h-3 w-2/3 rounded-sm bg-neutral-800/60" />
           <div className="h-12 w-full rounded-sm bg-neutral-800/50" />
+          <div className="w-full flex-1 rounded-sm bg-neutral-800/40" />
         </div>
       </section>
     );

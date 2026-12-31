@@ -1848,6 +1848,8 @@ export const backend = {
   // One drive with its route polyline and cost estimate. 404 for an unknown id or someone else's drive.
   drive: (id: string) => api.get<Drive>(`/api/drives/${encodeURIComponent(id)}`),
   drivePostcard: (id: string, places: boolean, signal?: AbortSignal) => api.get<DrivePostcard>(`/api/drives/${encodeURIComponent(id)}/postcard${places ? "?places=1" : ""}`, signal),
+  // A merged round trip's map: the legs cut together on the server, `of` naming the leg each segment is from.
+  drivePostcardLegs: (ids: string[], signal?: AbortSignal) => api.get<{ version: number; route: { segments: string[] }; of: number[] }>(`/api/drives/${encodeURIComponent(ids[0])}/postcard?legs=${ids.map(encodeURIComponent).join(",")}`, signal),
   // The user's own correction of whether a trailer was connected on a drive: true, false, or null to go back to what the truck reported.
   driveTrailer: (id: string, trailer: boolean | null) =>
     api.patch<{ trailer_override: boolean | null }>(`/api/drives/${encodeURIComponent(id)}/trailer`, { trailer }),
@@ -1937,6 +1939,10 @@ export const backend = {
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
   // Undo of the confirm above: the estimate is open again (409 if there is no confirmed estimate).
   unconfirmChargePricing: (id: string) => api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/unconfirm`, null),
+  // Confirm many detected prices at once, each at the price shown: all or nothing (409 and nothing written).
+  confirmAllCharges: (charges: { id: string; price_per_kwh: number }[]) => api.post<{ batch: string; done: number }>("/api/charges/confirm-all", { charges }),
+  // Undo of that whole step; `left` were changed since and stay as they are.
+  undoConfirmAll: (batch: string) => api.post<{ undone: number; left: number }>("/api/charges/confirm-all/undo", { batch }),
   // `until` is required on purpose: the server downsamples explicit
   // windows only, so an open-ended request would thin an old session
   // across its whole span up to now.
@@ -2294,7 +2300,7 @@ export type RestoreProgress = {
 
 // History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
 // have their own two endpoints, the other apps share theirs.
-export type ImportSource = "electrafi" | "tezlab" | "abrp";
+export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
