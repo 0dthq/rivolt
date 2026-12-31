@@ -19,6 +19,8 @@ import { drivesAllQuery } from "../lib/activityLists";
 import { chargerWarning, ChargerWarning } from "./LiveFacts";
 
 const SAME_PLACE_M = 200;
+// One array for "nothing read yet", so what is memoised on a charge's samples stays put between renders.
+const NO_SAMPLES: never[] = [];
 const DC_KW = 25;
 // The ring's end with no earlier charge here: a fast charger's power for these trucks, and the most the onboard charger takes.
 const DC_TOP_KW = 220;
@@ -198,8 +200,8 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const picked = earlier.slice(0, EARLIER);
   const wanted = [...(open ? [open] : []), ...(dc ? picked : [])];
   const read = useSamplesOf(vehicle.id, wanted, open?.ID ?? null);
-  const samplesOf = (id: string) => read[wanted.findIndex((c) => c.ID === id)]?.data ?? [];
-  const mine = open ? samplesOf(open.ID) : [];
+  const samplesOf = (id: string) => read[wanted.findIndex((c) => c.ID === id)]?.data ?? NO_SAMPLES;
+  const mine = open ? samplesOf(open.ID) : NO_SAMPLES;
   const current = useMemo(() => powerCurve(mine), [mine]);
   const before = picked.map((c) => ({ charge: c, points: powerCurve(samplesOf(c.ID)) })).filter((e) => e.points.length > 1);
   const powers = mine.map((p) => p.ChargerPowerKW).filter((p) => p > 0);

@@ -58,7 +58,7 @@ describe("the first minute of a drive", () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ started_at: "2026-11-13T11:00:00Z", max_speed_mph: 50, efficiency: { km: { size: 1, values: [4.1] } } } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ pack_temp_avg_c: 20, heading_deg: 270, altitude_m: 610 } as Partial<VehicleState>)} />);
     expect(await tile("efficiency")).toContain("0 to 8 km/kWh");
-    expect(await tile("speed")).toBe("80km/hSpeed0 to 160 km/hmark: this drive\'s top 80");
+    expect(await tile("speed")).toBe("80km/hSpeed0 to 160 km/hmark: this drive's top 80");
     expect(await tile("battery-temp")).toContain("-20 to 60°C");
     expect(await tile("compass")).toBe("NWHeading270° · 610 m"); // the dial's own N, then the reading
   });
