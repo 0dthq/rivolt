@@ -29,10 +29,11 @@ private struct FakeGateway: StoreGateway {
 final class StorePurchasingTests: XCTestCase {
     private let user = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
-    private func make(_ log: Log, gateway: FakeGateway, serverAccepts: Bool = true) -> StorePurchasing {
+    private func make(_ log: Log, gateway: FakeGateway, serverAccepts: Bool = true, refusal: Error? = nil) -> StorePurchasing {
         struct Refused: Error {}
         return StorePurchasing(gateway: gateway, productIDs: ["p.month", "p.year", "p.week"], accountToken: user,
                                report: { [log] s in
+                                   if let refusal { throw refusal }
                                    if !serverAccepts { throw Refused() }
                                    log.reported.append(s)
                                },
@@ -40,7 +41,7 @@ final class StorePurchasingTests: XCTestCase {
     }
 
     private func purchased(_ log: Log) -> (StoreProduct) -> StoreOutcome {
-        { p in .purchased(StoreTransaction(signed: "jws-\(p.id)", finish: { [log] in log.finished.append("jws-\(p.id)") })) }
+        { p in .purchased(StoreTransaction(signed: "jws-\(p.id)", account: nil, finish: { [log] in log.finished.append("jws-\(p.id)") })) }
     }
 
     func testTheYearlyAndMonthlyProductsAreToldApartByPeriod() {
@@ -237,5 +238,22 @@ final class StorePurchasingTests: XCTestCase {
         let log = Log()
         try await make(log, gateway: FakeGateway(log: log)).confirmUpdate(theirs(log, account: nil))
         XCTAssertEqual(log.reported, ["jws-theirs"])
+    }
+
+    func testASubscriptionTheServerHoldsForAnotherAccountSaysSo() async {
+        // This account's own token, and the server still answers 409: the Apple subscription is linked to another account.
+        let log = Log()
+        let p = make(log, gateway: FakeGateway(log: log), refusal: APIError.server(status: 409, message: "conflict"))
+        let error = await thrown { try await p.confirmUpdate(theirs(log, account: user)) }
+        XCTAssertEqual(error, .otherAccount)
+        XCTAssertEqual(log.finished, [])
+    }
+
+    func testARefusedTransactionWithNoTokenIsNotCalledAnotherAccounts() async {
+        let log = Log()
+        let p = make(log, gateway: FakeGateway(log: log), refusal: APIError.server(status: 400, message: "invalid"))
+        let error = await thrown { try await p.confirmUpdate(theirs(log, account: nil)) }
+        XCTAssertEqual(error, .notConfirmed)
+        XCTAssertEqual(log.finished, [])
     }
 }

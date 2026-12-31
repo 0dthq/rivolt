@@ -17,7 +17,7 @@ struct StoreProduct: Equatable {
 struct StoreTransaction {
     let signed: String
     /// The `appAccountToken` in the transaction. nil for a purchase made without one (an offer code): that is still sent to the server.
-    var account: UUID? = nil
+    let account: UUID?
     let finish: @Sendable () async -> Void
 }
 
@@ -114,7 +114,10 @@ struct StorePurchasing: ProPurchasing {
     /// Server first, then finish: a transaction is finished only once the server has it.
     private func confirm(_ t: StoreTransaction) async throws {
         if let account = t.account, account != accountToken { throw StoreError.otherAccount }
-        do { try await report(t.signed) } catch { throw StoreError.notConfirmed }
+        do { try await report(t.signed) }
+        // 409: the server already holds this subscription for another account (the plan was changed or renewed while signed in here).
+        catch APIError.server(status: 409, message: _, retryAfter: _) { throw StoreError.otherAccount }
+        catch { throw StoreError.notConfirmed }
         await t.finish()
         await onChange()
     }
