@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { backend, type Vehicle, type VehicleState } from "../lib/api";
 import { LiveStillView } from "./LiveStill";
 
-const vehicle = { id: "v", model: "R1S" } as Vehicle;
+const images = ["side", "three-quarter"].flatMap((placement) => ["dark", "light"].map((design) => ({ url: `https://pictures.invalid/${placement}_${design}.webp`, placement, design, size: "large" })));
+const vehicle = { id: "v", model: "R1S", images } as Vehicle;
 const silent = {
   at: "2026-01-01T00:00:00Z", charger_state: "", charger_status: "", charge_port_state: "", charger_power_kw: 0, charge_target_pct: 0,
   remote_charging_available: "", charging_disabled_all: "", charger_derate_status: "", charging_time_estimation_validity: "", time_to_end_mins: 0, trip_target_soc_pct: 0,
@@ -17,12 +18,12 @@ const silent = {
   ota_current_version: "", ota_available_version: "", ota_status: "", ota_install_progress: 0, power_state: "", gear: "", drive_mode: "", heading_deg: 0, altitude_m: 0, active_driver_name: "",
 } as unknown as VehicleState;
 
-function show(over: Partial<VehicleState>, charging: ReactNode = null) {
+function show(over: Partial<VehicleState>, charging: ReactNode = null, truck: Partial<Vehicle> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={charging} />
+        <LiveStillView vehicle={{ ...vehicle, ...truck }} state={{ ...silent, ...over } as VehicleState} charging={charging} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -46,7 +47,7 @@ describe("the Live page while parked", () => {
   it("marks what is open on the truck and names it, with the tires under the wheels", () => {
     show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
     expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, a window · Unlocked");
-    expect(screen.getByTestId("live-open-names").textContent).toBe("Front left windowFrunk");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("FrunkFront left window");
     expect(screen.getByTestId("live-open-front-window")).toBeTruthy();
     expect(screen.getByTestId("live-open-frunk")).toBeTruthy();
     expect(screen.queryByTestId("live-open-front-door")).toBeNull();
@@ -74,22 +75,71 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-open-names").textContent).toBe("Rear left door, rear right window");
   });
 
-  it("turns the truck round only when what is open is all on the left", () => {
-    const open = { closures_unreported: [], locked: true, doors_closed: false };
-    show({ ...open, closures_open: 1 << 12 });
-    expect(screen.getByTestId("live-left-side")).toBeTruthy();
+  it("draws on the owner's own side picture, in the page's theme, and names a right door without turning it round", () => {
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 11 });
+    const picture = screen.getByTestId("live-truck-picture");
+    expect(picture.getAttribute("src")).toBe("https://pictures.invalid/side_dark.webp");
+    expect(picture.className).not.toContain("scale-x");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Front right door");
+    expect(screen.getByTestId("live-open-front-door")).toBeTruthy();
     cleanup();
-    show({ ...open, closures_open: (1 << 12) | (1 << 13) });
-    expect(screen.queryByTestId("live-left-side")).toBeNull();
-    cleanup();
+    document.documentElement.setAttribute("data-theme", "light");
     show({ closures_unreported: [], locked: true, frunk_closed: false });
-    expect(screen.queryByTestId("live-left-side")).toBeNull();
+    expect(screen.getByTestId("live-truck-picture").getAttribute("src")).toBe("https://pictures.invalid/side_light.webp");
+    document.documentElement.removeAttribute("data-theme");
+  });
+
+  it("gives plain rows and no drawing when there is no side picture or it does not load", () => {
+    const over = { closures_unreported: [], locked: true, frunk_closed: false, tire_pressure_fl_bar: 2.9 };
+    for (const truck of [{ images: undefined }, { images: images.filter((i) => i.placement !== "side") }]) {
+      show(over, null, truck);
+      expect(screen.getByTestId("live-truck-rows").textContent).toBe("Front tires, psiL 42FrunkOpen");
+      for (const id of ["live-truck-view", "live-truck-picture"]) expect(screen.queryByTestId(id)).toBeNull();
+      cleanup();
+    }
+    show(over);
+    fireEvent.error(screen.getByTestId("live-truck-picture"));
+    expect(screen.getByTestId("live-truck-rows").textContent).toContain("FrunkOpen");
+    expect(screen.queryByTestId("live-truck-view")).toBeNull();
+  });
+
+  it("only names the parts of a model whose picture was not measured", () => {
+    show({ closures_unreported: [], locked: true, frunk_closed: false, tonneau_closed: false, tire_pressure_fl_bar: 2.9 }, <p>session</p>, { model: "R1T" });
+    // Its tire figures are a row under the picture, not set by where its wheels might be.
+    expect(screen.getByTestId("live-tires").textContent).toBe("Front tires, psiL 42");
+    expect(screen.getByTestId("live-tires").querySelector("[style]")).toBeNull();
+    expect(screen.getByTestId("live-open-names").textContent).toBe("FrunkTonneau");
+    for (const id of ["live-open-frunk", "live-open-tonneau", "live-charge-port"]) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it("lists what is known to be closed when the tailgate is never reported, locked or not", () => {
+    const shut = { closures_unreported: ["tailgate"], window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" };
+    show({ ...shut, locked: true });
+    expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate, windows closed · Locked");
+    cleanup();
+    show({ ...shut, locked: false });
+    expect(screen.getByTestId("live-problems").textContent).toBe("Unlocked");
+    expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate, windows closed");
+    cleanup();
+    // A tailgate that is reported open still shows.
+    show({ ...shut, closures_unreported: [], locked: false, tailgate_closed: false });
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Tailgate");
+    expect(screen.queryByTestId("live-closures")).toBeNull();
+  });
+
+  it("puts a small sign at the charge port while charging, and no bolt over the truck", () => {
+    show({ closures_unreported: [], locked: true }, <p>session</p>);
+    expect(screen.getByTestId("live-charge-port")).toBeTruthy();
+    cleanup();
+    show({ closures_unreported: [], locked: true });
+    expect(screen.queryByTestId("live-charge-port")).toBeNull();
   });
 
   it("names only the rear parts the model has, and marks an R1S tailgate", () => {
     show({ closures_unreported: [], locked: true, tailgate_closed: false, tonneau_closed: false });
     expect(screen.getByTestId("live-problems").textContent).toBe("Open: tailgate");
     expect(screen.getByTestId("live-open-names").textContent).toBe("Tailgate");
+    expect(screen.getByTestId("live-open-tailgate")).toBeTruthy();
     cleanup();
     show({ closures_unreported: [], locked: true, window_front_left_closed: "ajar", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
     expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate, tailgate closed · Locked");
@@ -99,13 +149,6 @@ describe("the Live page while parked", () => {
     show({ closures_unreported: [], locked: true, closures_complete: true, tonneau_closed: false, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
     expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
     expect(screen.queryByTestId("live-problems")).toBeNull();
-  });
-
-  it("keeps the frunk's name clear of the charging bolt", () => {
-    show({ closures_unreported: [], locked: true, frunk_closed: false }, <p>session</p>);
-    const name = screen.getByTestId("live-open-names").querySelector("text")!;
-    // The bolt ends at 312 of the drawing's 400 units; a character of the name is about 6.5 wide.
-    expect(Number(name.getAttribute("x")) - ("Frunk".length * 6.5) / 2).toBeGreaterThan(312);
   });
 
   it("reads only the known words as on, and warns only on known bad ones", () => {
