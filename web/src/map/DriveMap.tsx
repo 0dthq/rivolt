@@ -57,7 +57,7 @@ export function DriveMap({
   stops?: { lat: number; lon: number; label: string }[];
   // The share of the drawn route that stands for no recorded position (filled from roads, or unknown), once the road match is in; 0 before.
   onFilledShare?: (share: number) => void;
-  // A merged round trip's legs, there or back: each is drawn in its way's lane with arrows (points carry `leg`). Memoise: a new array rebuilds the map.
+  // A merged round trip's legs, or a single loop drive's halves, there or back: each is drawn in its way's lane with arrows (points carry `leg`). Memoise: a new array rebuilds the map.
   ways?: ("out" | "back")[];
 }) {
   const onFilledShareRef = useRef(onFilledShare);
@@ -176,7 +176,7 @@ export function DriveMap({
         const own = latlngs.slice(first + at[0], first + at[at.length - 1] + 1);
         return [{ way, leg, gaps: [], track: [...(head ? [latlngs[0]] : []), ...own, ...(tail ? [latlngs[latlngs.length - 1]] : [])], idx: [...(head ? [at[0]] : []), ...at, ...(tail ? [at[at.length - 1]] : [])], bare: [] }];
       });
-      if (lanesOf.length < 2 || !hasSpread || lanesOf.some((l) => l.track.length < 2)) lanesOf = [];
+      if (lanesOf.length < Math.min(2, ways?.length ?? 2) || !hasSpread || lanesOf.some((l) => l.track.length < 2)) lanesOf = [];
       // The lanes as last laid: in screen px for placing the labels, and as places for hover, which must hold after a drag.
       let laid: Px[][] = [];
       let laidAt: [number, number][][] = [];
@@ -389,6 +389,13 @@ export function DriveMap({
         Promise.all(lanesOf.map((l) => snapToRoads(pinned(l), ac.signal))).then((plans) => {
           if (ac.signal.aborted || mapRef.current !== map) return;
           let filled = 0, all = 0;
+          // A split drive's halves hold the turning point both (the same fix, at the same place): they are joined again after each is matched.
+          // Legs that lie apart are never joined: nothing was recorded between them.
+          const turned = lanesOf.map((l, n) => {
+            if (n === 0) return false;
+            const a = valid[lanesOf[n - 1].idx[lanesOf[n - 1].idx.length - 1]], b = valid[l.idx[0]];
+            return a.t === b.t && a.lat === b.lat && a.lon === b.lon;
+          });
           lanesOf = lanesOf.map((l, n) => {
             const plan = plans[n];
             const road = plan && plan.parts.length > 0 ? matched(plan, [...new Set(l.idx)]) : null;
@@ -397,6 +404,11 @@ export function DriveMap({
             all += cum[cum.length - 1] ?? 0;
             filled += (cum[cum.length - 1] ?? 0) * (plan?.filledShare ?? 0);
             return next;
+          });
+          lanesOf.forEach((l, n) => {
+            if (!turned[n]) return;
+            const end = lanesOf[n - 1].track[lanesOf[n - 1].track.length - 1];
+            lanesOf[n] = { ...l, track: [end, ...l.track], idx: [l.idx[0], ...l.idx], bare: [false, ...l.bare] };
           });
           onFilledShareRef.current?.(all > 0 ? filled / all : 0);
           if (styleReady) draw();

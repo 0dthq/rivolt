@@ -1,11 +1,17 @@
 // A round trip's two lanes: hover picks the leg of the lane under the pointer, wherever the map has been dragged.
 import { render, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ ml: undefined as unknown }));
+const h = vi.hoisted(() => ({ ml: undefined as unknown, valhalla: "" }));
+// The road match, when it is on, puts each leg a little to one side, as two separate matches may.
+let matches = 0;
+vi.mock("./snap", async (a) => ({ ...(await a<typeof import("./snap")>()), snapToRoads: async (pts: { lat: number; lon: number }[]) => {
+  const off = matches++ % 2 ? -0.0002 : 0.0002;
+  return { parts: [{ kind: "matched", coords: pts.map((p) => [p.lat + off, p.lon]) }], filledShare: 0 };
+} }));
 vi.mock("./loader", () => ({ loadMapLibre: () => Promise.resolve(h.ml) }));
 vi.mock("./webgl", () => ({ webglAvailable: () => true }));
 vi.mock("./ways", async (a) => ({ ...(await a<typeof import("./ways")>()), addArrow: () => {} }));
-vi.mock("../lib/config", () => ({ ensureConfig: () => Promise.resolve(), tilesPMTilesURL: () => "/t.pmtiles", tilesGlyphsURL: () => "/g/{fontstack}/{range}.pbf", tilesDEM: () => ({ url: "/d/{z}/{x}/{y}.png", minZoom: 3, maxZoom: 10 }), valhallaBase: () => "", useDesignPreview: () => false }));
+vi.mock("../lib/config", () => ({ ensureConfig: () => Promise.resolve(), tilesPMTilesURL: () => "/t.pmtiles", tilesGlyphsURL: () => "/g/{fontstack}/{range}.pbf", tilesDEM: () => ({ url: "/d/{z}/{x}/{y}.png", minZoom: 3, maxZoom: 10 }), valhallaBase: () => h.valhalla, useDesignPreview: () => false }));
 import { DriveMap } from "./DriveMap";
 class M {
   static last: M; hs: Record<string, ((e?: unknown) => void)[]> = {}; pan = [0, 0]; src = new Map<string, unknown>(); lay = new Set<string>();
@@ -15,7 +21,7 @@ class M {
   fire(e: string, a?: unknown) { for (const f of this.hs[e] ?? []) f(a); }
   addControl(c: { onAdd?: (m: unknown) => HTMLElement }) { if (c.onAdd) document.body.appendChild(c.onAdd(this)); }
   setPaintProperty() {} setLayoutProperty() {} getStyle() { return { layers: [] }; } hasImage() { return true; } addImage() {} removeImage() {}
-  addSource(id: string) { this.src.set(id, { setData() {} }); } getSource(id: string) { return this.src.get(id); }
+  addSource(id: string, o: { data?: unknown } = {}) { const s = { data: o.data, setData(d: unknown) { s.data = d; } }; this.src.set(id, s); } getSource(id: string) { return this.src.get(id); }
   addLayer(l: { id: string }) { this.lay.add(l.id); } getLayer(id: string) { return this.lay.has(id) ? {} : undefined; } removeLayer() {}
   setStyle() {} jumpTo() {} fitBounds() {} resize() {} triggerRepaint() {} queryRenderedFeatures() { return []; } getContainer() { return document.body; } remove() {}
   project(p: [number, number] | { lng: number; lat: number }) { const [x, y] = Array.isArray(p) ? p : [p.lng, p.lat]; return { x: x * 1e5 + this.pan[0], y: -y * 1e5 + this.pan[1] }; }
@@ -39,3 +45,33 @@ async function hover(pan: [number, number]) {
 }
 it("hover on the way back, map not moved", async () => { expect(await hover([0, 0])).toEqual([[2150]]); });
 it("hover on the way back after a 100 px drag", async () => { expect(await hover([0, 100])).toEqual([[2150]]); });
+it("one way only (a loop that shares no road): one line on the road itself, with arrows", async () => {
+  const r = render(<DriveMap points={out} ways={["out"]} />);
+  await waitFor(() => expect(M.last?.lay.has("rivolt-way-arrows")).toBe(true));
+  expect(M.last.lay.has("rivolt-way-line-1")).toBe(false);
+  const drawn = M.last.src.get("rivolt-way-0") as { data: { features: { geometry: { coordinates: [number, number][] } }[] } };
+  for (const [, lat] of drawn.data.features[0].geometry.coordinates) expect(lat).toBeCloseTo(0.00001, 6);
+  r.unmount();
+});
+it("a split drive's two halves still meet at the turn once each is matched to the roads", async () => {
+  h.valhalla = "/valhalla";
+  const turn = out[out.length - 1];
+  const r = render(<DriveMap points={[...out, { ...turn, leg: 1 }, ...back.slice(1)]} ways={["out", "back"]} />);
+  const line = (i: number) => (M.last?.src.get(`rivolt-way-${i}`) as { data: { features: { geometry: { coordinates: [number, number][] } }[] } }).data.features[0].geometry.coordinates;
+  await waitFor(() => expect(line(0)[0][1]).toBeGreaterThan(0.0001)); // the matched lines are on the map
+  const [end, start] = [line(0)[line(0).length - 1], line(1)[0]];
+  expect(start[0]).toBeCloseTo(end[0], 6);
+  expect(start[1]).toBeCloseTo(end[1], 6);
+  r.unmount();
+  h.valhalla = "";
+});
+it("two legs with no times that lie apart are not joined after the match: nothing was recorded between them", async () => {
+  h.valhalla = "/valhalla";
+  const bare = [...out, ...back].map(({ lat, lon, leg }) => ({ lat, lon, leg }));
+  const r = render(<DriveMap points={bare} ways={["out", "back"]} />);
+  const line = (i: number) => (M.last?.src.get(`rivolt-way-${i}`) as { data: { features: { geometry: { coordinates: [number, number][] } }[] } }).data.features[0].geometry.coordinates;
+  await waitFor(() => expect(Math.abs(line(0)[0][1])).toBeGreaterThan(0.0001));
+  expect(line(1)[0][1]).toBeGreaterThan(0.0005); // the second leg still starts on its own road, not at the first one's end
+  r.unmount();
+  h.valhalla = "";
+});
