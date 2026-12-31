@@ -35,6 +35,7 @@ import (
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/samples"
+	"github.com/apohor/rivolt/internal/soc"
 )
 
 // sampleBatchSize is the number of raw samples we buffer before writing
@@ -668,7 +669,7 @@ func deriveDrive(id, vehicleID string, snaps []snapshot, packKWh float64) drives
 	// Pack-side energy from SoC delta × usable pack capacity. ElectraFi
 	// doesn't record a drive-energy column, so this is the best proxy.
 	var energy float64
-	if socUsed := first.batteryLevel - last.batteryLevel; socUsed > 0 && packKWh > 0 {
+	if socUsed := soc.Change(last.batteryLevel, first.batteryLevel); socUsed > 0 && packKWh > 0 {
 		energy = socUsed / 100.0 * packKWh
 	}
 	return drives.Drive{
@@ -734,7 +735,7 @@ func deriveCharge(id, vehicleID string, snaps []snapshot, packKWh float64) charg
 	// data), so the average *is* the peak — the charger delivers a
 	// steady ~7.5 kW for hours.
 	if maxEnergy == 0 && maxPower == 0 && packKWh > 0 {
-		dSoC := last.batteryLevel - first.batteryLevel
+		dSoC := soc.Change(first.batteryLevel, last.batteryLevel)
 		if dSoC > 0 {
 			maxEnergy = dSoC / 100.0 * packKWh
 		}

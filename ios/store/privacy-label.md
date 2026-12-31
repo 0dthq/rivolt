@@ -6,9 +6,9 @@ What the owner enters under App Store Connect > the app > App Privacy. Nothing h
 
 **Yes.**
 
-## Step 2: data types (tick these nine, nothing else)
+## Step 2: data types (tick these ten, nothing else)
 
-For every row except Product Interaction: **Linked to the user: Yes. Used for tracking: No. Purpose: App Functionality only** (do not tick Analytics, Product Personalization, Developer's Advertising, Third-Party Advertising or Other Purposes). For Product Interaction: **Linked: Yes. Tracking: No. Purpose: Analytics only.**
+For every row except Product Interaction and Advertising Data: **Linked to the user: Yes. Used for tracking: No. Purpose: App Functionality only** (do not tick Analytics, Product Personalization, Developer's Advertising, Third-Party Advertising or Other Purposes). For Product Interaction and Advertising Data: **Linked: Yes. Tracking: No. Purpose: Analytics only.**
 
 | App Store Connect category | Data type | Purpose | What it is in Rivolt |
 |---|---|---|---|
@@ -20,6 +20,7 @@ For every row except Product Interaction: **Linked to the user: Yes. Used for tr
 | Financial Info | Other Financial Info | App Functionality | the cost of each charge |
 | Other Data | Other Data Types | App Functionality | vehicle id, battery, tire and other truck readings |
 | Usage Data | Product Interaction | Analytics | the app or web client and sign-up source an account was created from, and which client it was last seen on (recorded since web v1.5.15); used to count active users per client |
+| Usage Data | Advertising Data | Analytics | whether an account made in the iPhone app came from one of our Apple ads, with Apple's campaign and keyword numbers; no advertising ID |
 | Purchases | Purchase History | App Functionality | Apple's record of a Pro purchase (transaction id, product, dates, renewal state), kept with the account to apply Pro |
 
 Everything else is **not collected**: no Health, Browsing History, Search History, Contacts, Photos or Videos, Audio, Diagnostics (no crash or performance data leaves the app), Payment Info (Apple takes the payment; Rivolt never sees a card, billing address or bank details), Sensitive Info, User Content, or Coarse Location from the phone.
@@ -43,5 +44,5 @@ Everything else is **not collected**: no Health, Browsing History, Search Histor
 
 ## Check before pressing Publish
 
-- The label shows nine data types, all "Linked to You", none "Used to Track You".
+- The label shows ten data types, all "Linked to You", none "Used to Track You".
 - Nothing about sign-in on the website changed the app's manifest: if `PrivacyInfo.xcprivacy` gains a data type, this sheet and the label change together.

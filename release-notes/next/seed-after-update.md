@@ -1,0 +1,1 @@
+- After an update of Rivolt, a truck's current state is asked for again when the first try was held back, so its live view is complete sooner.

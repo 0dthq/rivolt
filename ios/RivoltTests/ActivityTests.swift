@@ -329,6 +329,8 @@ final class ActivityWordingTests: XCTestCase {
         XCTAssertEqual(ActivityLogic.chargeTitle(try XCTUnwrap(byID["chg-legacy-1"])), "Charge")
         XCTAssertEqual(ActivityLogic.levelChange(start: 79, end: 80), "79→80%")
         XCTAssertNil(ActivityLogic.levelChange(start: 0, end: 80))
+        XCTAssertEqual(ActivityLogic.levelDelta(from: 0, to: 80), 0)
+        XCTAssertEqual(ActivityLogic.levelDelta(from: 30, to: 80), 50)
         XCTAssertEqual(ActivityLogic.shortDuration(26 * 60), "26m")
         XCTAssertEqual(ActivityLogic.shortDuration(3 * 3600 + 32 * 60), "3h 32m")
         let t = ActivityLogic.timeRange(start: at("2026-10-21T19:48:00Z"), end: at("2026-10-21T20:14:00Z"), calendar: utc)

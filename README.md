@@ -462,7 +462,7 @@ session token in the iPhone Keychain. Signing out removes it, and you can revoke
 The iPhone app is read-only: it never sends anything to your
 truck.
 
-If you run your own server, "Other server" on the sign-in screen accepts an
+If you run your own server, "Use your own server" on the first screen accepts an
 https address and checks that it is a Rivolt server; your server turns app
 sign-in on with `RIVOLT_APP_CALLBACK_URL=rivolt://auth`. Notifications from the
 App Store build come only from rivolt.dev, since they need Rivolt's own Apple key.

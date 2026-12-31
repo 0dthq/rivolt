@@ -82,7 +82,7 @@ struct ChargeInsights: Equatable {
         // The samples' own count of the time above 0 kW; the row's ActiveSeconds when there are none to count.
         if active == 0, let a = row?.activeSeconds, a > 0 { active = a }
 
-        let gained = max(0, charge.endSocPct - charge.startSocPct)
+        let gained = max(0, ActivityLogic.levelDelta(from: charge.startSocPct, to: charge.endSocPct))
         let hours = totalSec / 3600
         let miles = row?.milesAdded.flatMap { $0 > 0 ? $0 : nil }
         let thermal = row?.thermalKwh.flatMap { $0 >= 0 ? $0 : nil }

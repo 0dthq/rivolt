@@ -124,7 +124,7 @@ function mergeChain(chain: Drive[]): Drive {
       wDur += dur;
     }
     if (d.DistanceMi > 0.1) {
-      const socDropped = d.StartSoCPct > d.EndSoCPct;
+      const socDropped = !d.StartSoCPct || !d.EndSoCPct || d.StartSoCPct > d.EndSoCPct; // an unknown level may have dropped
       if (d.EnergyUsedKWh > 0) totalEnergy += d.EnergyUsedKWh;
       else if (socDropped) allHaveEnergy = false;
       if (d.estimated_cost != null) totalCost += d.estimated_cost;

@@ -1,0 +1,4 @@
+- Money's comparison with last month no longer names a day last month didn't have, such as November 31.
+- iPhone: the demo no longer marks features with "Pro" labels.
+- iPhone: "What's included" no longer lists a free tier.
+- iPhone: The connect step now says plainly that the app only reads: it can't unlock or control your truck.

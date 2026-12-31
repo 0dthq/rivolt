@@ -20,9 +20,18 @@ struct LiveSession: Decodable, Equatable {
     /// Our estimate from the home rate, only when Rivian reported no price.
     let estimatedCost: Double?
     let estimatedCurrency: String?
+    /// Where the charger's energy went so far, the truck's own breakdown (0 without one).
+    var packKwh: Double = 0
+    var thermalKwh: Double = 0
+    var outletsKwh: Double = 0
+    var systemKwh: Double = 0
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        packKwh = try c.decodeIfPresent(Double.self, forKey: .packKwh) ?? 0
+        thermalKwh = try c.decodeIfPresent(Double.self, forKey: .thermalKwh) ?? 0
+        outletsKwh = try c.decodeIfPresent(Double.self, forKey: .outletsKwh) ?? 0
+        systemKwh = try c.decodeIfPresent(Double.self, forKey: .systemKwh) ?? 0
         active = try c.decodeIfPresent(Bool.self, forKey: .active) ?? false
         timeElapsedSeconds = try c.decodeIfPresent(Double.self, forKey: .timeElapsedSeconds) ?? 0
         timeRemainingSeconds = try c.decodeIfPresent(Double.self, forKey: .timeRemainingSeconds) ?? 0
@@ -62,7 +71,7 @@ struct LiveSession: Decodable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case active, timeElapsedSeconds, timeRemainingSeconds, powerKw, kilometersChargedPerHour, rangeAddedKm
         case totalChargedEnergyKwh, socPct, currentPrice, currentCurrency, isFreeSession, isRivianCharger
-        case estimatedCost, estimatedCurrency
+        case estimatedCost, estimatedCurrency, packKwh, thermalKwh, outletsKwh, systemKwh
     }
 }
 

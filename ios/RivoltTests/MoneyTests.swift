@@ -146,6 +146,18 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertNil(none.delta)
     }
 
+    func testTheComparisonNeverNamesADayThePreviousMonthDoesNotHave() throws {
+        let cur = try edited(LedgerMonth.self, "ledger_monthly") { o in
+            o["period"] = "2026-10"
+            o["is_current_month"] = true
+            o["range"] = ["start": "2026-10-01T05:00:00Z", "end": "2026-11-01T05:00:00Z"]
+            o["first_activity_at"] = "2026-10-01T06:00:00Z"
+        }
+        let st = MoneyStatement(month: cur, months: try summary().months, previous: try month(), toConfirm: nil,
+                                now: at("2026-10-31T17:00:00Z"), calendar: chicago(), metric: false)
+        XCTAssertEqual(st.deltaLabel, "September 1–30")
+    }
+
     func testAPreviousMonthWithPartOfItsDaysIsNotCompared() throws {
         // September's data starts on the 4th: a past month against it says nothing true.
         let oct = try edited(LedgerMonth.self, "ledger_monthly") { o in o["period"] = "2026-10" }

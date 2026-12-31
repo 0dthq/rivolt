@@ -73,7 +73,7 @@ var starters = map[string]starter{
 	// Replay only: bring this pod's Redis client up when its first ping at boot was refused.
 	"replay_redis_retry":   {kind: startAlways, single: singleEveryPod, by: "this pod's own Redis client"},
 	"live_keys_poll":       {kind: startAlways, single: singleEveryPod, by: "the pod's own list, read from its own mounted file", onAdmin: true},
-	"deploy_config_report": {kind: startAlways, single: singleEveryPod, by: "writes of this pod's own row, keyed by its pod name: once at boot, then a heartbeat", onAdmin: true},
+	"deploy_config_report": {kind: startAlways, single: singleEveryPod, by: "writes of this pod's own row, keyed by its pod name: once at boot, then a heartbeat, and at shutdown that it stopped", tracked: true, onAdmin: true},
 	"flags_poll":           {kind: startAlways, single: singleEveryPod, by: "an in-memory snapshot of the flags table", onAdmin: true},
 	"settings_sync":        {kind: startAlways, single: singleEveryPod, by: "an in-memory copy of the settings", tracked: true, onAdmin: true},
 	"account_sync":         {kind: startAlways, single: singleEveryPod, by: "this pod's copy of each Rivian account", tracked: true, onAdmin: true},

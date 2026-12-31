@@ -50,6 +50,10 @@ func TestHistoryImportOwnCSV(t *testing.T) {
 	if n := e.count(stored, e.uid); n != 2 {
 		t.Fatalf("drives stored = %d", n)
 	}
+	// The file had no battery columns: nothing is saved for them, not 0%.
+	if n := e.count(stored+` AND start_soc_pct IS NULL AND end_soc_pct IS NULL`, e.uid); n != 2 {
+		t.Errorf("drives stored without a battery level = %d", n)
+	}
 	var id string
 	if err := e.pool.QueryRow(`SELECT id FROM imports WHERE user_id = $1`, e.uid).Scan(&id); err != nil {
 		t.Fatal(err)

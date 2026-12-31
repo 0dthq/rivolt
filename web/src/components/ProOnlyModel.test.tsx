@@ -119,7 +119,7 @@ describe("PlanCard and PlanNotice", () => {
 
   it("a grandfathered free account sees today's free card and no banner", async () => {
     const { container } = renderWith(grandfathered, <><PlanCard /><PlanNotice /></>);
-    expect(await screen.findByText(/Recording, alerts, the last 6 months and the full export, always\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Recording, alerts, the last 6 months and the full export\./)).toBeInTheDocument();
     expect(container.querySelector("[data-plan-notice]")).toBeNull();
   });
 });

@@ -37,6 +37,8 @@ struct ChargeCurveView: View {
     var calendar: Calendar = .current
     /// °C rather than °F (the view shows only temperatures in this unit): the account's temperature unit by default.
     var metric: Bool = DisplayUnits.celsius
+    /// The chart alone, without the chips and the touch readout (the Live page).
+    var plain = false
 
     @State private var showBattery = true
     @State private var showPower = true
@@ -47,7 +49,8 @@ struct ChargeCurveView: View {
 
     /// The two temperature overlays start hidden, as on the web; a test can start them shown.
     init(series: ChargeCurve.Series, startPct: Double, endPct: Double, peakKw: Double, calendar: Calendar = .current,
-         metric: Bool = DisplayUnits.celsius, showPack: Bool = false, showOutside: Bool = false) {
+         metric: Bool = DisplayUnits.celsius, showPack: Bool = false, showOutside: Bool = false, plain: Bool = false) {
+        self.plain = plain
         self.series = series
         self.startPct = startPct
         self.endPct = endPct
@@ -81,12 +84,21 @@ struct ChargeCurveView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            readout
-            chips
-            chart
-            note
+            if plain {
+                ThemeFlow(spacing: 12, rowSpacing: 4) {
+                    legend("Battery", batteryColor)
+                    if hasPower { legend("Power", powerColor) }
+                }
+                // No touches on this one: the chart's selection gesture would hold the page still under the finger.
+                chart.allowsHitTesting(false)
+            } else {
+                readout
+                chips
+                chart
+                note
+            }
         }
-        .padding(4 * Theme.unit)
+        .padding(plain ? 0 : 4 * Theme.unit)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -113,6 +125,13 @@ struct ChargeCurveView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func legend(_ label: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(label).themeText(.caption, color: Theme.textSecondary)
+        }
     }
 
     private func pill(_ label: String, _ color: Color, _ value: String) -> some View {

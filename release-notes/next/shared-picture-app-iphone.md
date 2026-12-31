@@ -1,0 +1,1 @@
+- iPhone: Shared pictures now say rivolt.dev/app at the bottom, where to get the app.

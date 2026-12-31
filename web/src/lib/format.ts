@@ -65,6 +65,11 @@ export function pct(v: number, digits = 0): string {
   return `${v.toFixed(digits)}%`;
 }
 
+// A battery level of 0 is unknown (an import without battery columns): never subtract from one.
+export function socChange(from: number | undefined, to: number | undefined): number {
+  return from && to ? to - from : 0;
+}
+
 // Humanise the raw chargingState value stored on Charge.FinalState.
 // Values come from ElectraFi / the Tesla API: "Complete",
 // "Disconnected", "Stopped", "Starting", "NoPower", "Charging",

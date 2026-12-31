@@ -303,7 +303,9 @@ function Statement({
   // New look: a month in progress is compared with the same days of the previous month, and a
   // previous month that only has part of its days of data is not compared at all.
   const sameDay = m.is_current_month && !!prev;
-  const dayN = new Date().getDate();
+  // Never past the previous month's last day: on December 31 the comparison is with November 1–30.
+  const [curYear, curMonth] = m.period.split("-").map(Number);
+  const dayN = Math.min(new Date().getDate(), new Date(curYear, curMonth - 1, 0).getDate());
   const prevFullQ = useQuery({
     queryKey: ["ledger", "monthly", prev?.period ?? "", "same-day"],
     queryFn: ({ signal }) => fetchLedgerMonth(prev!.period, { signal }),

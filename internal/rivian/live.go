@@ -333,7 +333,11 @@ type RateLimiter interface {
 // ErrRateLimited is returned by checkUpstream when the global
 // upstream token bucket is empty. Carries the retry-after so the
 // api layer can map it to a 503 Retry-After.
-type ErrRateLimited struct{ RetryAfter time.Duration }
+type ErrRateLimited struct {
+	RetryAfter time.Duration
+	// Sent: an earlier request of the same call had already reached Rivian (the resend after a csrf refresh was refused).
+	Sent bool
+}
 
 func (e *ErrRateLimited) Error() string {
 	return "rivian: rate limit exceeded; retry after " + e.RetryAfter.String()
@@ -670,7 +674,16 @@ func doGraphQL[T any](ctx context.Context, c *LiveClient, req graphQLRequest, ex
 	}
 	// retriedCSRF makes the inner call skip the heal path and mark on
 	// its own if it still fails.
-	return doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, c.authHeaders())
+	return afterSend(doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, c.authHeaders()))
+}
+
+// afterSend marks a limiter refusal of a resend: Rivian was already asked once.
+func afterSend[T any](out T, err error) (T, error) {
+	var rl *ErrRateLimited
+	if errors.As(err, &rl) {
+		rl.Sent = true
+	}
+	return out, err
 }
 
 // sessionHeaders reads the session headers under the client lock, for a call made
@@ -724,7 +737,7 @@ func doGraphQLDetached[T any](ctx context.Context, c *LiveClient, req graphQLReq
 	if fresh["a-sess"] == "" || fresh["csrf-token"] == "" {
 		return out, err
 	}
-	return doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, fresh)
+	return afterSend(doGraphQLAt[T](withRetriedCSRF(ctx), c, c.endpoint, req, fresh))
 }
 
 // forceRefreshCSRFLocked discards the current a-sess/csrf pair and mints

@@ -101,7 +101,6 @@ struct TripPlanView: View {
                             if editing, model.plan != nil {
                                 Button { editing = false } label: { Label { Text("Back to the map") } icon: { AppIconView(.map) } }.buttonStyle(ThemeSecondaryButtonStyle())
                             }
-                            ProNote(text: ProTagLogic.planning)
                             // An open trip is on the map screen, not repeated under the list; opening one (the one already open too) goes back to it.
                             DemoTripsList(model: demoTrips, plan: model, onOpened: { editing = false })
                         } else {
@@ -506,7 +505,6 @@ struct MultidaySections: View {
                     Button { model.focusedStop = nightIndex } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Night at \(o.name ?? "the stay")").themeText(.value, color: model.focusedStop == nightIndex ? Theme.accent : Theme.textPrimary)
-                            ProTag()
                             Text(TripPlanLogic.nightLine(o, of: day, next: trip.days.first { $0.index == day.index + 1 }))
                                 .themeText(.subline, color: Theme.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
@@ -661,7 +659,7 @@ struct PlanVsActualSection: View {
     @State private var model = PlanVsActualModel()
 
     var body: some View {
-        ThemeSection(title: "Plan vs actual", pro: true) {
+        ThemeSection(title: "Plan vs actual") {
             switch model.phase {
             case .idle, .loading:
                 HStack(spacing: 8) { ProgressView().tint(Theme.textSecondary); Text("Looking…").themeText(.value, color: Theme.textSecondary) }

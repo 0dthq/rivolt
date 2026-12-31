@@ -14,24 +14,32 @@ private struct FakeGateway: StoreGateway {
     var catalog = [StoreProduct(id: "p.month", period: .month), StoreProduct(id: "p.year", period: .year), StoreProduct(id: "p.week", period: .other)]
     var outcome: (StoreProduct) -> StoreOutcome = { _ in .cancelled }
     var restorableSigned: [String] = []
+    var restorableAccount: UUID?
+    var entitledAccounts: [UUID?] = []
+    var purchaseFails: Error?
 
     func products(ids: [String]) async throws -> [StoreProduct] { catalog.filter { ids.contains($0.id) } }
     func purchase(_ product: StoreProduct, appAccountToken: UUID) async throws -> StoreOutcome {
         log.tokens.append(appAccountToken)
+        if let purchaseFails { throw purchaseFails }
         return outcome(product)
     }
+    func entitled() async -> [StoreTransaction] {
+        entitledAccounts.map { StoreTransaction(signed: "jws-held", account: $0, finish: {}) }
+    }
     func restorable() async throws -> [StoreTransaction] {
-        restorableSigned.map { s in StoreTransaction(signed: s, finish: { [log] in log.finished.append(s) }) }
+        restorableSigned.map { s in StoreTransaction(signed: s, account: restorableAccount, finish: { [log] in log.finished.append(s) }) }
     }
 }
 
 final class StorePurchasingTests: XCTestCase {
     private let user = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
-    private func make(_ log: Log, gateway: FakeGateway, serverAccepts: Bool = true) -> StorePurchasing {
+    private func make(_ log: Log, gateway: FakeGateway, serverAccepts: Bool = true, refusal: Error? = nil) -> StorePurchasing {
         struct Refused: Error {}
         return StorePurchasing(gateway: gateway, productIDs: ["p.month", "p.year", "p.week"], accountToken: user,
                                report: { [log] s in
+                                   if let refusal { throw refusal }
                                    if !serverAccepts { throw Refused() }
                                    log.reported.append(s)
                                },
@@ -39,7 +47,7 @@ final class StorePurchasingTests: XCTestCase {
     }
 
     private func purchased(_ log: Log) -> (StoreProduct) -> StoreOutcome {
-        { p in .purchased(StoreTransaction(signed: "jws-\(p.id)", finish: { [log] in log.finished.append("jws-\(p.id)") })) }
+        { p in .purchased(StoreTransaction(signed: "jws-\(p.id)", account: nil, finish: { [log] in log.finished.append("jws-\(p.id)") })) }
     }
 
     func testTheYearlyAndMonthlyProductsAreToldApartByPeriod() {
@@ -176,5 +184,110 @@ final class StorePurchasingTests: XCTestCase {
         XCTAssertTrue(ProCopy.unavailable.contains("Nothing was charged"))
         XCTAssertFalse(ProCopy.notConfirmed.contains("Nothing was charged"), "a purchase may have gone through: do not say nothing was charged")
         XCTAssertTrue(ProCopy.notConfirmed.contains("Restore purchases"))
+    }
+
+    // MARK: A subscription linked to another account
+
+    private let someoneElse = UUID(uuidString: "00000000-0000-4000-8000-0000000000ff")!
+
+    private func theirs(_ log: Log, account: UUID?) -> StoreTransaction {
+        StoreTransaction(signed: "jws-theirs", account: account, finish: { [log] in log.finished.append("jws-theirs") })
+    }
+
+    private func thrown(_ work: () async throws -> Void) async -> StoreError? {
+        do { try await work(); return nil } catch { return error as? StoreError }
+    }
+
+    func testAtLaunchAnotherAccountsTransactionIsNeitherSentNorFinished() async {
+        let log = Log()
+        let p = make(log, gateway: FakeGateway(log: log))
+        let error = await thrown { try await p.confirmUpdate(theirs(log, account: someoneElse)) }
+        XCTAssertEqual(error, .otherAccount)
+        XCTAssertEqual(log.reported, [])
+        XCTAssertEqual(log.finished, [], "kept for its own account")
+    }
+
+    func testSubscribeSaysTheSubscriptionIsLinkedToAnotherAccount() async {
+        let log = Log()
+        var g = FakeGateway(log: log)
+        let t = theirs(log, account: someoneElse)
+        g.outcome = { _ in .purchased(t) }
+        let p = make(log, gateway: g)
+        let error = await thrown { try await p.purchase(yearly: true) }
+        XCTAssertEqual(error, .otherAccount)
+        XCTAssertEqual(log.reported, [])
+        XCTAssertEqual(log.finished, [])
+        XCTAssertEqual(ProCopy.purchaseMessage(StoreError.otherAccount), "Your Apple ID's Rivolt Pro subscription is linked to another Rivolt account. Sign in to that account to use it, or write to support@rivolt.dev.")
+    }
+
+    func testRestoreSaysTheSubscriptionIsLinkedToAnotherAccount() async {
+        let log = Log()
+        var g = FakeGateway(log: log)
+        g.restorableAccount = someoneElse
+        g.restorableSigned = ["jws-theirs"]
+        let p = make(log, gateway: g)
+        let error = await thrown { try await p.restore() }
+        XCTAssertEqual(error, .otherAccount)
+        XCTAssertEqual(log.reported, [])
+        XCTAssertEqual(log.finished, [])
+    }
+
+    func testSigningInToTheRightAccountThenTurnsProOn() async throws {
+        let log = Log()
+        try await make(log, gateway: FakeGateway(log: log)).confirmUpdate(theirs(log, account: user))
+        XCTAssertEqual(log.reported, ["jws-theirs"])
+        XCTAssertEqual(log.finished, ["jws-theirs"])
+        XCTAssertEqual(log.changes, 1, "the plan is read again")
+    }
+
+    func testATransactionWithNoTokenStillReachesTheServer() async throws {
+        let log = Log()
+        try await make(log, gateway: FakeGateway(log: log)).confirmUpdate(theirs(log, account: nil))
+        XCTAssertEqual(log.reported, ["jws-theirs"])
+    }
+
+    func testASubscriptionTheServerHoldsForAnotherAccountSaysSo() async {
+        // This account's own token, and the server still answers 409: the Apple subscription is linked to another account.
+        let log = Log()
+        let p = make(log, gateway: FakeGateway(log: log), refusal: APIError.server(status: 409, message: "conflict"))
+        let error = await thrown { try await p.confirmUpdate(theirs(log, account: user)) }
+        XCTAssertEqual(error, .otherAccount)
+        XCTAssertEqual(log.finished, [])
+    }
+
+    func testARefusedTransactionWithNoTokenIsNotCalledAnotherAccounts() async {
+        let log = Log()
+        let p = make(log, gateway: FakeGateway(log: log), refusal: APIError.server(status: 400, message: "invalid"))
+        let error = await thrown { try await p.confirmUpdate(theirs(log, account: nil)) }
+        XCTAssertEqual(error, .notConfirmed)
+        XCTAssertEqual(log.finished, [])
+    }
+
+    /// What buying says, given how StoreKit ends the purchase and whose subscription this Apple ID already holds.
+    private func buying(fails: Error? = nil, held: [UUID?]) async -> (Error?) {
+        let log = Log()
+        var gateway = FakeGateway(log: log)
+        gateway.purchaseFails = fails
+        gateway.entitledAccounts = held
+        do { try await make(log, gateway: gateway).purchase(yearly: false); return nil } catch { return error }
+    }
+
+    func testAFailedPurchaseWithAnotherAccountsSubscriptionSaysSo() async {
+        let failed = URLError(.unknown)
+        let elsewhere = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+        let other = await buying(fails: failed, held: [elsewhere])
+        XCTAssertEqual(other as? StoreError, .otherAccount)
+        let cancelled = await buying(held: [elsewhere])
+        XCTAssertEqual(cancelled as? StoreError, .otherAccount)
+    }
+
+    func testAFailedPurchaseWithoutOneStaysAsItWas() async {
+        let failed = URLError(.unknown)
+        for held: [UUID?] in [[], [nil], [user]] {
+            let thrown = await buying(fails: failed, held: held)
+            XCTAssertEqual(thrown as? URLError, failed)
+            let cancelled = await buying(held: held)
+            XCTAssertEqual(cancelled as? StoreError, .cancelled)
+        }
     }
 }

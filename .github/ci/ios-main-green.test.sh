@@ -7,7 +7,7 @@ fail=0
 git init -q -b main "$t/r"; cd "$t/r"
 git config user.email t@example.com; git config user.name t; git config commit.gpgsign false
 save() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
-mkdir -p ios .github/workflows .github/ci scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; echo p >scripts/ios_split.py; echo t >.github/ci/ios-times.tsv; c1=$(save one)
+mkdir -p ios .github/workflows .github/ci scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; echo q >scripts/ios_quiet.py; echo p >scripts/ios_split.py; echo t >.github/ci/ios-times.tsv; c1=$(save one)
 echo x >web.txt; c2=$(save web)                                  # same ios/ tree as c1
 echo 2 >ios/a; c3=$(save two)                                    # new ios/ tree
 git checkout -q -b pr; echo 3 >ios/a; p=$(save "the PR's head")
@@ -24,6 +24,7 @@ p3=$(merge_pr p3); echo 7 >ios/a; save "another" >/dev/null; echo 6 >ios/a; save
 git merge -q --no-ff -m merge p3; m3=$(git rev-parse HEAD)
 git checkout -q -b w "$m"; echo w2 >.github/workflows/ios.yml; m_wf=$(save "ios.yml changed after the merge")
 git checkout -q -b s "$m"; echo s2 >scripts/ios-ci.sh; m_sh=$(save "ios-ci.sh changed after the merge")
+git checkout -q -b q "$m"; echo q2 >scripts/ios_quiet.py; m_quiet=$(save "ios_quiet.py changed after the merge")
 git checkout -q -b t2 "$m"; echo t2 >.github/ci/ios-times.tsv; m_times=$(save "the UI split changed after the merge")
 git checkout -q -b open "$c3"; echo 3 >ios/a; u=$(save "same files, never merged")
 
@@ -52,6 +53,16 @@ case_() { # name sha want-exit want-text runs...   (main's runs and the PRs' run
   if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
 }
 none="No full iOS run"
+own_() { # name sha want-exit want-text runs...   (manual runs listed under one commit, on any branch; main has none)
+  local name=$1 sha=$2 want=$3 text=$4; shift 4
+  local IFS=,; echo '{"workflow_runs":[]}' >"$t/none.json"; printf '{"workflow_runs":[%s]}' "$*" >"$t/own.json"
+  out=$(MAIN_REF=main RUNS_JSON="$t/none.json" PR_RUNS_JSON="$t/none.json" SHA_RUNS_JSON="$t/own.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" "$sha" 2>&1); code=$?
+  if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
+}
+own_ "a manual run on the tagged commit itself, on a release branch, passes" "$u" 0 "runs/4" "$(run 4 "$u" workflow_dispatch completed success)"
+own_ "a manual run on another commit with the same ios/ tree does not count" "$p" 1 "$none" "$(run 4 "$u" workflow_dispatch completed success)"
+own_ "a PR or push run listed under the commit does not count this way" "$u" 1 "$none" "$(run 4 "$u" pull_request completed success)" "$(run 5 "$u" push completed success)"
+own_ "a red manual run on the commit fails and is named" "$u" 1 "runs/2 (failure)" "$(run 2 "$u" workflow_dispatch completed failure)"
 case_ "green run of the same commit passes" "$c1" 0 "runs/1" "$(run 1 "$c1" push completed success)"
 case_ "green run of an earlier commit with the same ios/ tree passes" "$c2" 0 "runs/1" "$(run 1 "$c1" push completed success)"
 case_ "a manual run on main counts" "$c1" 0 "runs/4" "$(run 4 "$c1" workflow_dispatch completed success)"
@@ -68,6 +79,7 @@ case_ "even while main's own run is still going" "$m" 0 "runs/8" "$(pr 8 "$p")" 
 case_ "a changed ios/ tree falls back to main" "$m_ios" 1 "$none" "$(pr 8 "$p")"
 on=w case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p")"
 on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
+on=q case_ "a changed ios_quiet.py falls back to main" "$m_quiet" 1 "$none" "$(pr 8 "$p")"
 on=t2 case_ "a changed UI split falls back to main" "$m_times" 1 "$none" "$(pr 8 "$p")"
 case_ "the fallback passes on main's green run" "$m_ios" 0 "on main.*runs/9" "$(pr 8 "$p")" "$(run 9 "$m_ios" push completed success)"
 case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(pr 8 "$u")"
@@ -182,8 +194,11 @@ case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" 
 case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
 case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
 # The line this script looks for in a log must get through the UI test run's filter (test_run in scripts/ios-ci.sh).
-kept=$(bash -c 'set -uo pipefail; xcodebuild() { printf "CompileSwift noise\nWriting result bundle at path:\nTesting failed:\n\tthe reason\n"; return 65; }
-'"$(sed -n '/^test_run()/,/^}/p' "$here/../../scripts/ios-ci.sh")"'
+mkdir "$t/stub"
+printf '#!/bin/sh\nprintf "CompileSwift noise\\nWriting result bundle at path:\\nTesting failed:\\n\\tthe reason\\n"\nexit 65\n' >"$t/stub/xcodebuild"
+chmod +x "$t/stub/xcodebuild"
+kept=$(cd "$here/../.." && PATH="$t/stub:$PATH" tmp="$t" bash -c 'set -uo pipefail
+'"$(sed -n '/^test_run()/,/^}/p' scripts/ios-ci.sh)"'
 test_run; echo "rc=$?"')
 want=$'Writing result bundle at path:\nTesting failed:\n\tthe reason\nrc=65'
 if [ "$kept" = "$want" ]; then echo "ok   the test run keeps the line a cancelled group is read by, the reasons and xcodebuild's status"

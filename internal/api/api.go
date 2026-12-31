@@ -938,6 +938,10 @@ func New(d Deps) http.Handler {
 						pk.Failures, pk.Remember = failures, hd.rememberForSeconds()
 						hd.Passkeys = pk
 					}
+					if pr := d.passwordResetAPI(failures); pr != nil {
+						hd.PasswordReset = true
+						mountPasswordReset(r, ls, pr)
+					}
 					mountHydraBridge(r, ls, hd)
 				}
 			})
@@ -2165,6 +2169,9 @@ func New(d Deps) http.Handler {
 			// Money tab; no secrets, no raw samples.
 			r.Get("/export", handleExport(d))
 			r.Post("/app/export", handleAppExport(d)) // the same for the iPhone app, on a step-up only
+			if d.DB != nil {
+				r.Post("/app/ad-source", appleAdsService.handle(d.DB)) // did a new app account come from an Apple ad (ad_source.go)
+			}
 			r.Post("/data/restore", handleDataRestore(d))
 			r.Delete("/data/sessions", handleDataReset(d))
 			r.Post("/data/delete-range", handleDataDeleteRange(d))
@@ -2391,8 +2398,8 @@ func newAutoApprove(d Deps) *autoApprove {
 		tellExisting: func(ctx context.Context, to, from string) error {
 			return d.Email.Send(ctx, existingAccountMail(ctx, d.Kratos, d.BaseURL, to, from))
 		},
-		existingSent: newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(d.Redis, d.RedisPrefix, "account-exists-mail", d.FailLimiterKey, d.failLimiterFallback()),
-		baseURL:      d.BaseURL,
-		metrics:      d.Metrics,
+		mailed:  newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(d.Redis, d.RedisPrefix, "signup-mail", d.FailLimiterKey, d.failLimiterFallback()),
+		baseURL: d.BaseURL,
+		metrics: d.Metrics,
 	}
 }

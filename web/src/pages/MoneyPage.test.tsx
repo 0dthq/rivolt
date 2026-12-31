@@ -123,6 +123,20 @@ describe("MoneyPage", () => {
     expect(screen.getByRole("region", { name: "Statement" })).toBeInTheDocument();
   });
 
+  it("never names a day the previous month does not have", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T18:00:00Z"));
+    const m = ledgerMonthFixture("2026-12");
+    stubFetchRoutes({
+      "/api/vehicles": { body: [] },
+      "/api/ledger/monthly": { body: m },
+      "/api/ledger/summary": { body: { version: 1, tz: m.tz, currency: "USD", months: [ledgerMonthFixture("2026-11"), m] } },
+    });
+    renderAt("/money");
+    const statement = await screen.findByRole("region", { name: "Statement" });
+    expect(await within(statement).findByText(/November 1–30/)).toBeInTheDocument();
+  });
+
   it("puts a year card that answers after the statement below it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-15T12:00:00Z"));

@@ -115,11 +115,11 @@ In-app (subscribed): title as the subject's first clause; body "Your free foundi
 
 ## 5. Demo clip end cards (re-encode on launch day)
 
-Last frame of every clip: "rivolt.dev · open source · free tier and Pro tier.
+Last frame of every clip: "rivolt.dev · open source · free demo and Pro tier.
 Not affiliated with Rivian. Sample truck, generated data."
 
 Trip clip only, under the first caption: "Shown with Rivolt Pro (multi-day
-plans). The single-day planner is free."
+plans)."
 
 Clips posted before launch keep "free during the beta", which is true when
 posted.

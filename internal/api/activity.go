@@ -11,6 +11,7 @@ import (
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/soc"
 )
 
 // The iPhone's Activity lists, as the web shows them.
@@ -181,7 +182,7 @@ func mergeChainLikeWeb(chain []rtDrive) rtDrive {
 			wDur += dur
 		}
 		if d.DistanceMi > 0.1 {
-			socDropped := d.StartSoCPct > d.EndSoCPct
+			socDropped := !soc.Known(d.StartSoCPct) || !soc.Known(d.EndSoCPct) || d.StartSoCPct > d.EndSoCPct
 			if d.EnergyUsedKWh > 0 {
 				totalEnergy += d.EnergyUsedKWh
 			} else if socDropped {

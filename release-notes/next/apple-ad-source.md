@@ -1,0 +1,1 @@
+- iPhone: If you installed the app from an Apple ad, Rivolt now learns that from Apple once, when your account is new, to see which ads work. No advertising ID and no tracking.

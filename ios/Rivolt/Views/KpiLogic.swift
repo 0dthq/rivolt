@@ -59,7 +59,7 @@ enum KpiLogic {
         let recorded = ds.reduce(0) { $0 + max(1, $1.roundTripLegs ?? 1) }
         let miles = ds.reduce(0) { $0 + max(0, $1.distanceMi) }
         let plain = ds.filter { !$0.hasTrailer }
-        let socUsed = plain.reduce(0) { $0 + max(0, $1.startSocPct - $1.endSocPct) }
+        let socUsed = plain.reduce(0) { $0 + max(0, ActivityLogic.levelDelta(from: $1.endSocPct, to: $1.startSocPct)) }
         let plainMiles = plain.reduce(0) { $0 + max(0, $1.distanceMi) }
         let withEnergy = plain.filter { $0.energyUsedKwh > 0 && $0.distanceMi > 0 }
         let energy = withEnergy.reduce(0) { $0 + $1.energyUsedKwh }
