@@ -1,0 +1,37 @@
+# Throwaway (never merged): can an xcode-27 runner fetch an iOS 26.2 simulator and run the unit tests on it, and how long does that take?
+name: throwaway-ios26-runtime
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'test-speed/proof-compile-fault'
+    concurrency: { group: ios-mac-b, queue: max }
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Before
+        run: xcrun simctl list runtimes; df -h /
+      - name: Fetch the iOS 26.2 simulator
+        run: xcodebuild -downloadPlatform iOS -buildVersion 26.2
+      - name: After
+        run: xcrun simctl list runtimes; df -h /
+      - name: XcodeGen
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          cd "$GITHUB_WORKSPACE/ios" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Unit tests on iOS 26.2, built by Xcode 27.2
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl create probe26 com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          scripts/ios-ci.sh resolve Rivolt
+          xcodebuild test -project ios/Rivolt.xcodeproj -scheme Rivolt -destination "id=$udid" -only-testing:RivoltTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet
