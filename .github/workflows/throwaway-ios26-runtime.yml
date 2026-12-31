@@ -1,4 +1,4 @@
-# Throwaway (never merged): why did the receipt paint test fail with the Xcode 27.2 build on an iOS 26.2 simulator? One test, everything printed.
+# Throwaway (never merged): why did the receipt paint test fail with the Xcode 27.2 build on an iOS 26.2 simulator? The whole unit suite, since the test passes alone.
 name: throwaway-ios26-runtime
 on: pull_request
 permissions:
@@ -7,7 +7,7 @@ jobs:
   probe:
     if: github.head_ref == 'test-speed/proof-compile-fault'
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -22,7 +22,7 @@ jobs:
           echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
           cd "$GITHUB_WORKSPACE/ios" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: The receipt paint test on iOS 26.2
+      - name: All unit tests on iOS 26.2, receipt values printed
         env:
           TEST_RUNNER_PROBE_OUT: ${{ runner.temp }}/probe
         run: |
@@ -31,7 +31,7 @@ jobs:
           udid=$(xcrun simctl create probe26 com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-2)
           scripts/ios-ci.sh resolve Rivolt
           xcodebuild test -project ios/Rivolt.xcodeproj -scheme Rivolt -destination "id=$udid" \
-            -only-testing:RivoltTests/TripReceiptTests/testItPaintsAPngAsTallAsTheReceiptNeeds \
+            -only-testing:RivoltTests \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/probe/result.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
