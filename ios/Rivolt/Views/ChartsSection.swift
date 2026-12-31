@@ -64,7 +64,7 @@ struct ChartsSection: View {
                             .opacity(inspectedMiles == nil || inspectedMiles == d ? 1 : 0.45)
                     }
                 }
-                .chartXSelection(value: $selectedDate)
+                .chartScrub($selectedDate)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .chartXScale(domain: month.range(calendar: calendar).since...month.range(calendar: calendar).until)
                 .chartYScale(domain: 0...top)

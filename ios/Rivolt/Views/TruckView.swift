@@ -929,7 +929,7 @@ struct CapacityChart: View {
                 }
             }
             .chartXScale(domain: (dots.first?.at ?? .now)...max(dots.last?.at ?? .now, (dots.first?.at ?? .now).addingTimeInterval(86_400)))
-            .chartXSelection(value: $selected)
+            .chartScrub($selected)
             .accessibilityLabel("Estimated usable capacity over time, kWh: \(dots.count) charge estimates around \(TruckLogic.fixed(median, 0)) kWh")
             CapacityLegend(trend: !runs.isEmpty, median: median, spec: showSpec ? spec : nil)
         }

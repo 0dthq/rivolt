@@ -192,9 +192,11 @@ enum LiveStillLogic {
             // While it charges the session's bar shows the limit and the plug is plainly in.
             ("Charge limit", charging ? nil : positive(s.chargeTargetPct).map { "\(Int($0.rounded()))%" }),
             ("Plug", charging || (s.chargerStatus ?? "").isEmpty ? nil : isPluggedIn(s) ? "Connected" : "Not connected"),
-            ("Charge port", (s.chargePortState ?? "").isEmpty ? nil : s.chargePortState?.lowercased() == "open" ? "open" : "closed"),
+            // While it charges the port is open as a matter of course, above a line saying everything is closed.
+            ("Charge port", charging || (s.chargePortState ?? "").isEmpty ? nil : s.chargePortState?.lowercased() == "open" ? "open" : "closed"),
             ("Remote charging", boolish(s.remoteChargingAvailable)),
-            ("Charger", charging ? nil : positive(s.chargerPowerKw).map { "\(NumberText.fixed($0, 1)) kW" } ?? s.chargerState.map(chargerState)),
+            // With nothing plugged in the charger's last word ("Complete") is about a charger the truck has left.
+            ("Charger", charging || (!(s.chargerStatus ?? "").isEmpty && !isPluggedIn(s)) ? nil : positive(s.chargerPowerKw).map { "\(NumberText.fixed($0, 1)) kW" } ?? s.chargerState.map(chargerState)),
             (level("charge_time_remaining") == "estimate" ? "Time to full (estimate)" : "Time to full",
              charging || !chargingFieldsVisible(s) ? nil : positive(s.timeToEndMins).map { duration(mins: $0) }),
             ("Trip target", target),
