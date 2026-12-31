@@ -28,10 +28,10 @@ test("live page, live_v2 off: no graph and no map while charging or driving", as
   }
 });
 
-test("live page, live_v2 on while charging: the power curve", async ({ page }) => {
+test("live page, live_v2 on while charging: the gauges", async ({ page }) => {
   await stub(page, "charging", { designPreview: ["live_v2"] });
   await page.goto("/live");
-  await expect(page.getByTestId("live-curves")).toBeVisible();
+  await expect(page.getByTestId("live-gauges")).toBeVisible();
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
 
@@ -60,7 +60,7 @@ for (const [w, h] of [[393, 852], [1280, 900]] as const) {
         await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
         await stub(page, scenario, { designPreview: ["live_v2"] });
         await page.goto("/live");
-        const target = page.getByTestId(scenario === "charging" ? "live-curves" : "live-drive-map");
+        const target = page.getByTestId(scenario === "charging" ? "live-gauges" : "live-drive-map");
         await expect(target).toBeVisible();
         await quiet(page);
         await target.scrollIntoViewIfNeeded();

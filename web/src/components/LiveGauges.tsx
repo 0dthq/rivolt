@@ -46,9 +46,9 @@ function Compass({ g }: { g: Gauge }) {
   );
 }
 
-function Tile({ g }: { g: Gauge }) {
+function Tile({ g, wide }: { g: Gauge; wide: boolean }) {
   return (
-    <div data-testid={`gauge-${g.id}`} className={tile}>
+    <div data-testid={`gauge-${g.id}`} className={`${tile} ${wide ? "col-span-2 sm:col-span-1" : ""}`}>
       {g.heading != null ? (
         <Compass g={g} />
       ) : g.fraction != null ? (
@@ -99,8 +99,9 @@ export function Gauges({ items, state, note }: { items: (Gauge | null | false | 
     <div data-testid="live-gauges">
       {note && <p className="mb-2 text-xs text-neutral-400">{note}</p>}
       <div className="grid grid-flow-row-dense grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
-        {shown.map((g) => (
-          <Tile key={g.id} g={g} />
+        {/* On a phone an odd last gauge takes the row, so no hole is left beside it. */}
+        {shown.map((g, i) => (
+          <Tile key={g.id} g={g} wide={shown.length % 2 === 1 && i === shown.length - 1} />
         ))}
         <Tires state={state} />
       </div>
