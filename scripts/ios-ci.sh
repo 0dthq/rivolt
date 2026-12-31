@@ -16,8 +16,9 @@ set -uo pipefail
 MAX_AGAIN=5
 # Failure texts of a UI query or a runner that got no answer: usually the simulator standing still (a hung app can read the same).
 STALL='evaluating UI query|crashed while preparing to run tests|waiting for AX loaded'
-# A whole-shard rerun only when the first try died early: the shard is up to about 50 minutes with the build and the step has 65.
-WHOLE_AGAIN_BEFORE_S=900
+# A whole-shard rerun only when the first try died early. A runner that never starts ends about 5 minutes after the build (8 to 11 minutes on
+# these Macs), and the tests then take up to about 38 of the step's 65.
+WHOLE_AGAIN_BEFORE_S=1200
 
 tmp=${RUNNER_TEMP:?RUNNER_TEMP is not set}
 first="$tmp/ui.xcresult"

@@ -30,7 +30,7 @@ summary() {
     '{result:(if $f==0 then "Passed" else "Failed" end),totalTestCount:($p+$f),passedTests:$p,failedTests:$f,skippedTests:0,testFailures:(if $id=="" then [] else [{testIdentifierString:$id,failureText:$t}] end)}' > "$dir/$1"
 }
 run() {
-  out=$(export PATH="$work/bin:$PATH" FAKE="$dir" RUNNER_TEMP="$dir/tmp" GITHUB_OUTPUT="$dir/output" GITHUB_STEP_SUMMARY="$dir/step"
+  out=$(export SECONDS="${SECONDS_AT_START:-0}" PATH="$work/bin:$PATH" FAKE="$dir" RUNNER_TEMP="$dir/tmp" GITHUB_OUTPUT="$dir/output" GITHUB_STEP_SUMMARY="$dir/step"
     bash scripts/ios-ci.sh ui-tests UDID -only-testing:RivoltUITests/ATests 2>&1; echo "ui-tests rc=$?"; bash scripts/ios-ci.sh ui-summary data 2>&1; echo "ui-summary rc=$?")
 }
 fail=0
@@ -45,6 +45,7 @@ test_json "ATests/testOne()" Passed > "$dir/again-tests.json"
 summary again-summary.json 7 0
 run
 has "ui-tests rc=0"; has "running the shard once more"; has "stalled: $runner"; has "ui-summary rc=0"; hasnt "passed on"
+SECONDS_AT_START=1000 run; has "running the shard once more"   # a slow Mac: the runner gave up 17 minutes into the step
 [ "$(jq -r .totalTestCount "$dir/tmp/summary.json")" = 7 ] || { echo "FAIL $name: the summary is not the second run's"; fail=1; }
 
 name="a stalled test passes on the fresh simulator"; case_dir stall
