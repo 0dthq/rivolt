@@ -78,6 +78,15 @@ pr() { run "$1" "$2" pull_request completed "${3:-success}"; }
 case_ "the merged PR's full run passes at the merge commit" "$m" 0 "merged PR.*runs/8" "$(pr 8 "$p")"
 case_ "and at a later commit that changes nothing the suite covers" "$m2" 0 "runs/8" "$(pr 8 "$p")"
 case_ "even while main's own run is still going" "$m" 0 "runs/8" "$(pr 8 "$p")" "$(run 3 "$m" push in_progress "")"
+git checkout -q -b txt "$m"; mkdir -p ios/store; echo text >ios/store/listing.md; m_text=$(save "only an App Store text changed after the merge")
+git checkout -q -b pic "$m"; mkdir -p ios/store; echo png >ios/store/shot.png; m_pic=$(save "another file of the store folder changed after the merge")
+git checkout -q -b rd "$m_text"; echo 'let t = "listing.md"' >ios/Texts.swift; m_read=$(save "the app reads a text")
+echo more >ios/store/listing.md; m_read2=$(save "and the read text changed")
+git checkout -q main
+on=txt case_ "a changed App Store text keeps the run" "$m_text" 0 "runs/8" "$(pr 8 "$p")"
+on=pic case_ "another file under ios/store falls back to main" "$m_pic" 1 "$none" "$(pr 8 "$p")"
+on=rd case_ "a changed text the app reads falls back to main" "$m_read2" 1 "$none" "$(run 9 "$m_read" push completed success)"
+on=rd case_ "and main's run of the same text passes" "$m_read2" 0 "runs/9" "$(run 9 "$m_read2" push completed success)"
 case_ "a changed ios/ tree falls back to main" "$m_ios" 1 "$none" "$(pr 8 "$p")"
 on=w case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p")"
 on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
