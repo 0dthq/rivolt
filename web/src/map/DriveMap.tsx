@@ -15,15 +15,18 @@ import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
 import { boundsOf, firstLabelLayer, gapProgress, setDriveGradient, setDriveRoute, type LatLng } from "./route";
 import { snapToRoads, type SnapPoint } from "./snap";
+import { layWayRoute, type WayLeg } from "./wayRoute";
+import { distTo, type Px } from "./ways";
 import { displayTimeZone } from "../lib/format";
 import { localUnits } from "../lib/preferences";
 import { cumulativeMiles, formatValue, bridgeValues, gradientStops, percentileRange, RAMPS, seriesFor, type Mode, type Sample } from "./metrics";
-import { type Box, type PillSpec, measurePill, pillBox, pillSide, placePills, placeStopPill, setPills, startPillText } from "./pills";
+import { type Box, type PillSpec, measurePill, pillBox, pillSide, placeClearPill, placePills, placeStopPill, setPills, startPillText } from "./pills";
 import { watchDrawn } from "./drawn";
 import { cursorElement, flavorControl, foldCredits, modeLegend, pinElement, readoutElement, stalenessBadge, stopElement, tilesNotice } from "./controls";
 
 // alt (metres), soc (battery percent) and odo (odometer, miles) feed the Elevation and Efficiency modes; without them those modes are hidden.
-type Point = { lat: number; lon: number; t?: number; s?: number; alt?: number; soc?: number; odo?: number };
+// leg is the index into `ways` of a merged round trip's leg the point belongs to.
+type Point = { lat: number; lon: number; t?: number; s?: number; alt?: number; soc?: number; odo?: number; leg?: number };
 
 export function DriveMap({
   points,
@@ -36,6 +39,7 @@ export function DriveMap({
   packKWh,
   stops,
   onFilledShare,
+  ways,
 }: {
   points: Point[];
   start?: Point;
@@ -53,6 +57,8 @@ export function DriveMap({
   stops?: { lat: number; lon: number; label: string }[];
   // The share of the drawn route that stands for no recorded position (filled from roads, or unknown), once the road match is in; 0 before.
   onFilledShare?: (share: number) => void;
+  // A merged round trip's legs, there or back: each is drawn in its way's lane with arrows (points carry `leg`). Memoise: a new array rebuilds the map.
+  ways?: ("out" | "back")[];
 }) {
   const onFilledShareRef = useRef(onFilledShare);
   onFilledShareRef.current = onFilledShare;
@@ -161,6 +167,34 @@ export function DriveMap({
       let trackBare: boolean[] = [];
       let trackCum = cumulativeMiles(track.map(([lat, lon]) => ({ lat, lon })));
       let gaps: { from: LatLng; to: LatLng }[] = [];
+      // A round trip's lanes: each leg's own track, its end pins included, with what colours it.
+      const first = startPt ? 1 : 0;
+      let lanesOf: (Omit<WayLeg, "stops"> & { leg: number; idx: number[]; bare: boolean[] })[] = (ways ?? []).flatMap((way, leg) => {
+        const at = valid.flatMap((p, i) => (p.leg === leg ? [i] : []));
+        if (at.length === 0) return [];
+        const head = !!startPt && at[0] === 0, tail = !!endPt && !sameSpot && at[at.length - 1] === valid.length - 1;
+        const own = latlngs.slice(first + at[0], first + at[at.length - 1] + 1);
+        return [{ way, leg, gaps: [], track: [...(head ? [latlngs[0]] : []), ...own, ...(tail ? [latlngs[latlngs.length - 1]] : [])], idx: [...(head ? [at[0]] : []), ...at, ...(tail ? [at[at.length - 1]] : [])], bare: [] }];
+      });
+      if (lanesOf.length < 2 || !hasSpread || lanesOf.some((l) => l.track.length < 2)) lanesOf = [];
+      // The lanes as last laid: in screen px for placing the labels, and as places for hover, which must hold after a drag.
+      let laid: Px[][] = [];
+      let laidAt: [number, number][][] = [];
+      const cumOf = (t: LatLng[]) => cumulativeMiles(t.map(([lat, lon]) => ({ lat, lon })));
+      const pins: LatLng[] = [lineStart, lineEnd, ...(stops ?? [])].flatMap((p) => (p ? [[p.lat, p.lon] as LatLng] : []));
+      // What the labels cover, as points an arrow keeps away from.
+      let covered: LatLng[] = [];
+      const drawLanes = () => {
+        const vals = series[mode];
+        const ramp = RAMPS[flavor][mode];
+        const flat = RAMPS[flavor].speed[1];
+        const range = vals ? percentileRange(vals) : null;
+        laid = layWayRoute(map, lanesOf.map((l) => {
+          const cum = cumOf(l.track);
+          return { ...l, stops: vals && range ? gradientStops(cum, bridgeValues(cum, l.idx.map((i) => vals[i]), l.bare), range[0], range[1], ramp) : [0, flat, 1, flat] };
+        }), [...pins, ...covered], flavor, firstLabelLayer(map));
+        laidAt = laid.map((pts) => pts.map((p) => { const q = map.unproject(p); return [q.lng, q.lat]; }));
+      };
       const gradient = () => {
         const vals = series[mode];
         if (!vals) {
@@ -183,7 +217,7 @@ export function DriveMap({
       const applyMode = () => {
         refreshLegend();
         if (!styleReady) return;
-        if (gaps.length > 0) draw();
+        if (gaps.length > 0 || lanesOf.length > 0) draw();
         else setDriveGradient(map, gradient().stops);
       };
       if (!(phone && legend)) map.addControl(picker, "top-right");
@@ -213,30 +247,40 @@ export function DriveMap({
         const sides = placePills(map, sLL, eLL);
         const specs: PillSpec[] = [{ id: "start", text: startPillText(sameSpot, timeOf(firstT), timeOf(lastT)), lngLat: sLL, small: true, ...sides.start }];
         if (eLL) specs.push({ id: "end", text: timeOf(lastT), lngLat: eLL, small: true, ...sides.end });
-        // A round trip's stops ("Parked 13 min"): pills like the time pills, each on the first side that clears the pins and the other pills.
+        const view = { w: el.clientWidth, h: el.clientHeight };
+        const placed = (stops ?? []).filter((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon) && (st.lat !== 0 || st.lon !== 0));
+        const dot = (ll: [number, number]): Box => { const p = map.project(ll); return { x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 }; };
         const taken: Box[] = [];
+        // With lanes drawn every label looks for a side of its dot no line runs on, so all the dots are known first.
+        if (laid.length > 0) taken.push(...specs.map((sp) => dot(sp.lngLat)), ...placed.map((st) => dot([st.lon, st.lat])));
         for (const sp of specs) {
           const p = map.project(sp.lngLat);
-          taken.push({ x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 });
           const sz = measurePill(sp.text);
+          if (sz && laid.length > 0) Object.assign(sp, placeClearPill(p, sz, taken, view, laid));
+          else taken.push(dot(sp.lngLat));
           if (sz) taken.push(pillBox(p, sp.anchor, sp.offset, sz));
         }
-        const view = { w: el.clientWidth, h: el.clientHeight };
-        (stops ?? []).forEach((st, i) => {
-          if (!Number.isFinite(st.lat) || !Number.isFinite(st.lon) || (st.lat === 0 && st.lon === 0)) return;
+        // A round trip's stops ("Parked 13 min"): pills like the time pills, each on the first side that clears the pins and the other pills.
+        placed.forEach((st, i) => {
           const ll: [number, number] = [st.lon, st.lat];
           const p = map.project(ll);
           const sz = measurePill(st.label, true);
-          const at = sz ? placeStopPill(p, sz, pillSide(map, ll), taken, view) : null;
+          const at = !sz ? null : laid.length > 0 ? placeClearPill(p, sz, taken, view, laid) : placeStopPill(p, sz, pillSide(map, ll), taken, view);
           if (!sz || !at) return;
-          taken.push(pillBox(p, at.anchor, at.offset, sz), { x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 });
+          taken.push(pillBox(p, at.anchor, at.offset, sz), dot(ll));
           specs.push({ id: `stop-${i}`, text: st.label, lngLat: ll, dot: "#f59e0b", ...at });
         });
+        if (laid.length > 0) covered = taken.flatMap((b) => Array.from({ length: Math.ceil((b.x1 - b.x0) / 12) + 1 }, (_, i) => {
+          const q = map.unproject([Math.min(b.x1, b.x0 + i * 12), (b.y0 + b.y1) / 2]);
+          return [q.lat, q.lng] as LatLng;
+        }));
         const key = JSON.stringify([specs.map((x) => [x.id, x.text, x.anchor, x.offset]), flavor, firstT, lastT]);
         if (!force && key === pillKey) return;
         pillKey = key;
         setPills(map, specs, flavor);
       };
+      // Lanes first (the labels need to know where they run), then the labels, then the arrows again, clear of the labels.
+      const relane = () => { drawLanes(); updatePills(); drawLanes(); };
       const fit = () => {
         if (!fitBox || !(el.clientWidth > 0 && el.clientHeight > 0)) return;
         // Keep the route's end clear of the legend card: its height, its lift above the credits, and room for the pin.
@@ -244,22 +288,26 @@ export function DriveMap({
         const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 : 0;
         const bottom = Math.max(el.clientWidth < 520 ? 64 : 44, lift);
         map.fitBounds(fitBox, { padding: { top: 44, left: 56, right: 72, bottom }, animate: false, maxZoom: 17 });
-        updatePills();
+        if (styleReady && lanesOf.length > 0) relane();
+        else updatePills();
       };
 
       // The style (re)loads on creation and on every flavour change; the route layers and pills go back each time.
       // Not map.isStyleLoaded(): that is false while any source is loading a tile, which dropped route updates made in that time.
       const draw = () => {
         const g = gradient();
-        setDriveRoute(map, { track: hasSpread ? track : [], stops: g.stops, gaps, gapRanges: gaps.length > 0 ? gapProgress(track, gaps) : undefined }, flavor, firstLabelLayer(map));
+        if (lanesOf.length > 0) drawLanes();
+        else setDriveRoute(map, { track: hasSpread ? track : [], stops: g.stops, gaps, gapRanges: gaps.length > 0 ? gapProgress(track, gaps) : undefined }, flavor, firstLabelLayer(map));
         refreshLegend();
         updatePills(true);
+        if (lanesOf.length > 0) drawLanes(); // again: the arrows keep off the labels just placed
         drawn.markDrawn();
       };
       const drawn = watchDrawn(map, el, "rivolt-track-main");
       cleanups.push(drawn.stop);
       const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
       map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
+      map.on("zoomend", () => { if (styleReady && lanesOf.length > 0) relane(); });
 
       if (!hasSpread && latlngs.length > 0) map.jumpTo({ center: [latlngs[0][1], latlngs[0][0]], zoom: 16 });
 
@@ -272,7 +320,7 @@ export function DriveMap({
       cleanups.push(() => markers.forEach((m) => m.remove()));
 
       // Hover to time: the nearest timestamped sample within 28 px of the pointer.
-      const timed = valid.flatMap((p, i) => (Number.isFinite(p.t) ? [{ lat: p.lat, lon: p.lon, t: p.t as number, i }] : []));
+      const timed = valid.flatMap((p, i) => (Number.isFinite(p.t) ? [{ lat: p.lat, lon: p.lon, t: p.t as number, i, leg: p.leg }] : []));
       timedRef.current = timed;
       // The readout beside the scrub dot: the time and the active mode's value at that sample.
       readoutRef.current = (i) => {
@@ -288,7 +336,14 @@ export function DriveMap({
           if (!cb) return;
           let bestI = -1;
           let bestD2 = HOVER_PX * HOVER_PX;
+          // Two lanes a few px apart: ask only the leg of the lane under the pointer, not the other way's same spot.
+          let under: number | undefined, near = Infinity;
+          laidAt.forEach((lane, n) => {
+            const d = distTo([ev.point.x, ev.point.y], lane.map((ll): Px => { const q = map.project(ll); return [q.x, q.y]; }));
+            if (d < near) { near = d; under = lanesOf[n].leg; }
+          });
           for (let i = 0; i < timed.length; i++) {
+            if (under !== undefined && timed[i].leg !== under) continue;
             const q = map.project([timed[i].lon, timed[i].lat]);
             const dx = q.x - ev.point.x;
             const dy = q.y - ev.point.y;
@@ -307,32 +362,61 @@ export function DriveMap({
         ...valid,
         ...(endPt && !sameSpot ? [{ ...endPt, t: synthT(lastT, 60), pin: true }] : []),
       ];
-      if (valhallaBase() !== "" && hasSpread) {
+      // One line: the parts follow each other, and a filled hole takes its colours from the samples at its ends.
+      const matched = (plan: NonNullable<Awaited<ReturnType<typeof snapToRoads>>>, among: number[]) => {
+        const t2: LatLng[] = [];
+        const idx: number[] = [];
+        const bare: boolean[] = [];
+        const near = among.map((i) => valid[i]);
+        for (const { coords, kind } of plan.parts) {
+          for (const [n, [lat, lon]] of coords.entries()) {
+            const prev = t2[t2.length - 1];
+            if (prev && prev[0] === lat && prev[1] === lon) continue;
+            t2.push([lat, lon]);
+            idx.push(among[nearestIndex(near, lat, lon)]);
+            bare.push(kind === "filled" && n > 0 && n < coords.length - 1);
+          }
+        }
+        return { track: t2, idx, bare, gaps: plan.parts.filter((p) => p.kind === "unfilled").map((p) => ({ from: p.coords[0], to: p.coords[1] })) };
+      };
+      if (valhallaBase() !== "" && hasSpread && lanesOf.length > 0) {
+        // Each leg is matched on its own, so the way back is never pulled onto the way there.
+        const pinned = (l: (typeof lanesOf)[number]): SnapPoint[] => [
+          ...(startPt && l.idx[0] === 0 ? [{ ...startPt, t: synthT(firstT, -60), pin: true }] : []),
+          ...[...new Set(l.idx)].map((i) => valid[i]),
+          ...(endPt && !sameSpot && l.idx[l.idx.length - 1] === valid.length - 1 ? [{ ...endPt, t: synthT(lastT, 60), pin: true }] : []),
+        ];
+        Promise.all(lanesOf.map((l) => snapToRoads(pinned(l), ac.signal))).then((plans) => {
+          if (ac.signal.aborted || mapRef.current !== map) return;
+          let filled = 0, all = 0;
+          lanesOf = lanesOf.map((l, n) => {
+            const plan = plans[n];
+            const road = plan && plan.parts.length > 0 ? matched(plan, [...new Set(l.idx)]) : null;
+            const next = road && road.track.length >= 2 ? { ...l, ...road } : l;
+            const cum = cumOf(next.track);
+            all += cum[cum.length - 1] ?? 0;
+            filled += (cum[cum.length - 1] ?? 0) * (plan?.filledShare ?? 0);
+            return next;
+          });
+          onFilledShareRef.current?.(all > 0 ? filled / all : 0);
+          if (styleReady) draw();
+          const b = boundsOf(lanesOf.flatMap((l) => l.track));
+          if (b) { fitBox = b; fit(); }
+        });
+      } else if (valhallaBase() !== "" && hasSpread) {
         snapToRoads(tracePoints, ac.signal).then((plan) => {
           if (ac.signal.aborted || mapRef.current !== map || !plan || plan.parts.length === 0) return;
-          const t2: LatLng[] = [];
-          const idx: number[] = [];
-          const bare: boolean[] = [];
-          // One line: the parts follow each other, and a filled hole takes its colours from the samples at its ends.
-          for (const { coords, kind } of plan.parts) {
-            for (const [n, [lat, lon]] of coords.entries()) {
-              const prev = t2[t2.length - 1];
-              if (prev && prev[0] === lat && prev[1] === lon) continue;
-              t2.push([lat, lon]);
-              idx.push(nearestIndex(valid, lat, lon));
-              bare.push(kind === "filled" && n > 0 && n < coords.length - 1);
-            }
+          const road = matched(plan, valid.map((_, i) => i));
+          if (road.track.length >= 2) {
+            track = road.track;
+            trackIdx = road.idx;
+            trackBare = road.bare;
+            trackCum = cumOf(track);
           }
-          if (t2.length >= 2) {
-            track = t2;
-            trackIdx = idx;
-            trackBare = bare;
-            trackCum = cumulativeMiles(track.map(([lat, lon]) => ({ lat, lon })));
-          }
-          gaps = plan.parts.filter((p) => p.kind === "unfilled").map((p) => ({ from: p.coords[0], to: p.coords[1] }));
+          gaps = road.gaps;
           onFilledShareRef.current?.(plan.filledShare);
           if (styleReady) draw();
-          const b = boundsOf(t2);
+          const b = boundsOf(road.track);
           if (b) { fitBox = b; fit(); }
         });
       }
@@ -363,7 +447,7 @@ export function DriveMap({
     return () => { for (const c of cleanups.reverse()) c(); };
     // points is an array derived upstream; re-run only when its identity or the endpoints change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supported, points, start?.lat, start?.lon, end?.lat, end?.lon, fixAgeSeconds, packKWh, stops]);
+  }, [supported, points, start?.lat, start?.lon, end?.lat, end?.lon, fixAgeSeconds, packKWh, stops, ways]);
 
   // The scrub dot and its readout follow cursorTime without rebuilding the map.
   useEffect(() => {
