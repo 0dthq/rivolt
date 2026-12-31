@@ -505,6 +505,9 @@ type Metrics struct {
 	AppleSandboxAccepting prometheus.Gauge
 	// AppleLinkTotal counts Link Apple to my account requests by outcome (see appleLinkOutcomes in internal/api).
 	AppleLinkTotal *prometheus.CounterVec
+	// RecorderMovingSamplesTotal counts samples taken while moving, by whether they carry an altitude.
+	RecorderMovingSamplesTotal *prometheus.CounterVec
+
 	// RoutePointRefusedTotal counts route points kept out of a stored drive route, by where (see RoutePointRefusals).
 	RoutePointRefusedTotal *prometheus.CounterVec
 	// PlanGeometryRoutesTotal counts the routes a served plan asked a road line for, by outcome (see PlanGeometryOutcomes): what the shared budget costs.
@@ -1087,6 +1090,13 @@ func New() *Metrics {
 			},
 			[]string{"outcome"},
 		),
+		RecorderMovingSamplesTotal: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "rivolt_recorder_moving_samples_total",
+				Help: "Samples the recorder built while the truck was moving, by whether the terrain lookup gave an altitude (present, missing).",
+			},
+			[]string{"altitude"},
+		),
 		RoutePointRefusedTotal: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "rivolt_route_point_refused_total",
@@ -1447,6 +1457,7 @@ func New() *Metrics {
 		m.AppleSandboxAccepting,
 		m.AppleLinkTotal,
 		m.RoutePointRefusedTotal,
+		m.RecorderMovingSamplesTotal,
 		m.PlanGeometryRoutesTotal,
 		m.BillingNonUSTotal,
 		m.RecorderWriteFailuresTotal,

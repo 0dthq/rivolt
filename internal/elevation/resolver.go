@@ -19,11 +19,16 @@
 // asynchronous fetch and return ok=false; the next sample on the
 // same tile (~9 km later, typically the very next frame) hits the
 // warm cache. We never block the recorder on a network round trip.
+//
+// A tile source need not hold every zoom everywhere. With a
+// FallbackZoom, a tile the source answers it does not have is
+// remembered (not asked for again for a while) and the point is
+// read at the fallback zoom instead.
 package elevation
 
 import (
-	"context"
 	"container/list"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +64,14 @@ const (
 	// fetchTimeout caps a single tile fetch (only ever runs in a
 	// background goroutine; never blocks Lookup callers).
 	fetchTimeout = 8 * time.Second
+
+	// missingTTL is how long a tile the source did not have is not asked for again: long enough that a drive outside the source's
+	// coverage asks once per tile, short enough that tiles added to the mirror are picked up without a restart.
+	missingTTL = 6 * time.Hour
 )
+
+// errTileMissing is the source saying it has no such tile (as opposed to failing to answer).
+var errTileMissing = errors.New("no such tile")
 
 // Resolver answers (lat, lon) -> altitude lookups against a tile
 // server, with a bounded LRU of decoded tile grids in front to keep
@@ -70,6 +82,8 @@ type Resolver struct {
 	tileURL  string
 	cacheDir string
 	zoom     int
+	fallback int // 0: none
+	now      func() time.Time
 	client   *http.Client
 	logger   *slog.Logger
 	maxTiles int
@@ -85,8 +99,9 @@ type tileKey struct {
 }
 
 type cacheEntry struct {
-	key  tileKey
-	grid *tile // nil while a miss is being fetched
+	key   tileKey
+	grid  *tile     // nil: the source has no such tile
+	until time.Time // for a missing tile, when to ask again
 }
 
 // tile holds a 256x256 elevation grid in meters. We pre-decode the
@@ -114,6 +129,8 @@ type Config struct {
 	CacheDir string
 	// Zoom: 0 -> DefaultZoom (12).
 	Zoom int
+	// FallbackZoom is read where the source has no tile at Zoom. 0 -> no fallback; it must be below Zoom.
+	FallbackZoom int
 	// MaxTiles bounds the in-memory LRU. 0 -> DefaultCacheSize.
 	MaxTiles int
 	// HTTPClient: nil -> http.Client with 10s timeout.
@@ -133,6 +150,10 @@ func New(cfg Config) *Resolver {
 	if zoom <= 0 || zoom > 15 {
 		zoom = DefaultZoom
 	}
+	fallback := cfg.FallbackZoom
+	if fallback < 0 || fallback >= zoom {
+		fallback = 0
+	}
 	maxTiles := cfg.MaxTiles
 	if maxTiles <= 0 {
 		maxTiles = DefaultCacheSize
@@ -149,6 +170,8 @@ func New(cfg Config) *Resolver {
 		tileURL:  tileURL,
 		cacheDir: cfg.CacheDir,
 		zoom:     zoom,
+		fallback: fallback,
+		now:      time.Now,
 		client:   httpClient,
 		logger:   logger,
 		maxTiles: maxTiles,
@@ -164,6 +187,9 @@ func New(cfg Config) *Resolver {
 // caller (the recorder) must NOT block waiting -- elevation is
 // best-effort and the column is nullable.
 //
+// Where the source has no tile at the resolver's zoom, the fallback
+// zoom (if any) is read the same way.
+//
 // Returns ok=false (without scheduling a fetch) for invalid lat/lon
 // (NaN, out-of-range) or for the (0, 0) "no fix" sentinel the
 // recorder uses when GPS is unavailable.
@@ -171,66 +197,85 @@ func (r *Resolver) Lookup(lat, lon float64) (float64, bool) {
 	if !validLatLon(lat, lon) {
 		return 0, false
 	}
-	z := r.zoom
-	xtile, ytile, fx, fy := tileCoords(lat, lon, z)
-	key := tileKey{z: z, x: xtile, y: ytile}
+	for _, z := range r.zooms() {
+		xtile, ytile, fx, fy := tileCoords(lat, lon, z)
+		key := tileKey{z: z, x: xtile, y: ytile}
 
-	r.mu.Lock()
-	if elem, ok := r.cache[key]; ok {
-		r.lru.MoveToFront(elem)
-		entry := elem.Value.(*cacheEntry)
-		grid := entry.grid
-		r.mu.Unlock()
-		if grid == nil {
-			// Fetch is in flight from a previous miss; don't queue
-			// another. Caller treats as "no data yet".
-			return 0, false
+		r.mu.Lock()
+		if elem, ok := r.cache[key]; ok {
+			entry := elem.Value.(*cacheEntry)
+			if entry.grid != nil {
+				r.lru.MoveToFront(elem)
+				grid := entry.grid
+				r.mu.Unlock()
+				return grid.sample(fx, fy), true
+			}
+			if r.now().Before(entry.until) {
+				r.lru.MoveToFront(elem)
+				r.mu.Unlock()
+				continue // known missing: the next zoom
+			}
 		}
-		return grid.sample(fx, fy), true
+		// Miss -- claim the slot, kick off a background fetch.
+		if _, busy := r.inflight[key]; !busy {
+			r.inflight[key] = struct{}{}
+			go r.fetchTile(key)
+		}
+		r.mu.Unlock()
+		return 0, false
 	}
-	// Miss -- claim the slot, kick off a background fetch.
-	if _, busy := r.inflight[key]; !busy {
-		r.inflight[key] = struct{}{}
-		go r.fetchTile(key)
-	}
-	r.mu.Unlock()
 	return 0, false
+}
+
+func (r *Resolver) zooms() []int {
+	if r.fallback == 0 {
+		return []int{r.zoom}
+	}
+	return []int{r.zoom, r.fallback}
+}
+
+// fetching reports whether a tile covering the point is on its way.
+func (r *Resolver) fetching(lat, lon float64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, z := range r.zooms() {
+		xtile, ytile, _, _ := tileCoords(lat, lon, z)
+		if _, busy := r.inflight[tileKey{z: z, x: xtile, y: ytile}]; busy {
+			return true
+		}
+	}
+	return false
 }
 
 // LookupBlocking is Lookup that waits (up to ctx) for a missing tile instead of returning ok=false: a caller that needs the number now (the
 // trip planner's climb along a route) rather than best effort. It shares the in-flight guard with Lookup, so a tile is fetched once.
 func (r *Resolver) LookupBlocking(ctx context.Context, lat, lon float64) (float64, bool) {
-	if v, ok := r.Lookup(lat, lon); ok {
-		return v, true // a warm tile; a miss has just started the fetch
-	}
 	if !validLatLon(lat, lon) {
 		return 0, false
 	}
-	xtile, ytile, _, _ := tileCoords(lat, lon, r.zoom)
-	key := tileKey{z: r.zoom, x: xtile, y: ytile}
-	for {
-		r.mu.Lock()
-		_, busy := r.inflight[key]
-		r.mu.Unlock()
-		if !busy {
-			break
+	// One round per zoom: a missing tile answers only once its fetch is over, and then the fallback's fetch starts.
+	for range r.zooms() {
+		if v, ok := r.Lookup(lat, lon); ok {
+			return v, true // a warm tile; a miss has just started the fetch
 		}
-		select {
-		case <-ctx.Done():
-			return 0, false
-		case <-time.After(5 * time.Millisecond):
+		for r.fetching(lat, lon) {
+			select {
+			case <-ctx.Done():
+				return 0, false
+			case <-time.After(5 * time.Millisecond):
+			}
 		}
 	}
-	// The fetch is over: the tile is cached now, or it will not arrive (404 over open ocean, a failed GET) and this answers ok=false.
+	// The fetches are over: the tile is cached now, or it will not arrive (404 over open ocean, a failed GET) and this answers ok=false.
 	return r.Lookup(lat, lon)
 }
 
 // fetchTile resolves a tile via (1) disk cache, then (2) HTTP, and
 // stores the decoded result in the in-memory cache. Errors are logged
-// and dropped: a missing tile (404 over open ocean, server hiccup,
-// disk read error) just means future Lookups for that tile keep
-// returning ok=false. The inflight guard prevents duplicate concurrent
-// fetches.
+// and dropped, and the next Lookup asks again, except where the source
+// says it has no such tile (404, or a placeholder image): that is
+// remembered for missingTTL. The inflight guard prevents duplicate
+// concurrent fetches.
 func (r *Resolver) fetchTile(key tileKey) {
 	defer func() {
 		r.mu.Lock()
@@ -244,6 +289,10 @@ func (r *Resolver) fetchTile(key tileKey) {
 	}
 
 	body, err := r.fetchHTTP(key)
+	if errors.Is(err, errTileMissing) {
+		r.store(key, nil)
+		return
+	}
 	if err != nil {
 		r.logger.Debug("elevation: fetch failed", "key", key, "err", err.Error())
 		return
@@ -256,6 +305,7 @@ func (r *Resolver) fetchTile(key tileKey) {
 	if t == nil {
 		// 1x1 placeholder over open ocean etc. -- not worth caching
 		// to disk.
+		r.store(key, nil)
 		return
 	}
 	r.writeDisk(key, body)
@@ -282,6 +332,9 @@ func (r *Resolver) fetchHTTP(key tileKey) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _, _ = io.Copy(io.Discard, resp.Body); _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errTileMissing
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("non-200: %d", resp.StatusCode)
 	}
@@ -360,17 +413,21 @@ func (r *Resolver) diskPath(key tileKey) string {
 	)
 }
 
-// store inserts/updates the cache entry and enforces the LRU bound.
+// store inserts/updates the cache entry (t nil: the source has no such tile) and enforces the LRU bound.
 func (r *Resolver) store(key tileKey, t *tile) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	until := time.Time{}
+	if t == nil {
+		until = r.now().Add(missingTTL)
+	}
 	if elem, ok := r.cache[key]; ok {
 		entry := elem.Value.(*cacheEntry)
-		entry.grid = t
+		entry.grid, entry.until = t, until
 		r.lru.MoveToFront(elem)
 		return
 	}
-	entry := &cacheEntry{key: key, grid: t}
+	entry := &cacheEntry{key: key, grid: t, until: until}
 	elem := r.lru.PushFront(entry)
 	r.cache[key] = elem
 	for r.lru.Len() > r.maxTiles {
