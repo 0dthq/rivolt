@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, backend } from "../lib/api";
 import { AppButton, AppField, AppLoading, AppPassword, AppSheet, EmailChoice } from "../components/AppSheet";
-import Logo from "../components/Logo";
 import { inAppSheet } from "../lib/appSheet";
 import { useSignupEnabled } from "../lib/config";
 import { forgetSigninEmail, readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
@@ -17,8 +16,7 @@ import { getPasskey, passkeysSupported, signInFailureMessage } from "../lib/pass
 // JSON response carries the next URL the browser must visit so the
 // OAuth2 code grant can complete.
 //
-// This page deliberately mirrors LoginPage's shell — same logo,
-// same card chrome — but does not share state with it: the cookie
+// It has LoginPage's look (AppSheet) but does not share state with it: the cookie
 // that LoginPage establishes is unrelated to the Kratos session
 // this flow plants.
 type LoginMeta = {
@@ -153,142 +151,41 @@ export default function HydraLoginPage() {
   }
 
   const ready = meta !== null && metaError === null;
-  // The app's email page has this form as its Sign in side. Only for our own app's ordinary sign-in: Grafana, ArgoCD, the admin site and the
-  // sign-in that confirms an action (fresh) keep the usual form.
+  // The app's email page has this form as its Sign in side, with the way back to it. Only for our own app's ordinary sign-in: Grafana, ArgoCD,
+  // the admin site and the sign-in that confirms an action (fresh) have the form alone.
   const own = meta === null || /^Rivolt( \(preview\))?$/.test(meta.client_name);
   const appSheet = fromAppSheet && own && !meta?.fresh;
-  useSystemTheme(appSheet);
-  const passkeyOffered = ready && meta.passkeys && passkeysSupported();
-
-  if (appSheet) {
-    return (
-      <AppSheet back>
-        {signupEnabled === true && <EmailChoice open="signin" />}
-        <h1>Sign in to Rivolt</h1>
-        {metaError ? (
-          <p role="alert" className="as-lead">This sign-in couldn't be loaded. It may have expired. Close this page and start again in the app.</p>
-        ) : !ready ? (
-          <AppLoading>Loading…</AppLoading>
-        ) : (
-          <form onSubmit={onSubmit}>
-            <p className="as-lead">Use your Rivolt email and password.</p>
-            <AppField label="Email" type="email" autoComplete="username" autoCapitalize="none" required value={email}
-              onChange={(v) => { setEmail(v); rememberSigninEmail(v); setFormError(null); }} />
-            <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
-              onChange={(v) => { setPassword(v); setFormError(null); }} />
-            <AppButton busy={submitting} busyText="Signing in…">Sign in</AppButton>
-            {passkeyOffered && (
-              <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
-            )}
-            {meta.passwordReset && (
-              <p className="as-note"><a href="/reset-password?from=app" className="as-link">Forgot password?</a></p>
-            )}
-          </form>
-        )}
-      </AppSheet>
-    );
-  }
+  useSystemTheme(true);
 
   return (
-    <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
-        <div className="mb-6 flex items-center gap-2 text-neutral-100">
-          <Logo size={24} className="text-emerald-400" />
-          <span className="text-lg font-semibold tracking-tight">Rivolt</span>
-        </div>
-        <h1 className="mb-1 text-base font-semibold text-neutral-100">
-          {own && !meta?.fresh ? "Sign in to Rivolt" : "Sign in to continue"}
-        </h1>
-        {own && <p className="mb-5 text-sm text-neutral-400">Use your Rivolt email and password.</p>}
-        {meta && !own && (
-          <p className="mb-5 text-sm text-neutral-400">
-            <span className="text-neutral-200">{meta.client_name}</span> is
-            requesting access to your Rivolt account.
+    <AppSheet back={appSheet}>
+      {appSheet && signupEnabled === true && <EmailChoice open="signin" />}
+      <h1>{own && !meta?.fresh ? "Sign in to Rivolt" : "Sign in to continue"}</h1>
+      {metaError ? (
+        <p role="alert" className="as-lead">
+          This sign-in couldn't be loaded. It may have expired. {appSheet ? "Close this page and start again in the app." : "Go back and start again."}
+        </p>
+      ) : !ready ? (
+        <AppLoading>Loading…</AppLoading>
+      ) : (
+        <form onSubmit={onSubmit}>
+          <p className="as-lead">
+            {own ? "Use your Rivolt email and password." : <><strong>{meta.client_name}</strong> is requesting access to your Rivolt account.</>}
           </p>
-        )}
-
-        {metaError && (
-          <div
-            role="alert"
-            className="rounded-md border border-rose-900 bg-rose-950/50 px-3 py-2 text-sm text-rose-300"
-          >
-            {metaError}
-          </div>
-        )}
-
-        {!metaError && !meta && (
-          <p className="text-sm text-neutral-500">Loading…</p>
-        )}
-
-        {ready && (
-          <form onSubmit={onSubmit} className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-sm text-neutral-300">
-              Email
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  rememberSigninEmail(e.target.value);
-                }}
-                className="w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 outline-hidden focus:border-emerald-700"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm text-neutral-300">
-              Password
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 outline-hidden focus:border-emerald-700"
-              />
-            </label>
-
-            {formError && (
-              <div
-                role="alert"
-                className="rounded-md border border-rose-900 bg-rose-950/50 px-3 py-2 text-sm text-rose-300"
-              >
-                {formError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="mt-1 w-full rounded-md border border-emerald-700 bg-emerald-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? "Signing in…" : "Sign in"}
-            </button>
-            {passkeyOffered && (
-              <button
-                type="button"
-                data-passkey-signin
-                onClick={onPasskey}
-                disabled={submitting}
-                className="w-full rounded-md border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 transition hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Use a passkey
-              </button>
-            )}
-            {meta.passwordReset && (
-              <a href="/reset-password" className="self-center py-1 text-sm text-neutral-400 underline underline-offset-2 hover:text-neutral-200">
-                Forgot password?
-              </a>
-            )}
-          </form>
-        )}
-
-        {ready && !own && meta.requested_scope.length > 0 && (
-          <p className="mt-4 text-xs text-neutral-600">
-            Scopes: {meta.requested_scope.join(", ")}
-          </p>
-        )}
-      </div>
-    </div>
+          <AppField label="Email" type="email" autoComplete="username" autoCapitalize="none" required value={email}
+            onChange={(v) => { setEmail(v); rememberSigninEmail(v); setFormError(null); }} />
+          <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
+            onChange={(v) => { setPassword(v); setFormError(null); }} />
+          <AppButton busy={submitting} busyText="Signing in…">Sign in</AppButton>
+          {meta.passkeys && passkeysSupported() && (
+            <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
+          )}
+          {meta.passwordReset && (
+            <p className="as-note"><a href={appSheet ? "/reset-password?from=app" : "/reset-password"} className="as-link">Forgot password?</a></p>
+          )}
+          {!own && meta.requested_scope.length > 0 && <p className="as-note">Scopes: {meta.requested_scope.join(", ")}</p>}
+        </form>
+      )}
+    </AppSheet>
   );
 }

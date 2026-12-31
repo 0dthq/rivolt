@@ -9,7 +9,7 @@ test("signup with Google/GitHub offered: instant email wording and the send-link
   await stubApi(page, { signedIn: false });
   await page.route("**/api/auth/oidc/", (r) => r.fulfill({ json: [{ name: "google", display_name: "Google", start_url: "/api/auth/oidc/google/start" }] }));
   await page.goto("/signup");
-  await expect(page.getByText("Sign up instantly with a provider below, or enter your email and we'll send you a signup link.")).toBeVisible();
+  await expect(page.getByText(/Sign up instantly with a provider below, or enter your email and we'll send you a signup link\./)).toBeVisible();
   await expect(page.getByText("or sign up by email")).toBeVisible();
   await expect(page.getByRole("button", { name: "Send signup link" })).toBeVisible();
   const body = await page.locator("body").innerText();
@@ -20,12 +20,12 @@ test("signup without OAuth providers says the same", async ({ page }) => {
   await stubApi(page, { signedIn: false });
   await page.route("**/api/auth/oidc/", (r) => r.fulfill({ json: [] }));
   await page.goto("/signup");
-  await expect(page.getByText("Enter your email and we'll send you a signup link.")).toBeVisible();
+  await expect(page.getByText(/Enter your email and we'll send you a signup link\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send signup link" })).toBeVisible();
 });
 
 for (const [auto, heading, text] of [
-  [true, "Check your inbox.", "We sent a signup link to"],
+  [true, "Check your inbox.", "We sent a sign-up link to"],
   [false, "Request received.", "We let people in as room frees up."],
 ] as const) {
   test(`after sending: ${auto ? "auto_approved" : "pending"}`, async ({ page }) => {
@@ -35,7 +35,7 @@ for (const [auto, heading, text] of [
     await page.goto("/signup");
     await page.getByPlaceholder("you@example.com").fill("new@example.com");
     await page.getByRole("button", { name: "Send signup link" }).click();
-    await expect(page.getByText(heading)).toBeVisible();
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
     await expect(page.getByText(text)).toBeVisible();
     const sign = page.locator("[data-signup-have-account]");
     await expect(sign).toContainText("Already have an account? Sign in");

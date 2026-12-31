@@ -135,6 +135,16 @@ describe("the email form across a restart or reload", () => {
     }
   });
 
+  it("has the app's look for everyone, with the ways back to the app only from the app", async () => {
+    for (const over of [{ password_reset: true }, { client_name: "Grafana" }, { fresh: true }]) {
+      form(over);
+      await screen.findByLabelText("Password");
+      expect(document.querySelector(".as")).not.toBeNull();
+      expect(screen.queryByRole("navigation")).toBeNull();
+      cleanup();
+    }
+  });
+
   it("says who asks for access only when it is not Rivolt itself", async () => {
     for (const [over, title, asks] of [
       [{}, "Sign in to Rivolt", false],
@@ -229,6 +239,21 @@ describe("the website's sign-in page", () => {
   it("with email only: no 'or'", async () => {
     const page = await open([all[0]], {});
     expect(page.querySelector(".as-or")).toBeNull();
+  });
+
+  it("on an admin host the plain card is there from the start, before the server has said which site this is", async () => {
+    vi.resetModules();
+    stubFetchRoutes({ "/api/auth/oidc": { body: all }, "/api/auth/me": { status: 401, body: {} } });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", (u: string) => (String(u).includes("/api/config") ? new Promise(() => {}) : answer(u)));
+    Object.assign(window.location, { hostname: "admin.rivolt.dev" });
+    const Page = (await import("./LoginPage")).default;
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/login"]}><Page /></MemoryRouter></QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Continue with Google" });
+    expect(container.querySelector(".as")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("the admin site keeps its plain card", async () => {

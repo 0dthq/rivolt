@@ -127,6 +127,19 @@ export function AppNewPassword({ onChange }: { onChange: (password: string) => v
   );
 }
 
+// The box to tick for a new account.
+export function AppTerms({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="as-terms">
+      <input type="checkbox" checked={ticked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="as-link">Terms</a> and{" "}
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="as-link">Privacy Policy</a>
+      </span>
+    </label>
+  );
+}
+
 // The next step's heading takes the focus, so a screen reader says where the person is now. Not on the first one.
 export function useStepFocus(step: string) {
   const before = useRef(step);
