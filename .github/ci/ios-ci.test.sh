@@ -132,5 +132,12 @@ for want in "simctl uninstall UDID dev.rivolt.app" "simctl privacy UDID reset al
 done
 ! grep -qE "simctl (erase|shutdown)" <(sed -n '1,/keychain/p' "$dir/simctl.log") || { echo "FAIL $name: the simulator is erased first, so the build runs beside a first boot"; fail=1; }
 
+filter=$(sed -n "s/.*jq -e '\(.*\)' <<<\"\$build\".*# compile fault$/\1/p" .github/workflows/ios.yml)
+for c in 'failed 2 0' 'succeeded 1 1' 'notRequested 1 1' 'failed 0 1'; do
+  read -r status errors want <<<"$c"
+  got=0; jq -e "${filter:-null}" <<<"{\"status\":\"$status\",\"errorCount\":$errors}" >/dev/null || got=1
+  [ "$got" = "$want" ] || { echo "FAIL compile fault: a $status build with $errors error(s) reads $got, want $want"; fail=1; }
+done
+
 [ "$fail" = 0 ] && echo "ios-ci.sh: all cases pass"
 exit "$fail"

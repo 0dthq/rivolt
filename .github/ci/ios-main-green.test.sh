@@ -265,6 +265,9 @@ start "main ran the suite itself: no" 3 "Not needed" "$(run 2 "$g" push complete
 start "main was started already: no" 3 "Not needed" "$(run 40 "$g" workflow_dispatch in_progress "")" "$skipped" "$(pr 30 "$q" failure)"
 start "main has not decided: ask again" 2 "not decided" "$(run 43 "$g" push in_progress "")" "$(pr 30 "$q" failure)"
 start "main's run is not listed: ask again" 2 "No run on main" "$(pr 30 "$q" failure)"
+git checkout -q -B gt "$g"; mkdir -p ios/store; echo text >ios/store/listing.md; gt=$(save "an App Store text landed after the merge")
+on=gt T=$gt start "a store text after the merge, main ran the suite itself: no" 3 "Not needed" "$(run 2 "$g" push completed failure)" "$(pr 30 "$q" failure)"
+git checkout -q g
 E=$u start "a PR that is not merged: no" 3 "Not needed" "$skipped" "$(pr 30 "$u" failure)"
 
 git checkout -q -B y0 "$g"; echo wy >.github/workflows/ios.yml; y=$(save "PR y: only ios.yml"); git checkout -q -B yy "$g"; git merge -q --no-ff -m merge "$y"; ym=$(git rev-parse HEAD)

@@ -278,7 +278,8 @@ if [ "$mode" = start ]; then
   while IFS=$'\t' read -r id head event status url; do
     [ -n "$id" ] || continue
     case "$event" in push|workflow_dispatch) ;; *) continue ;; esac
-    for p in "${suite_paths[@]}"; do   # a run of the same app with other CI files is not a run of this
+    [ "$(app_tree "$head" 2>/dev/null || true)" = "$want" ] || continue
+    for p in "${suite_paths[@]:1}"; do   # a run of the same app with other CI files is not a run of this
       [ "$(git rev-parse -q --verify "$head:$p" 2>/dev/null || true)" = "$(git rev-parse "$sha:$p")" ] || continue 2
     done
     state=$(mac_state "$id") || { echo "GitHub did not say how main's run went: $url"; exit 2; }

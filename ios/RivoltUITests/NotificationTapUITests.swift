@@ -22,7 +22,7 @@ final class NotificationTapUITests: XCTestCase {
         let app = app(["RIVOLT_UITEST_TAP_FILE": file])
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20))
-        plan.tap()
+        plan.tapTab()
         let trip = app.buttons["Seattle to Spokane"].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20))
         trip.tap()

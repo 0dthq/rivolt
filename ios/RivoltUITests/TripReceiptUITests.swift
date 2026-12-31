@@ -13,7 +13,7 @@ final class TripReceiptUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let share = app.buttons["Share Seattle to Spokane"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 20), "the saved trip has a Share button")
         share.tap()
@@ -75,7 +75,7 @@ final class TripReceiptUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         XCTAssertTrue(app.buttons["Share Seattle to Spokane"].firstMatch.waitForExistence(timeout: 20), "a one-day trip with its line is offered Share")
         XCTAssertTrue(app.buttons["Two days to Spokane"].firstMatch.exists, "the two-day trip is on the list")
         XCTAssertTrue(app.buttons["Long way to Spokane"].firstMatch.exists, "the trip with no route line is on the list")
@@ -91,7 +91,7 @@ final class TripReceiptUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let delete = app.buttons["Delete Two days to Spokane"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 20))
         for _ in 0..<8 { if delete.isHittable { break }; app.swipeUp(velocity: .slow) }

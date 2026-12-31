@@ -22,7 +22,7 @@ final class PlanSheetUITests: XCTestCase {
     private func open(_ name: String, in app: XCUIApplication) -> XCUIElement {
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let trip = app.buttons[name].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20), "the saved trip \(name) is listed")
         trip.tap()
@@ -185,7 +185,7 @@ final class PlanSheetUITests: XCTestCase {
         let app = launch(["-uitest-ios-elevation", "-uitest-now-v2"])
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20))
-        plan.tap()
+        plan.tapTab()
         XCTAssertTrue(app.buttons["theme-switch"].firstMatch.waitForExistence(timeout: 10), "the Plan top bar has the switch")
     }
 

@@ -277,8 +277,10 @@ jobs:
         run: |
           set -euo pipefail
           # A compile fault is named as one, and stops the run's other iPhone jobs (stop-on-compile-fault below).
-          errors=$(xcrun xcresulttool get build-results --path "$RUNNER_TEMP/ios26.xcresult" --compact | jq -r '.errorCount // 0')
-          if [ "$errors" -gt 0 ]; then
+          # Only a build that failed: a test runner that did not launch or crashed also counts errors, with a build that succeeded.
+          build=$(xcrun xcresulttool get build-results --path "$RUNNER_TEMP/ios26.xcresult" --compact)
+          if jq -e '.status == "failed" and (.errorCount // 0) > 0' <<<"$build" >/dev/null; then  # compile fault
+            errors=$(jq -r '.errorCount' <<<"$build")
             echo "compile=failed" >> "$GITHUB_OUTPUT"
             echo "::error title=Does not compile with Xcode 26.3::$errors build error(s), no test ran. The errors are in the Unit tests step."
             exit 1

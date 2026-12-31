@@ -16,7 +16,7 @@ final class PlannerGatedUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let card = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "part of the Pro tier")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the tier fact is shown")
         XCTAssertTrue(card.label.contains("saved earlier"), "this account has saved trips, so the saved-trips line is there")
@@ -27,7 +27,7 @@ final class PlannerGatedUITests: XCTestCase {
         // The account buys Pro (in the app or on the web); the tab was visited, so it is kept alive: leaving and coming back reads /me again.
         XCTAssertTrue(FileManager.default.createFile(atPath: bought, contents: Data()))
         app.buttons["Now"].firstMatch.tapTab()
-        plan.tap()
+        plan.tapTab()
         XCTAssertTrue(app.buttons["Plan the trip"].firstMatch.waitForExistence(timeout: 20), "the form is back without a restart")
         XCTAssertFalse(card.exists, "the tier fact is gone")
     }
