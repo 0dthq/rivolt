@@ -3,10 +3,10 @@
 // page below does not jump when the state and the series arrive. Only pixel counts under the vehicle's id, and which card was drawn last (no state,
 // no place); it is cleared whenever the session ends: sign-out, a 401 that sends the user to /login, another account signing in.
 import { readStoredID } from "./selectedVehicle";
+import { HAD_DEST, KEY, LAST, OWNER, forgetCardHeights } from "./nowCardForget";
 
-const KEY = "rivolt.nowCardHeights";
-const LAST = "rivolt.nowCardLast";
-const OWNER = "rivolt.nowCardOwner";
+export { forgetCardHeights };
+
 
 export type CardKind = "parked" | "charging" | "driving";
 
@@ -98,8 +98,6 @@ export function rememberCardHeight(vehicleID: string, redesigned: boolean, kind:
 }
 
 // Whether the truck had a destination at the last answer (only that, never the place): the card keeps the way line's room.
-const HAD_DEST = "rivolt.now.hadDestination";
-
 function destinationMap(): Record<string, boolean> {
   try {
     return JSON.parse(window.localStorage.getItem(HAD_DEST) ?? "{}") ?? {};
@@ -115,17 +113,6 @@ export function rememberDestination(id: string, has: boolean) {
     window.localStorage.setItem(HAD_DEST, JSON.stringify({ ...destinationMap(), [id]: has }));
   } catch {
     /* a full or blocked storage only costs the kept room */
-  }
-}
-
-export function forgetCardHeights() {
-  try {
-    window.localStorage.removeItem(KEY);
-    window.localStorage.removeItem(LAST);
-    window.localStorage.removeItem(OWNER);
-    window.localStorage.removeItem(HAD_DEST);
-  } catch {
-    /* nothing stored */
   }
 }
 
