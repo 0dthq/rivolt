@@ -136,22 +136,26 @@ enum LiveStillLogic {
         return nil
     }
 
+    /// The low wheels, with the pressure when the wheel sent one, without a number when only Rivian's word says so.
+    static func tireWarnings(_ s: VehicleState) -> [String] {
+        let wheels: [(String, Double?, String?)] = [
+            ("Front left", s.tirePressureFlBar, s.tirePressureStatusFl), ("Front right", s.tirePressureFrBar, s.tirePressureStatusFr),
+            ("Rear left", s.tirePressureRlBar, s.tirePressureStatusRl), ("Rear right", s.tirePressureRrBar, s.tirePressureStatusRr),
+        ]
+        return wheels.compactMap { label, value, status in
+            let bar = value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            guard TruckLogic.rivianSaysLow(status) || (bar.map { $0 < TruckLogic.lowTireBar } ?? false) else { return nil }
+            return "\(label) tire low" + (bar.map { ": \(Int(($0 * 14.5038).rounded())) psi" } ?? "")
+        }
+    }
+
     /// What needs a look, only when it does.
     static func problems(_ s: VehicleState, charging: Bool, model: String? = nil) -> [String] {
         var out: [String] = []
         if let w = chargerWarning(charging: charging, s) { out.append(w) }
         if ["true", "1", "on", "yes", "active"].contains((s.chargingDisabledAll ?? "").lowercased()) { out.append("Charging blocked by the truck") }
         if let line = closureLine(s, model: model), line != allShut { out.append(line) }
-        // With the pressure when the wheel sent one, without a number when only Rivian's word says so.
-        let wheels: [(String, Double?, String?)] = [
-            ("Front left", s.tirePressureFlBar, s.tirePressureStatusFl), ("Front right", s.tirePressureFrBar, s.tirePressureStatusFr),
-            ("Rear left", s.tirePressureRlBar, s.tirePressureStatusRl), ("Rear right", s.tirePressureRrBar, s.tirePressureStatusRr),
-        ]
-        for (label, value, status) in wheels {
-            let bar = value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-            guard TruckLogic.rivianSaysLow(status) || (bar.map { $0 < TruckLogic.lowTireBar } ?? false) else { continue }
-            out.append("\(label) tire low" + (bar.map { ": \(Int(($0 * 14.5038).rounded())) psi" } ?? ""))
-        }
+        out += tireWarnings(s)
         // Only the words known to be bad: any other word the truck sends is no warning.
         if let twelve = twelveVolt(s.twelveVoltBatteryHealth), twelve == "Low" || twelve == "Critical" { out.append("12V battery: \(twelve.lowercased())") }
         if let wiper = title(s.wiperFluidState)?.lowercased(), wiper.contains("low") || wiper.contains("empty") { out.append("Wiper fluid: \(wiper)") }
