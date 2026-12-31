@@ -51,7 +51,9 @@ https://rivolt.dev
 https://rivolt.dev/privacy
 
 ## What's New
-• Trips: a longer trip away from home appears in Activity by itself, with its map, totals and each day. Make your own, rename it, share it as a picture and choose what it shows. A round trip shows there and back as two lines.
+• Trips: a longer trip away from home appears in Activity by itself, with its map, totals and each day. Make your own, rename it, share it as a picture and choose what it shows.
+• Round trips show the way there and the way back as two lines with arrows.
+• A new first screen: try the demo truck, or create an account. You can create it with your email, and reset a forgotten password.
 • Now: the charging, driving and parked cards show the most important thing first: when the charge is done, when you arrive, or your range.
 • Notifications: plug in the evening before a saved trip; charging at home at your highest rate; when you can drive on from a charge stop. Tapping a charge notification opens the charge.
 • Trip planner: updating a saved trip keeps its stops and nights, and Leave at is on the clock where the trip starts.
@@ -65,7 +67,7 @@ Pricing: recording a vehicle is part of Rivolt Pro. A new account gets a 30-day 
 
 WHERE TO FIND DATA: tap "Try the demo truck" on the first screen. No account is needed; all screens with drives, charges, costs and trips are there. The review account below has no vehicle, so it shows no data.
 
-TO SIGN IN with the review account (its sign-in details are in App Review Information): tap "Create account or sign in" on the first screen, then "Continue with email" in the browser sheet. The page opens on "Create account": tap "Sign in" at the top, enter those details, and tap "Sign in". If a Terms screen appears, accept it. The account has no Rivian, so the app shows "Connect your Rivian". This account has complimentary Pro; you can still subscribe in the sandbox.
+TO SIGN IN with the review account (its sign-in details are in App Review Information): tap "Create account or sign in" on the first screen, then "Continue" when the iPhone asks, then "Continue with email" in the browser sheet. The page opens on "Create account": tap "Sign in" at the top, enter those details, and tap "Sign in". If the iPhone asks to save them, tap "Not Now". On "Sign in to the Rivolt iPhone app?" tap "Continue". If a Terms screen appears, accept it. The account has no Rivian, so the app shows "Connect your Rivian". This account has complimentary Pro; you can still subscribe in the sandbox.
 
 TO SEE THE SUBSCRIPTION: on that screen tap "Rivolt Pro" (the same sheet is in Settings, the round button at the top right, then Rivolt Pro): it shows the yearly and monthly price, renewal terms, Restore purchases, and Terms and Privacy links. Tap a price: the button below changes from "Choose a plan" to "Subscribe: ..." and opens Apple's purchase sheet. Purchases use the sandbox environment.
 
