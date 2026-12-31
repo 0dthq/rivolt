@@ -333,7 +333,7 @@ type Spend struct {
 	// off, Total is our own cost per session as before.
 	BilledTotal    *float64 `json:"billed_total,omitempty"`
 	EstimatedTotal *float64 `json:"estimated_total,omitempty"`
-	// ConfirmedTotal / -Sessions are the confirmed network and typical prices inside EstimatedTotal: not billed, and not estimates.
+	// ConfirmedTotal / -Sessions are the typed and the confirmed network and typical prices inside EstimatedTotal: not billed, and not estimates.
 	ConfirmedTotal    *float64 `json:"confirmed_total,omitempty"`
 	ConfirmedSessions int      `json:"confirmed_sessions,omitempty"`
 }
@@ -1220,7 +1220,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 				estimatedSessions++
 				if v.spendOK {
 					estimatedTotal += *c.Cost
-					if (v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate) && !isEstimate(c, v.source) {
+					if v.source == SourceUser || ((v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate) && !isEstimate(c, v.source)) {
 						confirmedTotal += *c.Cost
 						out.Spend.ConfirmedSessions++
 					}

@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -101,5 +102,25 @@ func TestAConfirmedPriceOnAPlanAndATripDay(t *testing.T) {
 	}
 	if open, confirmed := estimated("estimated"), estimated("confirmed"); confirmed >= open {
 		t.Errorf("days estimated cost: open %v, confirmed %v; confirming must lower it", open, confirmed)
+	}
+}
+
+// One billed, one typed, one confirmed, one estimated: the parts add up to the total.
+func TestATypedPriceUnderBilledAccountsIsNotEstimated(t *testing.T) {
+	var cs []Charge
+	for i, src := range []string{SourceNetworkEstimate, SourceUser, SourceNetworkEstimate, SourceNetworkEstimate} {
+		c := priced(charge(fmt.Sprint("c", i), fmt.Sprintf("2026-10-%02dT18:00:00Z", 5+2*i), 20*time.Minute, float64(20+10*i), 150), 0.50)
+		c.CostSource, c.Network, c.NetworkState, c.VehicleID = src, "Electrify America", "estimated", fmt.Sprint("veh-", i)
+		cs = append(cs, c)
+	}
+	billed := 7.0
+	cs[0].BilledCost, cs[0].BilledCurrency = &billed, "USD"
+	cs[2].NetworkState = "confirmed"
+	c := cfg()
+	c.Billed = true
+	month, _ := ParsePeriod("2026-10", chicago)
+	s := Build(Input{Charges: cs, Config: c, Now: ts("2026-10-20T00:00:00Z")}, month, false).Spend
+	if s.ConfirmedTotal == nil || *s.ConfirmedTotal != 35 || s.ConfirmedSessions != 2 || *s.EstimatedTotal-*s.ConfirmedTotal != 25 || *s.BilledTotal+*s.EstimatedTotal != s.Total {
+		t.Errorf("billed %v, not billed %v, typed or confirmed %v in %d, total %v; want 7, 60, 35 in 2, 67", *s.BilledTotal, *s.EstimatedTotal, s.ConfirmedTotal, s.ConfirmedSessions, s.Total)
 	}
 }
