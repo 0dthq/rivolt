@@ -11,8 +11,7 @@ final class RoundTripUITests: XCTestCase {
         app.launchArguments += ["-uitest-round-trip"]
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
-        tab.tap()
+        tab.tapWhenHittable("the Activity tab is there")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drive,' AND label CONTAINS 'Round trip'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the round trip is listed")
         XCTAssertTrue(row.label.contains("3 legs"), "three drives, the stub not counted: \(row.label)")

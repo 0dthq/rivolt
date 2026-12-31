@@ -79,7 +79,7 @@ final class ScrollBackUITests: XCTestCase {
 
     private func openRow(_ app: XCUIApplication, _ format: String) {
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
+        tab.tapWhenHittable(timeout: 30)
         let row = app.buttons.matching(NSPredicate(format: format)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         for _ in 0..<20 { if row.isHittable && row.frame.midY <= app.frame.height * 0.84 { break }; drag(app, up: true) }
@@ -103,7 +103,7 @@ final class ScrollBackUITests: XCTestCase {
     func testTheTruckWithItsTires() throws {
         let app = launch(["-uitest-now-v2"])
         let tab = app.buttons["Truck"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
+        tab.tapWhenHittable(timeout: 30)
         XCTAssertTrue(app.staticTexts["Tires"].firstMatch.waitForExistence(timeout: 20), "the tires card is there")
         try downAndBackTwice(app, "truck")
     }

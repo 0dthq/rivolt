@@ -14,6 +14,15 @@ extension XCUIElement {
         let p = NSPredicate(format: "value == %@", value)
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: self)], timeout: timeout) == .completed
     }
+
+    /// Taps once the element can be hit. Seven seconds into a first launch XCTest pressed the Activity tab at the wrong place with the tab bar in
+    /// view (hit point {-1, -1}, Dec 31): there was an element, not yet a place to press.
+    func tapWhenHittable(_ what: String = "", timeout: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
+        let p = NSPredicate(format: "exists == true AND hittable == true")
+        let ready = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: self)], timeout: timeout) == .completed
+        XCTAssertTrue(ready, what.isEmpty ? "nothing to press: \(self)" : what, file: file, line: line)
+        tap()
+    }
 }
 
 extension XCTestCase {

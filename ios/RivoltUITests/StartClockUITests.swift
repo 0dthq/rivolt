@@ -10,8 +10,7 @@ final class StartClockUITests: XCTestCase {
         app.launchArguments += ["-uitest-start-clock", "-rivolt.appearance", appearance]
         app.launch()
         let tab = app.buttons["Plan"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapWhenHittable()
         let trip = app.buttons["Seattle to Spokane"].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20))
         for _ in 0..<5 { if trip.isHittable { break }; app.swipeUp(velocity: .slow) }

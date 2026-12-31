@@ -29,8 +29,7 @@ final class SavedStopsUITests: XCTestCase {
         app.launchArguments += ["-uitest-saved-stops", "-rivolt.appearance", appearance] + more
         app.launch()
         let tab = app.buttons["Plan"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapWhenHittable()
         return app
     }
 

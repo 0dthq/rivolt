@@ -24,8 +24,7 @@ final class WholeTripUITests: XCTestCase {
 
     private func openTrip(_ app: XCUIApplication) {
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
-        tab.tap()
+        tab.tapWhenHittable("the Activity tab is there")
         let row = app.buttons["road-trip-trip_drv_out_1"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the trip is listed")
         XCTAssertTrue(row.label.contains("830 km"), row.label)
