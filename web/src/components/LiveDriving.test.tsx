@@ -77,6 +77,12 @@ describe("LiveDrivingView", () => {
     expect(await screen.findByText("$3.50")).toBeTruthy();
     expect(screen.getByText("Efficiency every 5 miles, mi/kWh")).toBeTruthy();
   });
+  it("lists the cost so far with the names and totals when there is no usual trip to ring it against", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, estimated_cost: 3.5, estimated_currency: "USD" } as never);
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect((await screen.findByTestId("live-truck-card")).textContent).toContain("Cost so far$3.50estimate, home rate");
+    expect(screen.queryByTestId("gauge-cost")).toBeNull();
+  });
   it("says every mile, not every 1 miles", async () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, efficiency: { mi: { size: 1, values: [2.5, 2.1] } } } as never);
     show(<LiveDrivingView vehicle={truck} state={state()} />);

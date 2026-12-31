@@ -97,8 +97,10 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     average > 0 && { id: "average", title: "Average speed", value: `${Math.round(average)}`, unit: speedUnit, fraction: share(average, speedEnd), caption: `0 to ${speedEnd}` },
     battery,
     state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
-    !!cost && { id: "cost", title: "Cost so far", value: cost, fraction: usualCost ? share(d!.estimated_cost!, usualCost) : null, caption: usualCost ? `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}` : null, note: "estimate, home rate" },
+    !!cost && !!usualCost && { id: "cost", title: "Cost so far", value: cost, fraction: share(d!.estimated_cost!, usualCost), caption: `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}`, note: "estimate, home rate" },
   ];
+  // With no usual trip the cost has nothing to be set against: it is listed with the names and totals.
+  const particulars = [{ k: "Cost so far", v: !usualCost && cost, note: "estimate, home rate" }, ...truckRows(state)];
   const top3 = <Gauges items={gauges} />;
   const truck = (
     <Line>
@@ -168,7 +170,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       <Line>
         {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
       </Line>
-      <Particulars rows={truckRows(state)} />
+      <Particulars rows={particulars} />
     </div>
   );
 }

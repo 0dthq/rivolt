@@ -109,9 +109,10 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
           framed = true;
           return;
         }
-        // The Live page shows the whole drive and the way ahead: fitted again whenever any of it has left the view.
-        if (whole.current) {
-          const all: LatLng[] = [...track, ...(d ? [...d.route, [d.lat, d.lon] as LatLng] : [])];
+        // The Live page shows the whole drive, fitted again whenever any of it has left the view. With a destination the frame below holds
+        // the truck and the pin instead: near the end of a trip the trail would squeeze them together.
+        if (whole.current && !d) {
+          const all: LatLng[] = track;
           const view = map.getBounds();
           if (all.some(([lat, lon]) => !view.contains([lon, lat]))) {
             const b = boundsOf(all);
