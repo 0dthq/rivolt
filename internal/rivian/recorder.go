@@ -746,7 +746,8 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// on the now-warm tile gets a real altitude. We never block
 		// the WS hot path on a network round trip.
 		s.AltitudeM = storedAltitude(m.elevation, curr)
-		if m.elevation != nil {
+		// A simulated drive's altitude is its own and says nothing about the terrain source.
+		if m.elevation != nil && !curr.SampleAltitude {
 			noteMovingAltitude(s)
 		}
 		// Tire pressure: persist the minimum of the four corners
@@ -2887,17 +2888,17 @@ func noteMovingAltitude(s samples.Sample) {
 	(*f)("present")
 }
 
-// storedAltitude is the altitude a sample keeps: the terrain lookup's, or a simulated drive's own where the lookup has none. A truck's own
-// figure is not kept.
+// storedAltitude is the altitude a sample keeps: a simulated drive's own, and otherwise the terrain lookup's. A truck's own figure is not
+// kept. One drive takes one source: the two disagree, and a line that switches between them jumps.
 func storedAltitude(elevation ElevationLookup, curr *State) *float64 {
+	if curr.SampleAltitude {
+		alt := curr.AltitudeM
+		return &alt
+	}
 	if elevation != nil && (curr.Latitude != 0 || curr.Longitude != 0) {
 		if alt, ok := elevation.Lookup(curr.Latitude, curr.Longitude); ok {
 			return &alt
 		}
-	}
-	if curr.SampleAltitude {
-		alt := curr.AltitudeM
-		return &alt
 	}
 	return nil
 }

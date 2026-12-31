@@ -2045,7 +2045,7 @@ func runServer() {
 				appMetrics.RecorderMovingSamplesTotal.WithLabelValues(result).Add(0)
 			}
 			rivian.SetAltitudeObserver(func(result string) { appMetrics.RecorderMovingSamplesTotal.WithLabelValues(result).Inc() })
-			// The plan reads terrain along routes anywhere in North America, where the mirror has z0-10 (z=12 is Texas only, for the recorder):
+			// The plan reads terrain along routes anywhere in North America, where the mirror has z0-10 (z=12 covers only part of it):
 			// its own resolver at zoom 10 (about 100 m a pixel), sharing the tile URL and the on-disk cache directory.
 			planElevation = elevation.New(elevation.Config{
 				TileURL:  tileURL,
