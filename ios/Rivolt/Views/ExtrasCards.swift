@@ -40,7 +40,7 @@ struct MilestoneCard: View {
     }
 }
 
-/// "Three things you may not have turned on": each row only while that thing is off, with where to turn it on. Each
+/// "Things you may not have turned on": each row only while that thing is off, with where to turn it on. Each
 /// opens its own settings screen.
 struct ThreeThingsCard: View {
     let rows: [ThreeThingsRow]
@@ -48,10 +48,14 @@ struct ThreeThingsCard: View {
     let onHide: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    static func heading(rows: Int) -> String {
+        rows == 1 ? "One thing you may not have turned on" : "Things you may not have turned on"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Text("Three things you may not have turned on")
+                Text(Self.heading(rows: rows.count))
                     .font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .headline))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)

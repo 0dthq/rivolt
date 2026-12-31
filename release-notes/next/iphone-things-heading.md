@@ -1,0 +1,1 @@
+- iPhone: the card about things you have not turned on no longer says "Three" when it shows fewer.
