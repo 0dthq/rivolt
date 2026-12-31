@@ -1243,7 +1243,7 @@ jobs:
     if: "!cancelled() && needs.changes.outputs.web == 'true' && (needs.e2e.result != 'skipped' || needs.e2e-webkit-pr.result != 'skipped')"
     runs-on: ubuntu-latest
     # Above the sum of the step limits below, so a hanging call ends its step (which may fail quietly), never the job (which would show red).
-    timeout-minutes: 10
+    timeout-minutes: 15
     continue-on-error: true
     permissions:
       contents: read
@@ -1309,7 +1309,8 @@ jobs:
         run: |
           reports=$(find results/chromium -name results.json 2>/dev/null)
           [ -n "$reports" ] || exit 0
-          git -C src diff -U0 HEAD^1 HEAD -- web/e2e | node src/web/scripts/e2e-added.mjs $reports | tee -a "$GITHUB_STEP_SUMMARY"
+          git -C src diff -U0 HEAD^1 HEAD -- web/e2e | node src/web/scripts/e2e-added.mjs $reports | tee added.txt
+          grep -v '^::' added.txt >> "$GITHUB_STEP_SUMMARY"
       - name: The WebKit shard reports
         if: always()
         continue-on-error: true
