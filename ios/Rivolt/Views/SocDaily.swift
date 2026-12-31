@@ -166,7 +166,7 @@ struct SocDailyChart: View {
                     .symbolSize(60).foregroundStyle(Theme.textPrimary)
             }
         }
-        .chartXSelection(value: $selectedDate)
+        .chartScrub($selectedDate)
         .chartXScale(domain: r.since...r.until)
         .chartYScale(domain: 0...104)
         .chartPlotStyle { $0.clipped() }

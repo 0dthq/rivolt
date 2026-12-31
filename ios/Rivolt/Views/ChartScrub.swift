@@ -1,5 +1,31 @@
+import Charts
 import SwiftUI
 import UIKit
+
+extension View {
+    /// A chart's selection by finger, in place of `chartXSelection`: the date under a sideways drag or a held finger, nil once it lifts.
+    func chartScrub(_ selection: Binding<Date?>) -> some View { modifier(ChartScrubbing(selection: selection)) }
+}
+
+private struct ChartScrubbing: ViewModifier {
+    @Binding var selection: Date?
+    @Environment(\.chartScrubs) private var scrubs
+
+    func body(content: Content) -> some View {
+        content.chartOverlay { proxy in
+            GeometryReader { geo in
+                if scrubs {
+                    ChartScrub { x in
+                        guard let x, let frame = proxy.plotFrame else { selection = nil; return }
+                        let plot = geo[frame]
+                        // A finger beside the plot reads its nearest end.
+                        selection = proxy.value(atX: min(max(x - plot.minX, 0), plot.width), as: Date.self)
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// A chart's touch that leaves the page's scroll alone: a sideways drag, or a finger held still, picks the moment under it; a swipe up or
 /// down is the page's. The chart's own `chartXSelection` takes every drag that starts on it, so the page stood still under the finger.

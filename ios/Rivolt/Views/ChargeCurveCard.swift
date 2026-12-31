@@ -40,7 +40,6 @@ struct ChargeCurveView: View {
     /// The chart alone, without the chips and the touch readout (the Live page).
     var plain = false
 
-    @Environment(\.chartScrubs) private var scrubs
     @State private var showBattery = true
     @State private var showPower = true
     @State private var showPack: Bool
@@ -170,16 +169,7 @@ struct ChargeCurveView: View {
         .chartXScale(domain: first...last)
         .chartYScale(domain: 0...1)
         // Not `chartXSelection`: it takes every drag that starts on the chart, a swipe meant for the page included (`ChartScrub`).
-        .chartOverlay { proxy in
-            GeometryReader { geo in
-                if scrubs {
-                    ChartScrub { x in
-                        guard let x, let plot = proxy.plotFrame else { cursor = nil; return }
-                        cursor = proxy.value(atX: x - geo[plot].minX, as: Date.self).map { min(max($0, first), last) }
-                    }
-                }
-            }
-        }
+        .chartScrub($cursor)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .chartYAxis {
             // One set of gridlines, the battery's; the kW labels stand at the same heights.
