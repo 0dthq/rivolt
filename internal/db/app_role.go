@@ -33,6 +33,7 @@ import (
 var appDeniedTables = []string{
 	"app_settings", "push_vapid", "migrations", "signup_requests", "idp_delete_failures", "subscription_leases",
 	"account_leases", "lease_pods", "operator_actions", "outbox", "ai_taste_spend", "deploy_config_reports",
+	"password_resets", // comes with the password reset, one release after this line (rolled-back pods must know it)
 }
 
 // GrantApp applies the request role's grants. It returns (false, nil) without doing anything when the role
