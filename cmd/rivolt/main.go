@@ -4278,6 +4278,8 @@ func (s *sleepMetrics) OnAccessRefused(delta int) {
 	s.m.AccessRefused.Add(float64(delta))
 }
 
+var _ rivian.BatteryObserver = (*sleepMetrics)(nil)
+
 // OnBatteryFrame implements rivian.BatteryObserver. Both labels come from fixed sets.
 func (s *sleepMetrics) OnBatteryFrame(generation, outcome string) {
 	if s == nil || s.m == nil {

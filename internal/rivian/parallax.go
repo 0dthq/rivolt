@@ -337,7 +337,11 @@ func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string
 			return nil
 		})
 		if onSession != nil {
-			onSession(batterySessionResult(frames, err))
+			ended := err
+			if ctx.Err() != nil {
+				ended = nil // our own cancel, also one that lands while the session is still opening
+			}
+			onSession(batterySessionResult(frames, ended))
 		}
 		if err == nil {
 			return ctx.Err()

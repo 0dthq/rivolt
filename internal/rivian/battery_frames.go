@@ -6,7 +6,10 @@ package rivian
 import (
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // What one battery_state frame held (BatteryTemp.Outcome).
@@ -65,47 +68,55 @@ const batteryShapesPerVehicle = 6
 
 const (
 	shapeMaxDepth    = 6
-	shapeMaxFields   = 64
+	shapeMaxFields   = 32 // distinct entries in one message
 	shapeMaxChars    = 600
 	shapeMaxFieldNum = 64 // a larger number in a nested value means it is not a message
+	shapeCut         = "..."
 )
 
-// payloadShape describes a protobuf payload without any of its values. text is the length, then each field as number:wire-type;
-// a length-delimited field adds /length and, when it parses as a message, its fields in braces; identical neighbours are written
-// once with xN. key is the same without lengths and counts, so a frame that only differs in size is not a new shape.
+// payloadShape describes a protobuf payload by its layout. text is the length, the top-level field numbers, then each field as
+// number:wire-type; a length-delimited field adds /length and, when it parses as a message and is not printable text, its fields
+// in braces; fields of one layout in one message are written once with xN, and anything left out is marked "...". key is the
+// same without lengths and counts, so a frame that only differs in size is not a new shape.
+//
+// No field value is written. Protobuf does not say whether a length-delimited field is a message, so a packed or binary value
+// that happens to parse as one shows as a layout, and some of its bytes then read as field numbers.
 func payloadShape(raw []byte) (key, text string) {
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		return "gzip", fmt.Sprintf("bytes=%d gzip", len(raw))
 	}
-	budget := shapeMaxFields
 	var walk func(buf []byte, depth int) (keys, texts []string, ok bool)
 	walk = func(buf []byte, depth int) (keys, texts []string, ok bool) {
 		var counts []int
-		plausible := true
+		at := map[string]int{}
+		plausible, cut := true, false
 		err := pbScan(buf, func(field, wire int, val []byte) {
 			if field < 1 || (depth > 0 && field > shapeMaxFieldNum) {
 				plausible = false
 				return
 			}
-			if budget <= 0 {
-				return
-			}
-			budget--
 			k := fmt.Sprintf("%d:%d", field, wire)
 			s := k
 			if wire == 2 {
 				s += fmt.Sprintf("/%d", len(val))
-				if depth+1 < shapeMaxDepth {
-					if ck, ct, ok := walk(val, depth+1); ok && len(ck) > 0 {
+				if !printableText(val) {
+					if depth+1 >= shapeMaxDepth {
+						s += "{" + shapeCut + "}"
+					} else if ck, ct, ok := walk(val, depth+1); ok && len(ck) > 0 {
 						k += "{" + strings.Join(ck, ",") + "}"
 						s += "{" + strings.Join(ct, ",") + "}"
 					}
 				}
 			}
-			if n := len(keys); n > 0 && keys[n-1] == k {
-				counts[n-1]++
+			if n, seen := at[k]; seen {
+				counts[n]++
 				return
 			}
+			if len(keys) == shapeMaxFields {
+				cut = true
+				return
+			}
+			at[k] = len(keys)
 			keys, texts, counts = append(keys, k), append(texts, s), append(counts, 1)
 		})
 		for i, n := range counts {
@@ -113,14 +124,47 @@ func payloadShape(raw []byte) (key, text string) {
 				texts[i] += fmt.Sprintf("x%d", n)
 			}
 		}
+		if cut {
+			keys, texts = append(keys, shapeCut), append(texts, shapeCut)
+		}
 		return keys, texts, err == nil && plausible
 	}
 	keys, texts, ok := walk(raw, 0)
 	if !ok {
 		keys, texts = append(keys, "unreadable"), append(texts, "unreadable")
 	}
-	text = strings.Join(append([]string{fmt.Sprintf("bytes=%d", len(raw))}, texts...), " ")
-	return strings.Join(keys, " "), text[:min(len(text), shapeMaxChars)]
+	// The top-level numbers come first, so that the length cut below cannot hide that a field is there.
+	var top []string
+	seen := map[int]bool{}
+	_ = pbScan(raw, func(field, _ int, _ []byte) {
+		if !seen[field] && len(top) < shapeMaxFields {
+			seen[field] = true
+			top = append(top, strconv.Itoa(field))
+		}
+	})
+	head := []string{fmt.Sprintf("bytes=%d", len(raw))}
+	if len(top) > 0 {
+		head = append(head, "top="+strings.Join(top, ","))
+	}
+	text = strings.Join(append(head, texts...), " ")
+	if len(text) > shapeMaxChars {
+		text = text[:shapeMaxChars-len(shapeCut)] + shapeCut
+	}
+	key = strings.Join(keys, " ")
+	return key[:min(len(key), shapeMaxChars)], text
+}
+
+// printableText reports whether b reads as text, which is never looked into.
+func printableText(b []byte) bool {
+	if len(b) == 0 || !utf8.Valid(b) {
+		return false
+	}
+	for _, r := range string(b) {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // validVarintLen reports whether a length prefix l fits in the rest bytes left, without overflowing int.

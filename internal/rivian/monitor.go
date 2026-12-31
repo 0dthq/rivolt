@@ -2616,20 +2616,6 @@ func (m *StateMonitor) batteryStateSubscriber(ctx context.Context, vehicleID str
 	}
 }
 
-// logBatteryCharge logs Parallax SoC next to the last vehicleState SoC and their delta.
-func (m *StateMonitor) logBatteryCharge(vehicleID string, bt *BatteryTemp) {
-	m.mu.RLock()
-	vehSoC := m.lastVehStateSoC[vehicleID]
-	m.mu.RUnlock()
-	var socDelta float64
-	if vehSoC > 0 && bt.SoCPct > 0 {
-		socDelta = bt.SoCPct - vehSoC
-	}
-	m.logger.Info("parallax battery_state charge",
-		"vehicle", vehicleID, "px_soc", bt.SoCPct, "px_pack_kwh", bt.PackKWh,
-		"vehicleState_soc", vehSoC, "soc_delta", socDelta)
-}
-
 // applyBatteryFrame applies one battery_state frame to the cache.
 func (m *StateMonitor) applyBatteryFrame(vehicleID string, bt *BatteryTemp) {
 	// bt.Timestamp is a string of uncertain format; skip freshness
@@ -2646,12 +2632,9 @@ func (m *StateMonitor) applyBatteryFrame(vehicleID string, bt *BatteryTemp) {
 	case BatteryFrameTemps, BatteryFrameZeroTemps:
 		m.noteParallaxFrame(vehicleID, rvmBatteryState, 0)
 	default:
-		// Frames without a temperature_state were dropped whole before they were counted here. Their charge figures are
-		// logged below but not applied: they could replace a better SoC and move drive and charge energy. Nor do they
-		// count as the feed being live.
-		if bt.SoCPct != 0 || bt.PackKWh != 0 {
-			m.logBatteryCharge(vehicleID, bt)
-		}
+		// Frames without a temperature_state were dropped whole before they were counted here. Nothing of theirs is
+		// applied or logged: their charge figures could replace a better SoC and move drive and charge energy, and what
+		// they mean is not known. Nor do they count as the feed being live.
 		return
 	}
 	if bt.SoCPct != 0 || bt.PackKWh != 0 {
@@ -2659,7 +2642,16 @@ func (m *StateMonitor) applyBatteryFrame(vehicleID string, bt *BatteryTemp) {
 		// vehicleState SoC and their delta so the offset (≈1% observed)
 		// can be quantified before Parallax SoC is trusted for the
 		// drive/charge energy math it already feeds.
-		m.logBatteryCharge(vehicleID, bt)
+		m.mu.RLock()
+		vehSoC := m.lastVehStateSoC[vehicleID]
+		m.mu.RUnlock()
+		var socDelta float64
+		if vehSoC > 0 && bt.SoCPct > 0 {
+			socDelta = bt.SoCPct - vehSoC
+		}
+		m.logger.Info("parallax battery_state charge",
+			"vehicle", vehicleID, "px_soc", bt.SoCPct, "px_pack_kwh", bt.PackKWh,
+			"vehicleState_soc", vehSoC, "soc_delta", socDelta)
 	}
 	m.mu.Lock()
 	if st := m.cache[vehicleID]; st != nil {

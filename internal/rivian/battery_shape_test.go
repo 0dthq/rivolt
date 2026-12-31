@@ -43,7 +43,7 @@ func TestParseBatteryFrame_NoTemperatures(t *testing.T) {
 	if bt.SoCPct != 55 || bt.PackKWh != 100 {
 		t.Errorf("soc=%v pack=%v, want 55/100", bt.SoCPct, bt.PackKWh)
 	}
-	if want := "bytes=22 1:2/18{1:1,2:1} 4:0"; bt.Shape != want {
+	if want := "bytes=22 top=1,4 1:2/18{1:1,2:1} 4:0"; bt.Shape != want {
 		t.Errorf("shape = %q, want %q", bt.Shape, want)
 	}
 }
@@ -83,7 +83,7 @@ func TestPayloadShape_AnyBytes(t *testing.T) {
 	for range 40 {
 		deep = lenDelimField(1, deep)
 	}
-	if _, got := payloadShape(deep); len(got) > shapeMaxChars || strings.Count(got, "{") >= shapeMaxDepth {
+	if _, got := payloadShape(deep); len(got) > shapeMaxChars || strings.Count(got, "{") > shapeMaxDepth {
 		t.Errorf("unbounded shape %q", got)
 	}
 	var wide []byte
@@ -99,7 +99,7 @@ func TestPayloadShape_RepeatsAndKey(t *testing.T) {
 	item := func(v byte) []byte { return lenDelimField(3, []byte{0x08, v}) }
 	two := append(item(1), item(2)...)
 	key, text := payloadShape(two)
-	if text != "bytes=8 3:2/2{1:0}x2" {
+	if text != "bytes=8 top=3 3:2/2{1:0}x2" {
 		t.Errorf("text = %q", text)
 	}
 	if one, _ := payloadShape(item(9)); one != key {
@@ -166,6 +166,68 @@ func TestBatterySessionResult(t *testing.T) {
 	} {
 		if got != want {
 			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+// A long run of repeated cells hides nothing that follows it, what is left out is marked, and text is not looked into.
+func TestPayloadShape_RepeatsDoNotHideAndCutsShow(t *testing.T) {
+	var cells []byte
+	for range 108 {
+		cells = append(cells, lenDelimField(3, []byte{0x08, 0x01})...)
+	}
+	cells = append(cells, 0x20, 0x02)
+	if _, got := payloadShape(cells); got != "bytes=434 top=3,4 3:2/2{1:0}x108 4:0" {
+		t.Errorf("shape = %q", got)
+	}
+	var many []byte
+	for i := 1; i <= 40; i++ {
+		many = binary.AppendUvarint(many, uint64(i)<<3)
+		many = append(many, 1)
+	}
+	if _, got := payloadShape(many); !strings.HasSuffix(got, " "+shapeCut) {
+		t.Errorf("a cut without its mark: %q", got)
+	}
+	var long []byte
+	for i := 1; i <= 30; i++ {
+		inner := lenDelimField(i%15+1, []byte{0x08, 0x01, 0x10, 0x01, 0x18, 0x01, 0x20, 0x01})
+		long = append(long, lenDelimField(i%15+1, append(lenDelimField(i%14+1, inner), byte(i%15+1)<<3, 1))...)
+	}
+	if _, got := payloadShape(long); len(got) != shapeMaxChars || !strings.HasSuffix(got, shapeCut) {
+		t.Errorf("unmarked length cut: %q", got)
+	}
+	if _, got := payloadShape(lenDelimField(1, []byte("E1234"))); got != "bytes=7 top=1 1:2/5" {
+		t.Errorf("text was looked into: %q", got)
+	}
+}
+
+// Frames with temperatures are applied as before: temperatures and the liveness mark always, SoC and capacity with the flag.
+func TestApplyBatteryFrame_Temperatures(t *testing.T) {
+	temps := append(fixed32Field(1, 21), append(fixed32Field(2, 23), fixed32Field(3, 19)...)...)
+	cs := append(doubleField(1, 55), doubleField(2, 100)...)
+	payload := append(lenDelimField(1, cs), lenDelimField(2, temps)...)
+	for _, flag := range []bool{false, true} {
+		m := NewStateMonitor(nil, slog.New(slog.DiscardHandler))
+		m.parallaxDriveDynamics = flag
+		m.cache["veh-a"] = &State{BatteryLevelPct: 70, BatteryCapacityKWh: 130}
+		bt, err := parseBatteryFrame(batteryNext(t, payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.applyBatteryFrame("veh-a", bt)
+		st := m.cache["veh-a"]
+		if st.PackTempAvgC != 21 || st.PackTempMaxC != 23 || st.PackTempMinC != 19 {
+			t.Errorf("flag %v: temps %v/%v/%v", flag, st.PackTempAvgC, st.PackTempMaxC, st.PackTempMinC)
+		}
+		wantSoC, wantCap := 70.0, 130.0
+		if flag {
+			wantSoC, wantCap = 55, 100
+		}
+		if st.BatteryLevelPct != wantSoC || st.BatteryCapacityKWh != wantCap {
+			t.Errorf("flag %v: soc %v cap %v", flag, st.BatteryLevelPct, st.BatteryCapacityKWh)
+		}
+		if m.lastParallaxAt["veh-a"].IsZero() {
+			t.Errorf("flag %v: not counted as a live feed", flag)
 		}
 	}
 }
