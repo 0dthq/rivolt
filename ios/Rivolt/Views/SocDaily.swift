@@ -79,10 +79,12 @@ enum SocDaily {
     }
 
     /// Where the limit's name goes: after its line's end (the days still to come), else above that end, else against the plot's right edge above
-    /// the line. It moves on when a name already sits where it would go: beside the line's end, within `clearance` points of level.
-    enum LimitName: Equatable { case afterEnd, aboveEnd, rightEdge }
+    /// the line. It moves on when a name already sits where it would go: beside the line's end, within `clearance` points of level. With the
+    /// high's dot where the name would go above the line (`dotAbove`), it goes under the line, as the web's last spot does.
+    enum LimitName: Equatable { case afterEnd, aboveEnd, rightEdge, below }
 
-    static func limitName(limitPct: Double, tight: Bool, extremeLevels: [Double], clearance: Double = 9) -> LimitName {
+    static func limitName(limitPct: Double, tight: Bool, extremeLevels: [Double], dotAbove: Bool = false, clearance: Double = 9) -> LimitName {
+        if dotAbove, tight { return .below }
         let crowded = extremeLevels.contains { abs($0 - limitPct) < clearance }
         if !crowded { return tight ? .aboveEnd : .afterEnd }
         return .rightEdge
@@ -154,9 +156,10 @@ struct SocDailyChart: View {
         let r = range
         return Chart {
             lowZone(r)
-            limitMarks(r)
+            limitMarks
             if shown.count == 1 { singleDayMarks } else { bandMarks; lineMarks }
             tickMarks
+            limitNameMarks(r)
             extremeMarks(r)
             if let d = inspected {
                 RuleMark(x: .value("Day", center(d.day)))
@@ -207,24 +210,43 @@ struct SocDailyChart: View {
             .foregroundStyle(Theme.critical.opacity(0.045))
     }
 
-    /// One faint line at the limit, from its last change, named once at its end (to the right of it in the days to come;
-    /// above it when the month has little room left).
+    /// One faint line at the limit, from its last change.
     @ChartContentBuilder
-    private func limitMarks(_ r: (since: Date, until: Date)) -> some ChartContent {
+    private var limitMarks: some ChartContent {
         if let limit {
-            let tight = r.until.timeIntervalSince(limit.end) < 4 * 86_400
-            let name = SocDaily.limitName(limitPct: limit.pct, tight: tight, extremeLevels: extremes.map { [$0.high.high, $0.low.low] } ?? [])
             RuleMark(xStart: .value("From", limit.start), xEnd: .value("To", limit.end), y: .value("Limit", limit.pct))
                 .lineStyle(StrokeStyle(lineWidth: 1))
                 .foregroundStyle(Theme.chartSocLimit.opacity(0.32))
-            // The name sits where nothing else is: after the line, above its end, or (when the high or low's name is beside it) against the
-            // plot's right edge above the line.
+        }
+    }
+
+    /// The limit, named once at its end (to the right of it in the days to come; above it when the month has little room left). Drawn after
+    /// the day's line, on the card's colour, so the line never runs through it.
+    @ChartContentBuilder
+    private func limitNameMarks(_ r: (since: Date, until: Date)) -> some ChartContent {
+        if let limit {
+            let tight = r.until.timeIntervalSince(limit.end) < 4 * 86_400
+            // The name above the line's end covers about the last six days and some fifteen points of level.
+            let dotAbove = extremes.map { e in
+                let dot = center(e.high.day)
+                return e.high.high > limit.pct && e.high.high - limit.pct < 15 && dot > limit.end.addingTimeInterval(-6 * 86_400) && dot < limit.end.addingTimeInterval(86_400)
+            } ?? false
+            let name = SocDaily.limitName(limitPct: limit.pct, tight: tight, extremeLevels: extremes.map { [$0.high.high, $0.low.low] } ?? [], dotAbove: dotAbove)
+            // The name sits where nothing else is: after the line, above its end, against the plot's right edge above the line (when the high or
+            // low's name is beside it), or under its end (when the high's dot is above it).
             PointMark(x: .value("To", name == .rightEdge ? r.until : limit.end), y: .value("Limit", limit.pct))
                 .symbolSize(0)
-                .annotation(position: name == .afterEnd ? .trailing : .top, alignment: name == .afterEnd ? .center : .trailing, spacing: 4) {
-                    Text("Limit \(NumberText.fixed(limit.pct, 0))%").themeText(.caption, color: Theme.chartSocLimit)
+                .annotation(position: name == .afterEnd ? .trailing : name == .below ? .bottom : .top,
+                            alignment: name == .afterEnd ? .center : .trailing, spacing: 2) {
+                    backed(Text("Limit \(NumberText.fixed(limit.pct, 0))%").themeText(.caption, color: Theme.chartSocLimit))
                 }
         }
+    }
+
+    /// A name in the plot, on the card's colour: the line under it does not cross its letters.
+    private func backed(_ name: some View) -> some View {
+        name.padding(.horizontal, 3).padding(.vertical, 1)
+            .background(Theme.card.opacity(0.88), in: RoundedRectangle(cornerRadius: 4))
     }
 
     /// The band: low to high for each day, smoothed so it never overshoots the real lows and highs.
@@ -285,21 +307,21 @@ struct SocDailyChart: View {
                 PointMark(x: .value("Day", center(e.low.day)), y: .value("Low", e.low.low)).symbolSize(40).foregroundStyle(Theme.textPrimary)
                 PointMark(x: .value("Day", center(e.high.day)), y: .value("Mid", (e.high.high + e.low.low) / 2))
                     .symbolSize(0)
-                    .annotation(position: highRight ? .trailing : .leading, spacing: 8) { extremeLabel(text) }
+                    .annotation(position: highRight ? .trailing : .leading, spacing: 5) { extremeLabel(text) }
             case .separate(let high, let low):
                 PointMark(x: .value("Day", center(e.high.day)), y: .value("High", e.high.high))
                     .symbolSize(40).foregroundStyle(Theme.textPrimary)
-                    .annotation(position: highRight ? .trailing : .leading, spacing: 4) { extremeLabel(high) }
+                    .annotation(position: highRight ? .trailing : .leading, spacing: 2) { extremeLabel(high) }
                 PointMark(x: .value("Day", center(e.low.day)), y: .value("Low", e.low.low))
                     .symbolSize(40).foregroundStyle(Theme.textPrimary)
                     // A low near the floor is lifted off the charging ticks.
-                    .annotation(position: e.low.low < 12 ? (lowRight ? .topTrailing : .topLeading) : (lowRight ? .trailing : .leading), spacing: 4) { extremeLabel(low) }
+                    .annotation(position: e.low.low < 12 ? (lowRight ? .topTrailing : .topLeading) : (lowRight ? .trailing : .leading), spacing: 2) { extremeLabel(low) }
             }
         }
     }
 
     private func extremeLabel(_ text: String) -> some View {
-        Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .semibold, relativeTo: .caption2)).foregroundStyle(Theme.textPrimary)
+        backed(Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .semibold, relativeTo: .caption2)).foregroundStyle(Theme.textPrimary))
     }
 }
 
