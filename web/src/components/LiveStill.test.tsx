@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { backend, type Vehicle, type VehicleState } from "../lib/api";
@@ -16,12 +17,12 @@ const silent = {
   ota_current_version: "", ota_available_version: "", ota_status: "", ota_install_progress: 0, power_state: "", gear: "", drive_mode: "", heading_deg: 0, altitude_m: 0, active_driver_name: "",
 } as unknown as VehicleState;
 
-function show(over: Partial<VehicleState>) {
+function show(over: Partial<VehicleState>, charging: ReactNode = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={null} />
+        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={charging} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -83,6 +84,34 @@ describe("the Live page while parked", () => {
     cleanup();
     show({ closures_unreported: [], locked: true, frunk_closed: false });
     expect(screen.queryByTestId("live-left-side")).toBeNull();
+  });
+
+  it("reads only the known words as on, and warns only on known bad ones", () => {
+    show({ pet_mode_status: "faulty", cabin_hold_status: "unavailable", gear_guard_locked: "disengaged", alarm_sound_status: "faulty", twelve_volt_battery_health: "good", wiper_fluid_state: "ok", cabin_temp_c: 20 });
+    expect(screen.queryByTestId("live-problems")).toBeNull();
+    for (const word of ["Pet Comfort", "Cabin hold", "Gear Guard"]) expect(document.body.textContent).not.toContain(word);
+    cleanup();
+    show({ pet_mode_status: "on", gear_guard_locked: "locked", twelve_volt_battery_health: "LOW_BATTERY", wiper_fluid_state: "low", alarm_sound_status: "true" });
+    expect(screen.getByTestId("live-problems").textContent).toBe("12V battery: lowWiper fluid: lowAlarm on");
+    expect(document.body.textContent).toContain("Pet ComfortOn");
+    expect(document.body.textContent).toContain("Gear GuardArmed");
+  });
+
+  it("names a tire Rivian flags that sends no pressure", () => {
+    show({ tire_pressure_status_rr: "warning_puncture" } as Partial<VehicleState>);
+    expect(screen.getByTestId("live-problems").textContent).toBe("Rear right tire low");
+    expect(screen.queryByTestId("live-tires")).toBeNull();
+  });
+
+  it("does not repeat the limit, the plug or the charger while charging", () => {
+    const over = { charge_target_pct: 80, charger_status: "chrgr_sts_connected_charging", charger_power_kw: 11, pack_temp_avg_c: 27 };
+    show(over, <div>session</div>);
+    const card = screen.getByTestId("live-charging-card").textContent;
+    expect(card).toContain("Battery temperature");
+    for (const word of ["Charge limit", "Plug", "Charger"]) expect(card).not.toContain(word);
+    cleanup();
+    show(over);
+    for (const word of ["Charge limit", "Plug", "Charger"]) expect(screen.getByTestId("live-charging-card").textContent).toContain(word);
   });
 
   it("says only what was reported when something was not, and gives the plug as a plain row", () => {

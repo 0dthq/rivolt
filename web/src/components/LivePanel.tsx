@@ -186,6 +186,11 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             Reconnecting to your vehicle. These are the last known values.
           </p>
         )}
+        {failed && (
+          <p role="alert" className="text-xs text-red-400">
+            {String(state.error)}. These are the last known values.
+          </p>
+        )}
         {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
           {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveDrivingView } from "./LiveDriving";
 import { LivePanel } from "./LivePanel";
+import * as prefs from "../lib/preferences";
 import { backend, type Vehicle, type VehicleState } from "../lib/api";
 
 vi.mock("../lib/config", async (orig) => ({ ...(await orig<typeof import("../lib/config")>()), useDesignPreview: (k: string) => k === "live_v2" }));
@@ -17,7 +18,7 @@ const drive = { started_at: "2026-11-13T11:00:00Z", distance_mi: 40, soc_used_pc
 
 function show(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/live"]}>
         <Routes>
@@ -27,6 +28,7 @@ function show(ui: ReactNode) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 afterEach(cleanup);
@@ -40,6 +42,12 @@ beforeEach(() => {
 });
 
 describe("LiveDrivingView", () => {
+  it("gives a driver in kilometers the altitude in meters, and names a flagged tire without a pressure", async () => {
+    vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
+    show(<LiveDrivingView vehicle={truck} state={state({ altitude_m: 240, tire_pressure_status_fl: "warning_puncture" } as Partial<VehicleState>)} />);
+    expect((await screen.findByTestId("live-also")).textContent).toBe("Altitude 240 m");
+    expect(screen.getByTestId("live-low-tire").textContent).toBe("Front left tire low");
+  });
   it("shows the arrival and the next stop of a trip, framed on the way ahead near the end", async () => {
     vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 20, next_stop: { name: "Charger", miles: 8.2 }, arrival: { low_pct: 53, high_pct: 53 } });
     show(<LiveDrivingView vehicle={truck} state={state()} />);
@@ -77,6 +85,18 @@ describe("LivePanel with live_v2", () => {
     show(<LivePanel />);
     expect((await screen.findByTestId("live-truck-card")).textContent).toContain("Odometer10,000 mi");
     expect(screen.queryByText("Now page")).toBeNull();
+  });
+  it("says so when a later read fails, over the last values", async () => {
+    vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
+    const read = vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ gear: "P", speed_kph: 0, odometer_km: 16_093.44, charging_disabled_all: "" }));
+    vi.spyOn(backend, "drives").mockResolvedValue([]);
+    vi.spyOn(backend, "charges").mockResolvedValue([]);
+    const { client } = show(<LivePanel />);
+    await screen.findByTestId("live-truck-card");
+    read.mockRejectedValue(new Error("boom"));
+    await client.refetchQueries({ queryKey: ["rivian", "state"] });
+    expect((await screen.findByRole("alert", undefined, { timeout: 3000 })).textContent).toContain("boom");
+    expect(screen.getByTestId("live-truck-card")).toBeTruthy();
   });
   it("stays while a truck is driving", async () => {
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);

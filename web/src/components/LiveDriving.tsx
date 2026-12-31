@@ -10,7 +10,7 @@ import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle } from "../lib/vehicleSamples";
 import { formatTemperature, usePreferences } from "../lib/preferences";
-import { tireWheels } from "../lib/truckHealth";
+import { tireWarnings } from "../lib/truckHealth";
 import { formatDriveMode } from "../lib/driveMode";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
@@ -65,10 +65,10 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
   const also = [
     state.drive_mode ? formatDriveMode(state.drive_mode) : null,
     state.heading_deg > 0 ? `Heading ${formatHeading(state.heading_deg)}` : null,
-    state.altitude_m ? `Altitude ${Math.round(state.altitude_m * FT_PER_M).toLocaleString()} ft` : null,
+    state.altitude_m ? `Altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null,
     state.active_driver_name?.trim() ? `Driver ${state.active_driver_name.trim()}` : null,
   ].filter(Boolean);
-  const low = (tireWheels(state) ?? []).filter((w) => w.psi != null && (w.low || w.rivianLow));
+  const low = tireWarnings(state);
   const facts = [
     cost ? { k: "Cost so far", v: cost, note: "estimate, at your home rate" } : null,
     state.pack_temp_avg_c ? { k: "Battery temperature", v: formatTemperature(state.pack_temp_avg_c, temperatureUnit, 0), note: "" } : null,
@@ -131,9 +131,7 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
           {low.length > 0 && (
             <div data-testid="live-low-tire" className="rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
               {low.map((w) => (
-                <p key={w.pos}>
-                  {w.label} tire low: {Math.round(w.psi as number)} psi
-                </p>
+                <p key={w}>{w}</p>
               ))}
             </div>
           )}

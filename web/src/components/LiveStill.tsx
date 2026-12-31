@@ -8,7 +8,8 @@ import { num, pct } from "../lib/format";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { fieldHidden, fieldLabel } from "../lib/fieldSupport";
 import { formatDriveMode } from "../lib/driveMode";
-import { otaStepFromState, otaStepLine, tireWheels } from "../lib/truckHealth";
+import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth";
+import { isOn } from "../lib/comfort";
 import { cellsText, chargerWarning, ChargerWarning, closureLine, EnergySplit } from "./LiveFacts";
 import {
   chargingFieldsVisible, formatBoolish, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
@@ -37,22 +38,18 @@ function Facts({ title, rows, testid }: { title: string; rows: Row[]; testid?: s
   );
 }
 
-// Rivian's flags are words: on unless empty or one that says no.
-function isOn(v: string | null | undefined): boolean {
-  return formatBoolish(v ?? "") !== "—" && !["no", "off", "unlocked", "false", "disabled"].includes(formatBoolish(v ?? "").toLowerCase());
-}
-
 // What needs a look, only when it does: the first thing on the page.
 function problems(s: VehicleState): string[] {
   const out: string[] = [];
   if (["true", "1", "on", "yes", "active"].includes((s.charging_disabled_all || "").toLowerCase())) out.push("Charging blocked by the truck");
   const line = closureLine(s);
   if (line && line !== "All closed and locked") out.push(line);
-  for (const w of tireWheels(s) ?? []) if (w.psi != null && (w.low || w.rivianLow)) out.push(`${w.label} tire low: ${Math.round(w.psi)} psi`);
+  out.push(...tireWarnings(s));
+  // Only the words that are known to be bad: any other word the truck sends is no warning.
   const twelve = formatTwelveVolt(s.twelve_volt_battery_health);
-  if (twelve !== "—" && twelve !== "Normal") out.push(`12V battery: ${twelve.toLowerCase()}`);
+  if (twelve === "Low" || twelve === "Critical") out.push(`12V battery: ${twelve.toLowerCase()}`);
   const wiper = (s.wiper_fluid_state || "").toLowerCase();
-  if (wiper && !["normal", "unknown", "undefined"].includes(wiper)) out.push(`Wiper fluid: ${formatTitle(wiper).toLowerCase()}`);
+  if (wiper.includes("low") || wiper.includes("empty")) out.push(`Wiper fluid: ${formatTitle(wiper).toLowerCase()}`);
   if (isOn(s.alarm_sound_status)) out.push("Alarm on");
   return out;
 }
@@ -106,7 +103,7 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
         { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
         { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
         { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
-        { k: "Gear Guard", v: isOn(s.gear_guard_locked) && "Armed" },
+        { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
         { k: "Alarm", v: formatBoolish(s.alarm_sound_status) },
         { k: "Power", v: s.power_state && (["sleep", "standby"].includes(s.power_state) ? "Asleep" : "Awake") },
         { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
