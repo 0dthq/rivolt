@@ -7,7 +7,7 @@ import { backend, DETAIL_SAMPLE_LIMIT, type Charge, type Drive, type LiveSession
 import { Card } from "./ui";
 import { BarChart, LineChart } from "./charts";
 import { formatMoney } from "../lib/ledger";
-import { displayTimeZone, isActiveCharge, pct } from "../lib/format";
+import { displayTimeZone, isActiveCharge } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { clock, haversineM } from "../lib/nowState";
 import { batteryGauge, Gauges, share, SplitRing, TireGauges, type Gauge } from "./LiveGauges";
