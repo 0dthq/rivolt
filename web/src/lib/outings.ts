@@ -28,7 +28,7 @@ export function legLanes(start: { StartLat: number; StartLon: number }, legs: En
 
 /**
  * The points of each leg (`leg` says which) renumbered into lanes: a loop leg is cut at `turnOf`, the turning point in both halves so the two
- * meet. Points come back in leg order with `leg` now the lane's index.
+ * meet. A turn at or before the first point (a zoomed stretch starting after it) makes them all the way back. Points come back in leg order with `leg` now the lane's index.
  */
 export function inLanesOf<T extends { leg?: number }>(points: T[], lanes: LegLane[], turnOf: (own: T[], leg: number) => number | null): { ways: ("out" | "back")[]; points: T[] } {
   const ways: ("out" | "back")[] = [];
@@ -37,8 +37,9 @@ export function inLanesOf<T extends { leg?: number }>(points: T[], lanes: LegLan
     const own = points.filter((p) => p.leg === i);
     const put = (part: T[], w: "out" | "back") => { for (const p of part) out.push({ ...p, leg: ways.length }); ways.push(w); };
     const turn = loop ? turnOf(own, i) : null;
-    if (turn !== null && turn > 0 && turn < own.length - 1) { put(own.slice(0, turn + 1), "out"); put(own.slice(turn), "back"); }
-    else put(own, way);
+    if (turn === null || turn >= own.length - 1) put(own, way);
+    else if (turn <= 0) put(own, "back");
+    else { put(own.slice(0, turn + 1), "out"); put(own.slice(turn), "back"); }
   });
   return { ways, points: out };
 }

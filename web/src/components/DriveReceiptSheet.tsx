@@ -42,8 +42,9 @@ export function DriveReceiptSheet({ drive, onClose }: { drive: Drive; onClose: (
         return { segments: p.route.segments, ways: undefined, places };
       }
       const p = await backend.drivePostcardLegs(legs.map((l) => l.ID), ac.signal);
-      // An outing that is one leg by itself stays one "out": each lane sits right of its own travel, so its way back shows beside its way there.
-      const each = legLanes(drive, legs).map((l) => l.way);
+      // An outing that is one leg by itself has no way back the picture can tell apart (its turn is inside the leg): then no There and Back.
+      const lanes = legLanes(drive, legs);
+      const each = lanes.some((l) => l.loop) ? [] : lanes.map((l) => l.way);
       return { segments: p.route.segments, ways: each.length > 0 ? p.of.map((n) => each[n]) : undefined, places: null };
     };
     route()
