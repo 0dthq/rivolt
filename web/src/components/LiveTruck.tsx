@@ -1,21 +1,17 @@
-// The Live page's picture of the truck while it stands: the owner's own side picture from Rivian (left side, nose to the left), with the tire
-// pressures and whatever is open. Where the picture was measured (R1S) the pressures stand under the wheels and open parts are outlined.
-// Without a picture the same figures are plain rows. What is open or unlocked is also said at the top of the page.
+// The truck's own side picture from Rivian (left side, nose to the left) with whatever is open, outlined where the picture was measured (R1S).
+// Without a picture, or with nothing reported about what is open, there is nothing here: the status lights say it in words.
 import { useState } from "react";
 import type { Vehicle, VehicleState } from "../lib/api";
-import { tireWheels, type TirePos } from "../lib/truckHealth";
 import { pickSideImage, useIsLight } from "../lib/vehicleImage";
-import { Card } from "./ui";
 import { closureLine, ClosureNote, DOORS } from "./LiveFacts";
 
 // All coordinates are pixels of Rivian's 1080x708 side picture.
 type Box = { x: number; y: number; w: number; h: number };
 type Part = "front-door" | "rear-door" | "front-window" | "rear-window" | "frunk" | "liftgate" | "tailgate" | "tonneau";
-type Shape = { crop: Box; wheels?: { front: number; rear: number }; port?: [number, number]; parts: Partial<Record<Part, string>> };
+type Shape = { crop: Box; port?: [number, number]; parts: Partial<Record<Part, string>> };
 
 const R1S_SHAPE: Shape = {
   crop: { x: 80, y: 180, w: 910, h: 355 },
-  wheels: { front: 246, rear: 789 },
   port: [137, 368],
   parts: {
     "front-door": "350,298 548,298 545,422 350,422",
@@ -126,9 +122,7 @@ function knownShut(s: VehicleState, model: string): string | null {
   return parts.join(" · ") || null;
 }
 
-const TIRE_ROWS = ["front", "rear"] as const;
-
-export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehicle: Vehicle; state: VehicleState; charging: boolean; small?: boolean }) {
+export function LiveTruck({ vehicle, state: s, charging, }: { vehicle: Vehicle; state: VehicleState; charging: boolean }) {
   const model = vehicle.model;
   const light = useIsLight();
   const [broken, setBroken] = useState("");
@@ -138,52 +132,12 @@ export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehi
   const allShut = line === "All closed and locked";
   // "Unlocked" is said at the top of the page; what is shut is still worth saying under the truck.
   const shut = (line && line !== "Unlocked") || marks.length > 0 ? null : knownShut(s, model);
-  const wheels = (tireWheels(s) ?? []).filter((w) => w.psi != null);
-  if (!allShut && !shut && marks.length === 0 && wheels.length === 0) return null;
+  // The tire pressures are not repeated here: the gauges at the top of the page show them.
+  const nothing = !allShut && !shut && marks.length === 0;
 
-  const pressures = (row: (typeof TIRE_ROWS)[number]) => wheels.filter((w) => w.pos.startsWith(row[0])).sort((a, b) => a.pos.localeCompare(b.pos));
-  const psi = (pos: TirePos, value: number, warn: boolean) => (
-    <span key={pos} className={`mx-1 ${warn ? "text-amber-300" : ""}`}>
-      <span className="text-xs font-normal text-neutral-500">{pos.endsWith("l") ? "L" : "R"} </span>
-      {Math.round(value)}
-    </span>
-  );
   const closures = allShut ? <ClosureNote state={s} model={model} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>;
 
-  const tireRows = (
-    <dl className="space-y-2 text-sm">
-      {TIRE_ROWS.map((row) => {
-        const pair = pressures(row);
-        return (
-          pair.length > 0 && (
-            <div key={row} className="flex items-baseline justify-between gap-3">
-              <dt className="text-neutral-400">{cap(row)} tires, psi</dt>
-              <dd className="font-medium tabular-nums text-neutral-100">{pair.map((w) => psi(w.pos, w.psi as number, w.low || w.rivianLow))}</dd>
-            </div>
-          )
-        );
-      })}
-    </dl>
-  );
-
-  if (!url || broken === url) {
-    return (
-      <Card title="Tires and doors">
-        <div data-testid="live-truck-rows">
-          {tireRows}
-          <dl className="mt-2 space-y-2 text-sm empty:hidden">
-            {named(marks).map((m) => (
-              <div key={m.name} data-testid="live-open-row" className="flex items-baseline justify-between gap-3">
-                <dt className="text-neutral-400">{m.name}</dt>
-                <dd className="font-medium text-amber-300">Open</dd>
-              </div>
-            ))}
-          </dl>
-          {closures && <div className="mt-3">{closures}</div>}
-        </div>
-      </Card>
-    );
-  }
+  if (!url || broken === url || nothing) return null;
 
   const shape = model === "R1S" ? R1S_SHAPE : OTHER_SHAPE;
   const { crop } = shape;
@@ -198,7 +152,7 @@ export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehi
   const left = (x: number) => ((x - view.x) / view.w) * 100;
   const top = (y: number) => ((y - view.y) / view.h) * 100;
   return (
-    <div data-testid="live-truck-view" className={`mx-auto w-full ${small ? "max-w-[420px]" : "max-w-[640px]"}`}>
+    <div data-testid="live-truck-view" className="mx-auto mb-3 w-full max-w-[420px]">
       <div className="relative w-full overflow-hidden" style={{ aspectRatio: `${view.w} / ${view.h}` }}>
         <img
           data-testid="live-truck-picture"
@@ -232,21 +186,6 @@ export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehi
           </div>
         )}
       </div>
-      {wheels.length > 0 && !shape.wheels && <div data-testid="live-tires">{tireRows}</div>}
-      {wheels.length > 0 && shape.wheels && (
-        <div data-testid="live-tires" className="relative h-9">
-          {TIRE_ROWS.map((row) => {
-            const pair = pressures(row);
-            if (pair.length === 0) return null;
-            return (
-              <div key={row} style={{ left: `${left(shape.wheels![row])}%` }} className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-center">
-                <p className="text-[11px] text-neutral-500">{cap(row)} tires, psi</p>
-                <p className="text-sm font-medium tabular-nums text-neutral-100">{pair.map((w) => psi(w.pos, w.psi as number, w.low || w.rivianLow))}</p>
-              </div>
-            );
-          })}
-        </div>
-      )}
       <div className="mt-2 text-center">{closures}</div>
     </div>
   );

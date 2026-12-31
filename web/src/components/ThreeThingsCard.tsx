@@ -22,7 +22,7 @@ const iosNotInstalled = (): boolean =>
 
 type Row = { key: string; label: string; hint: string; to: string; cta: string };
 
-// "Three things you may not have turned on" (new look, Now): the charging-finished notification, the lease tracker
+// "Things you may not have turned on" (new look, Now): the charging-finished notification, the lease tracker
 // and the monthly statement email, each with a link to where it is turned on. A thing the account already has is
 // left out, the statement row only shows where the server offers the email, and the card goes away once there is
 // nothing left, or when hidden.
@@ -76,7 +76,7 @@ export default function ThreeThingsCard({ vehicleID, demo = false }: { vehicleID
     <Card>
       <div data-three-things className="space-y-3">
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-semibold text-neutral-100">Three things you may not have turned on</h2>
+          <h2 className="text-base font-semibold text-neutral-100">{rows.length === 1 ? "One thing you may not have turned on" : "Things you may not have turned on"}</h2>
           <button type="button" onClick={hide} className="shrink-0 text-xs text-neutral-400 hover:text-neutral-200">
             Hide this
           </button>

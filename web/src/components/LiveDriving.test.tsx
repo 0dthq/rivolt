@@ -13,7 +13,7 @@ vi.mock("./charts", async (orig) => ({
   ...(await orig<typeof import("./charts")>()),
   LineChart: (p: { series: { points: { x: number }[] }[] }) => <div data-testid="climb-end">{new Date(p.series[0].points.at(-1)!.x).toISOString()}</div>,
 }));
-vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { frameAhead?: boolean }) => <div data-testid="map" data-ahead={String(p.frameAhead)} /> }));
+vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { wholeDrive?: boolean }) => <div data-testid="map" data-whole={String(p.wholeDrive)} /> }));
 
 const truck = { id: "v1", name: "Truck", model: "R2", image_url: "" } as Vehicle;
 const state = (over: Partial<VehicleState> = {}) =>
@@ -49,18 +49,19 @@ beforeEach(() => {
 });
 
 describe("LiveDrivingView", () => {
-  it("gives a driver in kilometers the altitude in meters, and names a flagged tire without a pressure", async () => {
+  it("leaves altitude to the elevation graph, and draws no tire it has no pressure for", async () => {
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ altitude_m: 240, tire_pressure_status_fl: "warning_puncture" } as Partial<VehicleState>)} />);
-    expect((await screen.findByTestId("live-also")).textContent).toBe("Altitude 240 m");
-    expect(screen.getByTestId("live-low-tire").textContent).toBe("Front left tire low");
+    await screen.findByTestId("live-gauges");
+    expect(screen.queryByTestId("gauge-altitude")).toBeNull();
+    expect(screen.queryByTestId("live-tires")).toBeNull();
   });
-  it("shows the arrival and the next stop of a trip, framed on the way ahead near the end", async () => {
+  it("shows the arrival and the next stop of a trip, with the whole drive in frame", async () => {
     vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 20, next_stop: { name: "Charger", miles: 8.2 }, arrival: { low_pct: 53, high_pct: 53 } });
     show(<LiveDrivingView vehicle={truck} state={state()} />);
     expect((await screen.findByTestId("live-arrival")).textContent).toBe("About 53% on arrival, estimate");
     expect(screen.getByTestId("live-next-stop").textContent).toBe("Next stop: Charger, 8.2 mi");
-    expect((await screen.findByTestId("map")).dataset.ahead).toBe("true");
+    expect((await screen.findByTestId("map")).dataset.whole).toBe("true");
   });
   it("says nothing about a destination it does not have", async () => {
     show(<LiveDrivingView vehicle={truck} state={state()} />);
@@ -76,20 +77,30 @@ describe("LiveDrivingView", () => {
     expect(await screen.findByText("$3.50")).toBeTruthy();
     expect(screen.getByText("Efficiency every 5 miles, mi/kWh")).toBeTruthy();
   });
+  it("lists the cost so far with the names and totals when there is no usual trip to ring it against", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, estimated_cost: 3.5, estimated_currency: "USD" } as never);
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect((await screen.findByTestId("live-truck-card")).textContent).toContain("Cost so far$3.50estimate, home rate");
+    expect(screen.queryByTestId("gauge-cost")).toBeNull();
+  });
+  it("draws a small gauge left alone on its row at the large size", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
+    show(<LiveDrivingView vehicle={truck} state={state({ pack_temp_avg_c: 0, pack_temp_min_c: 0, pack_temp_max_c: 0 } as Partial<VehicleState>)} />);
+    expect((await screen.findByTestId("gauge-average")).className).toContain("sm:basis-56");
+  });
   it("says every mile, not every 1 miles", async () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, efficiency: { mi: { size: 1, values: [2.5, 2.1] } } } as never);
     show(<LiveDrivingView vehicle={truck} state={state()} />);
     expect(await screen.findByText("Efficiency every mile, mi/kWh")).toBeTruthy();
   });
-  it("shows the drive's average speed after the trailer, in the driver's unit, and not at 0", async () => {
+  it("shows the drive's average speed as a gauge in the driver's unit, and not at 0", async () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
     const first = show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);
-    const card = (await screen.findByText("Average speed")).closest("dl")!;
-    expect(card.textContent).toBe("TrailerConnectedAverage speed40 mph");
+    expect((await screen.findByTestId("gauge-average")).textContent).toBe("40mphAverage speed0 to 100");
     first.unmount();
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     const second = show(<LiveDrivingView vehicle={truck} state={state()} />);
-    expect((await screen.findByText("Average speed")).parentElement!.textContent).toBe("Average speed64 km/h");
+    expect((await screen.findByTestId("gauge-average")).textContent).toBe("64km/hAverage speed0 to 160");
     second.unmount();
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 0 } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);

@@ -23,18 +23,15 @@ test("live page, live_v2 off: no graph and no map while charging or driving", as
     await page.goto("/live");
     await expect(page.getByRole("heading", { name: "Live" })).toBeVisible();
     await quiet(page);
-    await expect(page.getByTestId("live-charge-graph")).toHaveCount(0);
+    await expect(page.getByTestId("live-curves")).toHaveCount(0);
     await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
   }
 });
 
-test("live page, live_v2 on while charging: the graph and the pack temperature", async ({ page }) => {
+test("live page, live_v2 on while charging: the gauges", async ({ page }) => {
   await stub(page, "charging", { designPreview: ["live_v2"] });
   await page.goto("/live");
-  const graph = page.getByTestId("live-charge-graph");
-  await expect(graph).toBeVisible();
-  await expect(page.getByTestId("live-pack-temp")).toContainText("Battery temperature");
-  await expect(page.getByTestId("live-pack-temp")).toContainText("°");
+  await expect(page.getByTestId("live-gauges")).toBeVisible();
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
 
@@ -43,7 +40,7 @@ test("live page, live_v2 on while parked: neither", async ({ page }) => {
   await page.goto("/live");
   await expect(page.getByRole("heading", { name: "Live" })).toBeVisible();
   await quiet(page);
-  await expect(page.getByTestId("live-charge-graph")).toHaveCount(0);
+  await expect(page.getByTestId("live-curves")).toHaveCount(0);
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
 
@@ -51,7 +48,7 @@ test("live page, live_v2 on while driving: the drive's map", async ({ page }) =>
   await stub(page, "driving", { designPreview: ["live_v2"] });
   await page.goto("/live");
   await expect(page.getByTestId("live-drive-map")).toBeVisible();
-  await expect(page.getByTestId("live-charge-graph")).toHaveCount(0);
+  await expect(page.getByTestId("live-curves")).toHaveCount(0);
 });
 
 for (const [w, h] of [[393, 852], [1280, 900]] as const) {
@@ -63,7 +60,7 @@ for (const [w, h] of [[393, 852], [1280, 900]] as const) {
         await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
         await stub(page, scenario, { designPreview: ["live_v2"] });
         await page.goto("/live");
-        const target = page.getByTestId(scenario === "charging" ? "live-charge-graph" : "live-drive-map");
+        const target = page.getByTestId(scenario === "charging" ? "live-gauges" : "live-drive-map");
         await expect(target).toBeVisible();
         await quiet(page);
         await target.scrollIntoViewIfNeeded();

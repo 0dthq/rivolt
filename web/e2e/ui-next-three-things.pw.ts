@@ -50,7 +50,8 @@ for (const v of [
     const ctx = await browser.newContext({ viewport: v.vp, colorScheme: "dark" });
     const page = await ctx.newPage();
     const { card, events } = await open(page);
-    await expect(card).toContainText("Three things you may not have turned on");
+    await expect(card).toContainText("Things you may not have turned on");
+    await expect(card).not.toContainText("Three things");
     await expect(card.locator("[data-three-things-row='push']").getByRole("link", { name: "Turn on" })).toHaveAttribute("href", "/settings?tab=notifications");
     await expect(card.locator("[data-three-things-row='lease']").getByRole("link", { name: "Add lease" })).toHaveAttribute("href", "/settings#lease");
     await expect(card.locator("[data-three-things-row='statement']").getByRole("link", { name: "Turn on" })).toHaveAttribute("href", "/settings?tab=notifications");
@@ -80,6 +81,7 @@ test("what the account already has is left out, and the statement row needs the 
   await expect(card.locator("[data-three-things-row='push']")).toHaveCount(0);
   await expect(card.locator("[data-three-things-row='statement']")).toHaveCount(0);
   await expect(card.locator("[data-three-things-row='lease']")).toHaveCount(1);
+  await expect(card.getByRole("heading")).toHaveText("One thing you may not have turned on");
   await ctx.close();
 });
 
