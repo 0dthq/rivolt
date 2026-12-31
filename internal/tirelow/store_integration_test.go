@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -160,5 +161,70 @@ func TestOnlyOneOfSeveralCopiesClaimsAnAlert(t *testing.T) {
 	}
 	if winners != 1 {
 		t.Errorf("%d of %d copies claimed the alert, want 1", winners, copies)
+	}
+}
+
+// Readings shaped as trucks send them ("OK", "warning_soft", each with Rivian's own time), through the job and real Postgres, with two
+// server copies on the same truck: a warning that lasts a minute sends nothing, 30 minutes low in Park sends one push, and the wheel
+// reading OK and then low again sends no second one.
+func TestAsTrucksSendItOneLowTireMakesOnePush(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "tl-real")
+	if _, err := pool.ExecContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model) VALUES ($1,'tl-veh-real','R1S')`, uid); err != nil {
+		t.Fatal(err)
+	}
+	// A device that never touched the switch: it is on.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1,'https://fcm.googleapis.com/fcm/send/tl-real','p','a')`, uid); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	word := "OK"
+	latest := func(uuid.UUID, string) (*rivian.State, time.Time) {
+		return &rivian.State{Gear: "P", TirePressureStatusFL: word, TirePressureStatusFR: "OK", TirePressureStatusRL: "OK", TirePressureStatusRR: "OK",
+			TireStatusAt: [4]time.Time{now, now, now, now}}, now
+	}
+	pushes := 0
+	var copies []*Job
+	for range 2 {
+		copies = append(copies, &Job{
+			Source: NewSource(pool, latest, uuid.Nil), Live: true, Now: func() time.Time { return now },
+			Deliver: func(context.Context, uuid.UUID, string, []string, []string) error { pushes++; return nil },
+		})
+	}
+	// run advances the clock a minute at a time with the front left reading w, both copies ticking.
+	run := func(w string, minutes int) {
+		word = w
+		for range minutes {
+			now = now.Add(time.Minute)
+			for _, j := range copies {
+				j.Tick(ctx)
+			}
+		}
+	}
+
+	run("warning_soft", 1)
+	run("OK", 45)
+	if pushes != 0 {
+		t.Fatalf("a warning that lasted a minute sent %d pushes", pushes)
+	}
+	run("warning_soft", 29)
+	if pushes != 0 {
+		t.Fatalf("sent before 30 minutes low: %d", pushes)
+	}
+	run("warning_soft", 3)
+	if pushes != 1 {
+		t.Fatalf("31 minutes low in Park with two server copies sent %d pushes, want 1", pushes)
+	}
+	run("OK", 5)
+	run("warning_soft", 45)
+	if pushes != 1 {
+		t.Errorf("OK and then low again sent %d pushes, want still 1", pushes)
 	}
 }

@@ -16,9 +16,10 @@ import (
 // words an earlier version of this list guessed (low, very_low, critical, ...) are not in the app and were removed.
 var tireLowWords = map[string]bool{"warning_soft": true, "warning_hard": true, "warning_puncture": true}
 
-// tireNotLowWords: the one word the app's enum uses for a fine tire. Any other word, including "unspecified" and the "unknown" that
-// prod sends when there is no status, makes no claim either way.
-var tireNotLowWords = map[string]bool{"normal": true}
+// tireNotLowWords: the words for a fine tire. Trucks send "OK" (seen on prod; the Home Assistant Rivian integration lists ok,
+// warning_soft, warning_hard, warning_puncture); "normal" is the app enum's word. Any other word, including "unspecified" and the
+// "unknown" that prod sends when there is no status, makes no claim either way.
+var tireNotLowWords = map[string]bool{"ok": true, "normal": true}
 
 var tireSeparators = regexp.MustCompile(`[\s-]+`)
 
