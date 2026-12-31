@@ -1,1 +1,1 @@
-- iPhone: a charging price you have confirmed reads as confirmed, not as an estimate, on Money and on the charge.
+- iPhone: a charging price you have confirmed reads as confirmed, not as an estimate, on Money and on the charge. With Rivian receipts, a price you typed in no longer counts as estimated either.
