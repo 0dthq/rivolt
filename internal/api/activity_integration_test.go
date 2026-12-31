@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,83 @@ func TestActivity(t *testing.T) {
 	// The other user sees only their own.
 	if _, o, _ := get(b, window); len(o.Drives) != 1 || len(o.Charges) != 1 {
 		t.Errorf("user b: %d drives %d charges", len(o.Drives), len(o.Charges))
+	}
+}
+
+// Six years of history, 6,000 drives: a period early in it shows its own drives, however many came after them.
+func TestActivityOldPeriodAfterManyDrives(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "act-many")
+	ds := drives.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	start := time.Date(2021, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := ds.Upsert(ctx, drives.Drive{ID: "many-0", VehicleID: "many-rv", StartedAt: start, EndedAt: start.Add(20 * time.Minute), DistanceMi: 5, Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	// 5,999 more, one every 8h45m, to the start of 2027. None returns to where it started, so none merge.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source)
+		SELECT user_id, vehicle_id, 'many-' || g, started_at + g * interval '525 minutes', ended_at + g * interval '525 minutes', 5, source
+		FROM drives, generate_series(1, 5999) g WHERE user_id = $1 AND external_id = 'many-0'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	get := func(since, until string) activityResponse {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=many-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
+		w := httptest.NewRecorder()
+		began := time.Now()
+		handleActivity(ds, nil, settings.NewFactory(pool).For(uid), nil)(w, req)
+		var out activityResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s..%s: %d %s", since, until, w.Code, w.Body.String())
+		}
+		t.Logf("%s..%s: %d drives, %d bytes, %v", since, until, len(out.Drives), w.Body.Len(), time.Since(began))
+		return out
+	}
+	if n := len(get("2021-03-01T00:00:00Z", "2021-04-01T00:00:00Z").Drives); n < 80 {
+		t.Errorf("March 2021: %d drives, want the month's 85", n)
+	}
+	// The app's "All time": 1 January 2020 to tomorrow.
+	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 6000 || out.OlderLeftOut {
+		t.Errorf("All time: %d drives (cut %v), want all 6000", len(out.Drives), out.OlderLeftOut)
+	}
+
+	// The website's list: the newest page, then the older ones from where the answer says.
+	ids, before, pages := map[string]bool{}, "", 0
+	for {
+		q := "/api/drives?limit=5000&slim=1"
+		if before != "" {
+			q += "&before=" + url.QueryEscape(before)
+		}
+		req := httptest.NewRequest(http.MethodGet, q, nil).WithContext(auth.WithUser(ctx, uid))
+		w := httptest.NewRecorder()
+		handleDrives(ds, nil, settings.NewFactory(pool).For(uid))(w, req)
+		var rows []struct{ ID string }
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &rows) != nil {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+		for _, r := range rows {
+			ids[r.ID] = true
+		}
+		pages++
+		if before = w.Header().Get("X-Older-Before"); before == "" || pages > 3 {
+			break
+		}
+	}
+	if len(ids) != 6000 || pages != 2 {
+		t.Errorf("pages: %d drives in %d pages, want 6000 in 2", len(ids), pages)
+	}
+
+	// Past what one answer carries, it says so.
+	was := activityMaxRows
+	activityMaxRows = 100
+	t.Cleanup(func() { activityMaxRows = was })
+	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 100 || !out.OlderLeftOut {
+		t.Errorf("cut: %d drives, older_left_out %v", len(out.Drives), out.OlderLeftOut)
 	}
 }

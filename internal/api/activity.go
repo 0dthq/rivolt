@@ -24,13 +24,15 @@ import (
 // origin differently and keeps no cost), so the two surfaces agree.
 
 const (
-	activityMaxRows        = 2000
 	defaultRoundTripRadius = 200.0
 	defaultRoundTripGapMin = 90.0
 	// A drive shorter than this (it shows as 0.0 mi) is a stub: a bounce of the ignition, not a trip. A stub still joins a
 	// round-trip chain but is not one of its legs and is not counted in round_trip_legs; the same test the web uses.
 	stubDistanceMi = 0.05
 )
+
+// activityMaxRows is the most drives, and the most charges, one answer carries. A variable so a test can reach the cut.
+var activityMaxRows = drives.MaxListRows
 
 // activityDrive is one drive of GET /api/activity: no coordinates and no polyline.
 type activityDrive struct {
@@ -102,6 +104,8 @@ type activityCharge struct {
 type activityResponse struct {
 	Drives  []activityDrive  `json:"drives"`
 	Charges []activityCharge `json:"charges"`
+	// OlderLeftOut: the period holds more than one answer carries, and its oldest rows are not here.
+	OlderLeftOut bool `json:"older_left_out,omitempty"`
 }
 
 // rtDrive is a drive row being merged: the stored row plus the figures the web carries.
@@ -330,7 +334,8 @@ func clusterPlace(c analytics.ClusterLabel) string {
 // &round_trip_gap_min] is the iPhone's Activity tab in one compact answer: the window's
 // drives (the list's rows and decoration, round trips merged as the web does) and
 // charges (the list's rows and decoration, the cluster fallback resolved into kind and
-// place), newest first, at most activityMaxRows of each. Window and truck as on
+// place), newest first, at most activityMaxRows of each (older_left_out says when the
+// period held more). Window and truck as on
 // chart-points. No coordinates, polylines, place names, home location or cluster geometry.
 func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -346,10 +351,13 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 		out := activityResponse{Drives: []activityDrive{}, Charges: []activityCharge{}}
 		ctx := r.Context()
 		if ds != nil {
-			rows, err := ds.ListRecentForVehicle(ctx, vehicleID, 5000, false)
+			rows, err := ds.ListWindow(ctx, vehicleID, &since, &until, activityMaxRows+1, false)
 			if err != nil {
 				http.Error(w, "could not read drives", http.StatusInternalServerError)
 				return
+			}
+			if len(rows) > activityMaxRows {
+				rows, out.OlderLeftOut = rows[:activityMaxRows], true
 			}
 			rows = drives.FilterReparking(rows)
 			cfg, _ := settings.GetChargingConfig(ctx, settingsStore)
@@ -357,9 +365,6 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 			fallbackRate, fallbackCur := computeBlendedRate(priced, cfg)
 			var win []rtDrive
 			for _, d := range rows {
-				if d.StartedAt.Before(since) || !d.StartedAt.Before(until) {
-					continue
-				}
 				rate, cur := rateForDrive(d, priced, fallbackRate, fallbackCur)
 				dr := decorateDrive(d, rate, cur)
 				rt := rtDrive{d: d, cur: dr.EstimatedCurrency}
@@ -375,9 +380,6 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 				win = collapseRoundTripsLikeWeb(win, radiusM, maxGap)
 			}
 			for _, rt := range win {
-				if len(out.Drives) >= activityMaxRows {
-					break
-				}
 				d := rt.d
 				a := activityDrive{
 					ID: d.ID, VehicleID: d.VehicleID, StartedAt: d.StartedAt, EndedAt: d.EndedAt,
@@ -396,20 +398,24 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 			}
 		}
 		if cs != nil {
-			// Classified and clustered over the latest 5000 charges of every truck, as the
-			// web does, then narrowed to the window and truck.
-			rows, err := cs.ListRecent(ctx, 5000)
+			// Classified and clustered over the latest charges of every truck, as the web
+			// does, then narrowed to the window and truck.
+			rows, err := cs.ListRecent(ctx, activityMaxRows+1)
 			if err != nil {
 				http.Error(w, "could not read charges", http.StatusInternalServerError)
 				return
+			}
+			// The oldest charges were not read, and the period reaches back to them.
+			if len(rows) > activityMaxRows {
+				rows = rows[:activityMaxRows]
+				if !rows[len(rows)-1].StartedAt.Before(since) {
+					out.OlderLeftOut = true
+				}
 			}
 			clusters := clusterLabels(rows)
 			for _, c := range decorateCharges(ctx, rows, settingsStore, billed != nil && billed(ctx)) {
 				if c.StartedAt.Before(since) || !c.StartedAt.Before(until) || (vehicleID != "" && c.VehicleID != vehicleID) {
 					continue
-				}
-				if len(out.Charges) >= activityMaxRows {
-					break
 				}
 				var kind, place, costSrc string
 				if c.Classification != nil {

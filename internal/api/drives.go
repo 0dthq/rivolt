@@ -33,20 +33,16 @@ func handleDrives(store *drives.Store, chargesStore *charges.Store, settingsStor
 		// ?slim=1 leaves out the route polyline (the lists draw no maps);
 		// GET /api/drives/{id} has it for one drive.
 		slim := r.URL.Query().Get("slim") == "1"
-		list := store.ListRecent
-		if slim {
-			list = store.ListRecentSlim
+		before, ok := listBefore(w, r)
+		if !ok {
+			return
 		}
-		if vehicleID != "" {
-			list = func(ctx context.Context, limit int) ([]drives.Drive, error) {
-				return store.ListRecentForVehicle(ctx, vehicleID, limit, !slim)
-			}
-		}
-		out, err := list(r.Context(), limit)
+		out, err := store.ListWindow(r.Context(), vehicleID, nil, before, limit, !slim)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		noteOlder(w, len(out), limit, func() time.Time { return out[len(out)-1].StartedAt })
 		// Drop ignition-cycle / gear-bounce rows so the SPA list
 		// shows only real travel. The rows still exist in DB.
 		out = drives.FilterReparking(out)

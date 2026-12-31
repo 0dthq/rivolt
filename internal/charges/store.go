@@ -531,6 +531,15 @@ var ErrRangeTooLarge = errors.New("window holds more rows than one answer carrie
 
 var maxRangeRows = 9000
 
+// MaxListRows is the most rows one list answer carries; a read may ask for one more to learn whether older ones were left out.
+const MaxListRows = 20000
+
+// ListWindow returns at most limit charges that started in [from, to) (either may be nil), newest first: one truck's, or every
+// truck's for an empty id.
+func (s *Store) ListWindow(ctx context.Context, rivianVehicleID string, from, to *time.Time, limit int) ([]Charge, error) {
+	return s.listWindow(ctx, limit, rivianVehicleID, from, to)
+}
+
 // ListRange returns the user's listed charges that started in [from, to), newest first, from every truck. A window with more
 // than maxRangeRows returns ErrRangeTooLarge rather than a partial list.
 func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, error) {
@@ -548,8 +557,8 @@ func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, er
 func (s *Store) listWindow(ctx context.Context, limit int, rivianVehicleID string, from, to *time.Time) ([]Charge, error) {
 	if limit <= 0 {
 		limit = 50
-	} else if limit > 10000 {
-		limit = 10000
+	} else if limit > MaxListRows+1 {
+		limit = MaxListRows + 1
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.external_id, v.rivian_vehicle_id,

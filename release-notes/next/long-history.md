@@ -1,0 +1,1 @@
+- Long histories: older drives and charges no longer drop off Activity, and every period shows all of its own.

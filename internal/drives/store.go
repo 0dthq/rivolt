@@ -318,6 +318,15 @@ func (s *Store) ListRecent(ctx context.Context, limit int) ([]Drive, error) {
 	return s.listRecent(ctx, limit, true, "")
 }
 
+// MaxListRows is the most rows one list answer carries; a read may ask for one more to learn whether older ones were left out.
+const MaxListRows = 20000
+
+// ListWindow returns at most limit listed drives that started in [from, to) (either may be nil), newest first: one truck's, or
+// every truck's for an empty id. The period is filtered by the database, so later drives do not crowd an old period out.
+func (s *Store) ListWindow(ctx context.Context, rivianVehicleID string, from, to *time.Time, limit int, polyline bool) ([]Drive, error) {
+	return s.listWindow(ctx, limit, polyline, rivianVehicleID, from, to)
+}
+
 // ErrRangeTooLarge: a window holds more rows than one answer may carry.
 var ErrRangeTooLarge = errors.New("window holds more rows than one answer carries")
 
@@ -365,8 +374,8 @@ func (s *Store) listWindow(ctx context.Context, limit int, polyline bool, rivian
 	}
 	if limit <= 0 {
 		limit = 50
-	} else if limit > 10000 {
-		limit = 10000
+	} else if limit > MaxListRows+1 {
+		limit = MaxListRows + 1
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT d.external_id, v.rivian_vehicle_id,
