@@ -18,7 +18,7 @@ export function appLinkKind(url: string | undefined | null): AppLinkKind | null 
 }
 
 // The places Rivolt links to the app from; the server's copy is internal/iosapp.
-export type CampaignPlace = "site" | "trip";
+export type CampaignPlace = "site" | "trip" | "setup";
 
 // An App Store campaign link (pt = provider token, ct = place), so App Store Connect can say where a download came from.
 // Unchanged without a token or for TestFlight.

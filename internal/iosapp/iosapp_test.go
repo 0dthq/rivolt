@@ -57,6 +57,9 @@ func TestCampaign(t *testing.T) {
 		t.Errorf("got %q want %q", got, want)
 	}
 	// A name outside the fixed list, a TestFlight link and an unacceptable link are not marked.
+	if got, want := Campaign(store, "setup"), store+"?ct=setup&mt=8&pt=987654"; got != want {
+		t.Errorf("setup: %q", got)
+	}
 	for _, c := range [][2]string{{store, "x"}, {store, ""}, {"https://testflight.apple.com/join/AbCdEf12", "short"}} {
 		if got := Campaign(c[0], c[1]); got != c[0] {
 			t.Errorf("%q %q: got %q, want it unchanged", c[0], c[1], got)

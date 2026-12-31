@@ -51,7 +51,7 @@ var providerToken = regexp.MustCompile(`^\d{1,12}$`)
 
 // The places Rivolt links to the app from. Fixed: never a name taken from a request. Apple shows a campaign only after five
 // downloads, so there are few. The web's copy is web/src/lib/appLink.ts.
-var campaigns = map[string]bool{"site": true, "trip": true, "short": true}
+var campaigns = map[string]bool{"site": true, "trip": true, "short": true, "setup": true}
 
 // ProviderToken is the configured token, or "" when unset or not digits.
 func ProviderToken() string {

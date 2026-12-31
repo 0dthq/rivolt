@@ -26,6 +26,9 @@ describe("campaignLink", () => {
   it("marks an App Store link with the place", () => {
     expect(campaignLink(store, "987654", "trip")).toBe(`${store}?ct=trip&mt=8&pt=987654`);
   });
+  it("has a place for setup", () => {
+    expect(campaignLink(store, "987654", "setup")).toBe(`${store}?ct=setup&mt=8&pt=987654`);
+  });
   it("leaves the link alone without a token, or for TestFlight, or when there is no link", () => {
     expect(campaignLink(store, "", "trip")).toBe(store);
     expect(campaignLink(store, undefined, "trip")).toBe(store);
