@@ -87,10 +87,10 @@ func (r *IdentityRevoker) RevokeRemembered(ctx context.Context, uid uuid.UUID) e
 	if id == "" {
 		return nil
 	}
-	var errs []error
+	// Kratos first: such a session is a way in by itself, and a Hydra that hangs must not use up the time to end it.
+	errs := []error{forgetStep("kratos_sessions", r.Kratos.RevokeIdentitySessions(ctx, id))}
 	if r.Hydra.Enabled() {
 		errs = append(errs, forgetStep("hydra_login", r.Hydra.RevokeLoginSessions(ctx, id)), forgetStep("hydra_consent", r.Hydra.RevokeConsentSessions(ctx, id)))
 	}
-	errs = append(errs, forgetStep("kratos_sessions", r.Kratos.RevokeIdentitySessions(ctx, id)))
 	return errors.Join(errs...)
 }

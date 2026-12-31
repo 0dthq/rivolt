@@ -19,7 +19,7 @@ The "a passkey was added" email points here.
 **Forgot password?** on the email sign-in page mails a link to the address on the account (`internal/api/password_reset.go`: once, 30 minutes,
 a newer link ends the older one). It sets a new password, signs every browser and app out, forgets the remembered sign-in, and emails "Your
 Rivolt password was changed". It does **not** remove passkeys, so after a break-in the owner looks at them in Settings → Security next. Both
-actions above and support's below end a link that is still pending.
+actions above and support's below end a link that is still pending. An admin account cannot use it: its sign-in also opens the operator's tools.
 
 ## Support, when the owner cannot sign in
 

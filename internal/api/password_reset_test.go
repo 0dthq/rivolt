@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -322,6 +323,37 @@ func TestResetPasswordSignsOutWhenTheIdentityServerHangs(t *testing.T) {
 	}
 	if rec := e.post(e.api.reset, body); rec.Code != 200 || e.sess.n != 2 || !strings.Contains(e.mail.sent[1].Text, "every device was signed out") {
 		t.Errorf("again: %d %s, %+v", rec.Code, rec.Body, e.mail.sent)
+	}
+}
+
+// The same with the real revoker and only Hydra hanging: the Kratos sessions, which are a way in by themselves, still end.
+func TestResetPasswordEndsKratosSessionsWhenHydraHangs(t *testing.T) {
+	e := newResetEnv(t)
+	stop := make(chan struct{})
+	hs := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer hs.Close()
+	defer close(stop)
+	hc, err := hydra.New(hydra.Config{AdminURL: hs.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ended atomic.Int32
+	ks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/sessions") {
+			ended.Add(1)
+		}
+		e.k.handler(w, r)
+	}))
+	defer ks.Close()
+	kc, err := kratos.New(kratos.Config{AdminURL: ks.URL, PublicURL: ks.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.api.step = 300 * time.Millisecond
+	e.api.Remembered = &IdentityRevoker{Kratos: kc, Hydra: hc, Username: e.api.Address}
+	tok, _ := e.links.Create(context.Background(), uuid.New())
+	if rec := e.post(e.api.reset, `{"token":"`+tok+`","new":"`+goodReset+`"}`); rec.Code != 502 || ended.Load() != 1 || e.sess.n != 1 || e.links.used {
+		t.Errorf("%d %s: Kratos sessions ended %d, Rivolt sessions %d, link used up %v", rec.Code, rec.Body, ended.Load(), e.sess.n, e.links.used)
 	}
 }
 

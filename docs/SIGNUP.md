@@ -59,7 +59,8 @@ web and in the iPhone app. It emails you a link that works once, for 30
 minutes (up to three emails a day per address). Setting the new password
 signs you out on every device; passkeys stay. If your account signs in
 with Apple, Google or GitHub only, the email says that instead: there is
-no password to reset.
+no password to reset. It does not work for an admin account, which gets
+no email.
 
 If sign-up is at capacity, the request waits instead: it stays
 pending until a seat opens up and an admin approves it (or you ask
