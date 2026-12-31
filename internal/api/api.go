@@ -939,6 +939,9 @@ func New(d Deps) http.Handler {
 						hd.Passkeys = pk
 					}
 					mountHydraBridge(r, ls, hd)
+					if pr := d.passwordResetAPI(failures); pr != nil {
+						mountPasswordReset(r, ls, pr)
+					}
 				}
 			})
 		}
