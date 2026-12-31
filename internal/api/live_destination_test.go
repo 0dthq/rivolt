@@ -319,3 +319,16 @@ func TestLiveDestinationCountsRoutePrecision(t *testing.T) {
 		t.Errorf("observed %v, want [5 6 unfit]", got)
 	}
 }
+
+func TestLiveDestinationNextStop(t *testing.T) {
+	w := liveDestinationOf(rivian.NavTrip{Name: "N", NextStop: &rivian.NavStop{Name: "Charger", Metres: 16093.44, HasDist: true}}, true)
+	if w.Trip.NextStop == nil || w.Trip.NextStop.Name != "Charger" || w.Trip.NextStop.Miles == nil || *w.Trip.NextStop.Miles != 10 {
+		t.Fatalf("next stop %+v", w.Trip.NextStop)
+	}
+	if w := liveDestinationOf(rivian.NavTrip{Name: "N", NextStop: &rivian.NavStop{Name: "Charger", Metres: 99}}, true); w.Trip.NextStop.Miles != nil {
+		t.Fatal("a distance that is not known was sent")
+	}
+	if w := liveDestinationOf(rivian.NavTrip{Name: "N"}, true); w.Trip.NextStop != nil {
+		t.Fatal("a next stop without one")
+	}
+}
