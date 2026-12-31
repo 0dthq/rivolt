@@ -631,7 +631,7 @@ struct RouteMapView: UIViewRepresentable {
             let legTags: [MLNPointFeature] = d.legTags.enumerated().map { i, t in
                 let f = MLNPointFeature()
                 f.coordinate = CLLocationCoordinate2D(latitude: t.coord.lat, longitude: t.coord.lon)
-                f.attributes = ["i": i, "t": MapGlyphs.drawable(t.text), "a": laid.tags.indices.contains(i) ? laid.tags[i] : "left"]
+                f.attributes = ["i": i, "t": MapGlyphs.drawable(t.text), "a": "left"]
                 return f
             }
             // The picked pin again on its own, so it can be drawn over the rest: a stop, or past the stops a charger along the route.
@@ -719,6 +719,15 @@ struct RouteMapView: UIViewRepresentable {
                 }
             }
             addArrows(map: map, style: style)
+            // Where a round trip's truck stood between legs: the web's orange dot with a white ring, the label's own.
+            if drawing.laned {
+                let parked = MLNCircleStyleLayer(identifier: "\(RouteMapView.sourceID)-parked", source: sources["legtags"]!)
+                parked.circleColor = NSExpression(forConstantValue: UIColor(Theme.chargePin))
+                parked.circleRadius = NSExpression(forConstantValue: 6)
+                parked.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+                parked.circleStrokeWidth = NSExpression(forConstantValue: 2)
+                style.addLayer(parked)
+            }
             for (kind, color) in [("start", Theme.routeStart), ("end", Theme.routeEnd)] {
                 let c = MLNCircleStyleLayer(identifier: "\(RouteMapView.sourceID)-pin-\(kind)", source: sources["pins"]!)
                 c.predicate = NSPredicate(format: "kind == %@", kind)
@@ -765,13 +774,18 @@ struct RouteMapView: UIViewRepresentable {
                 }
                 // The weather on each leg, as a label beside the line: a label that would lie over another is left out by the map itself.
                 // Right of its point (`a` = left) unless the coordinator found no room there: then a second layer draws it left of the point.
-                let beside: [(String, String, CGVector)] = [("legtags", "left", CGVector(dx: 0.9, dy: 0)), ("legtags-r", "right", CGVector(dx: -0.9, dy: 0))]
-                // A round trip's labels may also stand above, below or at a corner of their dot, off its lanes.
-                let around: [(String, String, CGVector)] = !drawing.laned ? [] : [("bottom", 0, -1.2), ("top", 0, 1.2), ("bottom-left", 1, -1),
-                    ("bottom-right", -1, -1), ("top-left", 1, 1), ("top-right", -1, 1)].map { ("legtags-\($0.0)", $0.0, CGVector(dx: $0.1, dy: $0.2)) }
-                for (id, side, offset) in beside + around {
+                // A round trip's labels each stand where `RouteLanes` put them, off both lanes: a layer of their own.
+                let placed: [(String, NSPredicate, String, CGVector)] = drawing.laned
+                    ? laid.tags.enumerated().map { i, v in
+                        ("legtags-\(i)", NSPredicate(format: "i == %d", i), "top-left",
+                         CGVector(dx: v.dx / ThemeTokens.typeMapCaption, dy: v.dy / ThemeTokens.typeMapCaption))
+                    }
+                    : [("legtags", NSPredicate(format: "a == %@", "left"), "left", CGVector(dx: 0.9, dy: 0)),
+                       ("legtags-r", NSPredicate(format: "a == %@", "right"), "right", CGVector(dx: -0.9, dy: 0))]
+                for (id, which, side, offset) in placed {
                     let weather = MLNSymbolStyleLayer(identifier: "\(RouteMapView.sourceID)-\(id)", source: sources["legtags"]!)
-                    weather.predicate = NSPredicate(format: "a == %@", side)
+                    weather.predicate = which
+                    weather.textAllowsOverlap = NSExpression(forConstantValue: drawing.laned)
                     weather.text = NSExpression(forKeyPath: "t")
                     weather.textFontNames = NSExpression(forConstantValue: ["Noto Sans Medium"])
                     weather.textFontSize = NSExpression(forConstantValue: ThemeTokens.typeMapCaption)
@@ -916,7 +930,7 @@ struct RouteMapView: UIViewRepresentable {
                 onStop?(i)
             } else if let j = map.visibleFeatures(in: box, styleLayerIdentifiers: ["\(RouteMapView.sourceID)-along"]).first?.attribute(forKey: "i") as? Int {
                 onStop?(drawing.stops.count + j)
-            } else if let k = map.visibleFeatures(in: box, styleLayerIdentifiers: Self.legTagLayers).first?.attribute(forKey: "i") as? Int {
+            } else if let k = map.visibleFeatures(in: box, styleLayerIdentifiers: legTagLayers).first?.attribute(forKey: "i") as? Int {
                 onLegTag?(k)
             } else if let onTapAt {
                 let c = map.convert(p, toCoordinateFrom: map)
@@ -946,7 +960,9 @@ struct RouteMapView: UIViewRepresentable {
 
         override func resized(_ map: MLNMapView) { fit(map) }
 
-        private static let legTagLayers = Set((["", "-r"] + ["bottom", "top", "bottom-left", "bottom-right", "top-left", "top-right"].map { "-\($0)" }).map { "\(RouteMapView.sourceID)-legtags\($0)" })
+        private var legTagLayers: Set<String> {
+            Set((["", "-r"] + drawing.legTags.indices.map { "-\($0)" }).map { "\(RouteMapView.sourceID)-legtags\($0)" })
+        }
 
         /// Which side of its point each leg label is drawn on (`a` on the feature): left of the point when the room to its right is too short for the text.
         private var legTagSides: [String] = []
@@ -1027,7 +1043,7 @@ struct RouteMapView: UIViewRepresentable {
             reflowLegTags(map)
             reflowStopLabels(map)
             guard let onDrawnLegTags else { return }
-            let drawn = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: Self.legTagLayers).compactMap { f -> DrawnLabel? in
+            let drawn = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: legTagLayers).compactMap { f -> DrawnLabel? in
                 guard let text = f.attribute(forKey: "t") as? String else { return nil }
                 return DrawnLabel(point: map.convert(f.coordinate, toPointTo: map), text: text)
             }
@@ -1167,7 +1183,7 @@ struct RouteMapView: UIViewRepresentable {
                             // A round trip's two times keep off the whole route, both ways of it; a single drive's off the stretch at its own pin.
                             startLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(first),
                             endLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(Array(last)),
-                            arrows: laid.arrows.compactMap { point($0.at) })
+                            arrows: laid.arrows.compactMap { point($0.at) } + (drawing.laned ? drawing.legTags.compactMap { point($0.coord) } : []))
             DispatchQueue.main.async { onPins(pins) }
         }
 
