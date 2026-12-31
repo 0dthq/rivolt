@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,12 @@ func TestOwnCSVPicksItsColumns(t *testing.T) {
 
 // No cost is stored from an import, so none is offered; a file of two cars is asked about.
 func TestOwnCSVOffersNoCostAndAsksWhichVehicle(t *testing.T) {
+	for _, kind := range []string{"drives", "charges"} {
+		offered, _, _ := histimport.CSVChoices(kind, []string{"Car"})
+		if !slices.ContainsFunc(offered, func(f histimport.PickedField) bool { return f.Name == "vehicle" }) {
+			t.Errorf("%s: vehicle is not offered", kind)
+		}
+	}
 	list, _, _ := histimport.CSVChoices("charges", []string{"Cost", "Currency"})
 	for _, f := range list {
 		if f.Name == "cost" || f.Name == "currency" {

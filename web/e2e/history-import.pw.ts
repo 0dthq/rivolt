@@ -357,3 +357,31 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   expect(bodies[1]).toContain('{"start":0,"end":1,"distance":2}');
   await ctx.close();
 });
+
+// An answer belongs to the file it was asked about: nothing can be changed while the check runs.
+test("own CSV file · the file cannot change while a check runs", async ({ page }) => {
+  await setup(page);
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/import/preview", async (r) => {
+    await held;
+    await r.fulfill({ json: { ...PREVIEW, source: "csv" } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Other tools (CSV)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  const input = card.locator('input[type="file"]');
+  await input.setInputFiles({ name: "first.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
+  await card.getByRole("button", { name: "Check file" }).click();
+  for (const name of ["Choose different files", "Back"]) await expect(card.getByRole("button", { name })).toBeDisabled();
+  const dropped = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["a\n"], "second.csv", { type: "text/csv" }));
+    return dt;
+  });
+  await card.getByText("first.csv").dispatchEvent("drop", { dataTransfer: dropped });
+  await expect(card.getByText("first.csv")).toBeVisible();
+  answer();
+  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+});

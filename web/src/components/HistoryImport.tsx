@@ -202,8 +202,9 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
           </>
         )}
 
+        {/* Disabled while a check runs: its answer (columns, preview) is about the files and choices as they are now. */}
         {step === "files" && (
-          <div className="space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer.files); }}>
+          <fieldset disabled={previewM.isPending} className="min-w-0 space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!previewM.isPending) takeFiles(e.dataTransfer.files); }}>
             {!allSources && <p className="text-neutral-300">Bring your drives and charges from ElectraFi. You see what will be added before anything is saved.</p>}
             <div>
               <p className="font-medium text-neutral-200">{source.id === "csv" ? "Your CSV file" : `Export from ${source.label}`}</p>
@@ -257,7 +258,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 <legend className="mb-1 text-xs text-neutral-400">The file holds</legend>
                 {(["drives", "charges"] as const).map((k) => (
                   <label key={k} className="flex items-center gap-2 text-neutral-200">
-                    <input type="radio" name="import-kind" disabled={previewM.isPending} checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
+                    <input type="radio" name="import-kind" checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
                     {k === "drives" ? "Drives" : "Charges"}
                   </label>
                 ))}
@@ -308,7 +309,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 {previewM.isPending ? <span className="inline-flex items-center gap-2"><Spinner /> Checking</span> : "Check file"}
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {step === "preview" && preview && (
