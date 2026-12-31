@@ -43,7 +43,7 @@ export function TrendsCard({ vehicleID }: { vehicleID: string }) {
   const limit: ProLimit | null = plan.free ? { code: "pro_required" } : proLimitOf(q.error);
   if (limit) {
     return (
-      <Card title="Trends for your truck" span="full" pro>
+      <Card title="Trends for your truck" span="full">
         <ProLimitNotice limit={limit} />
       </Card>
     );
@@ -66,7 +66,7 @@ export function TrendsCard({ vehicleID }: { vehicleID: string }) {
     </div>
   ) : undefined;
   return (
-    <Card title="Trends for your truck" span="full" actions={ranges} pro>
+    <Card title="Trends for your truck" span="full" actions={ranges}>
       <div data-trends className="space-y-6">
         {q.isPending && <div className="h-40 animate-pulse rounded-sm bg-neutral-900/50" />}
         {q.isError && (
