@@ -1,3 +1,3 @@
-- The Live page no longer repeats what Now shows. While charging it draws power against battery level over your earlier charges at this charger, and the minutes each 10% took.
-- While driving it adds your usual time and efficiency on this route, and outside temperature along the way.
-- Parked, it shows battery lost each day, sleep this week, and your last drive and charge.
+- Live no longer repeats the Now screen. It shows what Now does not: gauges, such as power, speed, heading and battery temperature, and all four tires.
+- While charging, Live draws power by battery level against your earlier charges at the same charger, and the minutes each 10% took.
+- While driving, Live adds elevation, efficiency each mile, cabin temperature and your usual on the same route. While parked, it shows the battery lost each day and how long the truck slept.
