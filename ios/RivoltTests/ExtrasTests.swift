@@ -86,6 +86,13 @@ final class ExtrasModelTests: XCTestCase {
         XCTAssertTrue(model.dismissFailed)
     }
 
+    /// Rows drop out once their thing is on, so the heading never says a number the card may not show.
+    func testTheHeadingCountsOnlyWhatIsShown() {
+        XCTAssertEqual(ThreeThingsCard.heading(rows: 1), "One thing you may not have turned on")
+        XCTAssertEqual(ThreeThingsCard.heading(rows: 2), "Things you may not have turned on")
+        XCTAssertEqual(ThreeThingsCard.heading(rows: 3), "Things you may not have turned on")
+    }
+
     func testHidingThreeThingsLastsOnThisPhoneOnly() async {
         let d = defaults()
         let src = FakeExtras()
