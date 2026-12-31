@@ -1286,6 +1286,30 @@ jobs:
           annotate: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # A brake on the browser suite's growth: how many seconds of tests this PR adds. It only prints (CONTRIBUTING.md).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: "always() && github.event_name == 'pull_request'"
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          fetch-depth: 2 # the merge commit and its base
+          path: src
+      - name: The Chromium JSON reports
+        if: "always() && github.event_name == 'pull_request'"
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-results-chromium-*
+          path: results/chromium
+      - name: Seconds of browser tests added
+        if: "always() && github.event_name == 'pull_request'"
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          reports=$(find results/chromium -name results.json 2>/dev/null)
+          [ -n "$reports" ] || exit 0
+          git -C src diff -U0 HEAD^1 HEAD -- web/e2e | node src/web/scripts/e2e-added.mjs $reports | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The WebKit shard reports
         if: always()
         continue-on-error: true
