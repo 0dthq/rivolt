@@ -4405,6 +4405,8 @@ type LiveDrive struct {
 	EnergyUsedKWh   float64   `json:"energy_used_kwh"`
 	MiPerKWh        float64   `json:"mi_per_kwh"`
 	PackKWh         float64   `json:"pack_kwh"`
+	// Efficiency is the drive cut into equal pieces; omitted until there are pieces to show.
+	Efficiency *DriveEfficiency `json:"efficiency,omitempty"`
 }
 
 // ActiveDrive returns a snapshot of the in-flight drive session for
@@ -4427,6 +4429,7 @@ func (m *StateMonitor) ActiveDrive(vehicleID string) *LiveDrive {
 		return nil
 	}
 	d := *sess.drive // shallow copy so we can release the lock before math
+	d.pieces = d.pieces.clone()
 	m.sessMu.Unlock()
 	return m.driveView(vehicleID, &d)
 }
@@ -4472,6 +4475,7 @@ func (m *StateMonitor) driveView(vehicleID string, dp *liveDrive) *LiveDrive {
 		EnergyUsedKWh:   energy,
 		MiPerKWh:        mipk,
 		PackKWh:         pack,
+		Efficiency:      d.pieces.efficiency(d.startSoC, distance, pack),
 	}
 }
 
