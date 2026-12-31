@@ -3,7 +3,8 @@ import Foundation
 /// The App Store purchase (Pro 6): StoreKit 2, behind a small gateway so the rules are testable. The flow: load the server's products, tell
 /// monthly from yearly by period, buy with `appAccountToken` = the account's id (the server refuses a transaction without it), report the
 /// signed transaction to the server, and only then finish it with StoreKit. A transaction the server did not accept stays unfinished, so
-/// StoreKit offers it again (the updates listener and Restore purchases both report it).
+/// StoreKit offers it again (the updates listener and Restore purchases both report it). One that carries another account's token is not
+/// sent at all (the server would refuse it at every launch) and stays unfinished too, so it goes through once that account signs in.
 
 enum StorePeriod: Equatable { case month, year, other }
 
@@ -15,6 +16,8 @@ struct StoreProduct: Equatable {
 /// What a purchase or a restored entitlement hands back: the signed transaction, and how to finish it.
 struct StoreTransaction {
     let signed: String
+    /// The `appAccountToken` in the transaction. nil for a purchase made without one (an offer code): that is still sent to the server.
+    var account: UUID? = nil
     let finish: @Sendable () async -> Void
 }
 
@@ -40,6 +43,8 @@ enum StoreError: Error, Equatable {
     case nothingToRestore
     /// The server did not accept the transaction. It is not finished, so it is offered again.
     case notConfirmed
+    /// The transaction carries another account's token: this Apple ID's subscription is linked to a different Rivolt account.
+    case otherAccount
     /// StoreKit could not verify the purchase it returned, for the reason named. To the customer the same as `notConfirmed`.
     case unverified(String)
 }
@@ -95,11 +100,12 @@ struct StorePurchasing: ProPurchasing {
     func restore() async throws {
         let found = try await gateway.restorable()
         guard !found.isEmpty else { throw StoreError.nothingToRestore }
-        var failed = false
+        var confirmed = false, failed = false, other = false
         for t in found {
-            do { try await confirm(t) } catch { failed = true }
+            do { try await confirm(t); confirmed = true } catch StoreError.otherAccount { other = true } catch { failed = true }
         }
         if failed { throw StoreError.notConfirmed }
+        if other && !confirmed { throw StoreError.otherAccount }
     }
 
     /// A transaction that arrived on its own (the updates listener).
@@ -107,6 +113,7 @@ struct StorePurchasing: ProPurchasing {
 
     /// Server first, then finish: a transaction is finished only once the server has it.
     private func confirm(_ t: StoreTransaction) async throws {
+        if let account = t.account, account != accountToken { throw StoreError.otherAccount }
         do { try await report(t.signed) } catch { throw StoreError.notConfirmed }
         await t.finish()
         await onChange()
