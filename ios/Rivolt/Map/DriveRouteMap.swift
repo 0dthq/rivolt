@@ -670,7 +670,17 @@ struct RouteMapView: UIViewRepresentable {
                 let j = i - d.stops.count
                 return along.indices.contains(j) ? along[j] : nil
             }.map { [$0] } ?? []
-            return [
+            // What the router filled, each in the speed band of its own speeds (a drive with none has only the road).
+            let filled = zip(d.runs, laid.runs).filter { $0.0.filled }.map { run, coords in
+                let speeds = run.speeds.compactMap { $0 }
+                let band = speeds.isEmpty ? nil : RouteSnap.Speed.bucket(speeds.reduce(0, +) / Double(speeds.count))
+                return line(coords, attributes: ["b": band?.rawValue ?? -1])
+            }
+            let routed = filled.isEmpty ? d.routedGaps.map { line($0, attributes: ["b": -1]) } : filled
+            // A round trip's holes, one source each, for their own colours.
+            var holes: [String: MLNShape] = [:]
+            if d.laned { for (i, c) in laid.gaps.enumerated() { holes["hole-\(i)"] = line(c) } }
+            return holes.merging([
                 "stops": MLNShapeCollectionFeature(shapes: stops),
                 "legtags": MLNShapeCollectionFeature(shapes: legTags),
                 "along": MLNShapeCollectionFeature(shapes: along),
@@ -681,10 +691,10 @@ struct RouteMapView: UIViewRepresentable {
                 }),
                 "pieces": MLNShapeCollectionFeature(shapes: pieces),
                 "preview": MLNShapeCollectionFeature(shapes: (d.preview.map { $0.count >= 2 ? [line($0)] : [] } ?? [])),
-                "routed": MLNShapeCollectionFeature(shapes: (d.laned ? zip(d.runs, laid.runs).filter { $0.0.filled }.map(\.1) : d.routedGaps).map { line($0) }),
-                "gaps": MLNShapeCollectionFeature(shapes: d.gaps.map { line([$0.from, $0.to]) }),
+                "routed": MLNShapeCollectionFeature(shapes: routed),
+                "gaps": MLNShapeCollectionFeature(shapes: laid.gaps.map { line($0) }),
                 "pins": MLNShapeCollectionFeature(shapes: pins),
-            ]
+            ]) { a, _ in a }
         }
 
         override func styleLoaded(_ map: MLNMapView, _ style: MLNStyle) {
@@ -711,8 +721,23 @@ struct RouteMapView: UIViewRepresentable {
             // The glow under everything recorded, then the gaps, then the line by speed, then the pins.
             // (On the gradient the glow is a wider, fainter copy of the gradient itself, added with it.)
             if !gradientOn && !drawing.laned { style.addLayer(lineLayer("glow", "pieces", color: Theme.routeGlow, width: 9, opacity: 0.18)) }
-            style.addLayer(lineLayer("routed", "routed", color: Theme.routeGap, width: 2.5, opacity: 0.75))
-            if gapDim {
+            // (Under the gradient these lie beneath the runs, which hold the same stretches.)
+            if !gradientOn {
+                for b in [nil] + RouteSnap.Speed.allCases.map(Optional.some) {
+                    let l = lineLayer("routed\(b?.rawValue ?? -1)", "routed", color: RouteMapView.color(b), width: drawing.laned ? WayLanes.map.line : 3, opacity: 0.95)
+                    l.predicate = NSPredicate(format: "b == %d", b?.rawValue ?? -1)
+                    style.addLayer(l)
+                }
+            }
+            if drawing.laned {
+                // A hole left open on a round trip, as the web draws it: the lane's own width, faded, in the colour the line has there.
+                let colors = drawing.gapColors(metric: metric, gradientOn: gradientOn, traits: map.traitCollection)
+                for i in drawing.gaps.indices {
+                    let l = lineLayer("hole-\(i)", "hole-\(i)", color: Theme.routeGap, width: WayLanes.map.line, opacity: RouteSnap.Drawing.gapDimOpacity)
+                    l.lineColor = NSExpression(forConstantValue: colors[i])
+                    style.addLayer(l)
+                }
+            } else if gapDim {
                 // One solid layer per dropout (a few at most), each in the colour the route has where it begins.
                 let colors = drawing.gapColors(metric: metric, gradientOn: gradientOn, traits: map.traitCollection)
                 let width = gradientOn ? 3.5 : 3.0
@@ -888,7 +913,7 @@ struct RouteMapView: UIViewRepresentable {
                     l.lineJoin = NSExpression(forConstantValue: "round")
                 }
                 var look = RouteSnap.GradientStyle.of(run)
-                if d.laned && !run.filled { look = RouteSnap.GradientStyle(width: WayLanes.map.line, opacity: 1, glow: nil) }
+                if d.laned { look = RouteSnap.GradientStyle(width: WayLanes.map.line, opacity: 1, glow: nil) }
                 var layers: [MLNLineStyleLayer] = []
                 // The white halo under the lanes, on the light map only.
                 if d.laned && traits.userInterfaceStyle != .dark {

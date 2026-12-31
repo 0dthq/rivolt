@@ -230,7 +230,7 @@ enum RouteSnap {
     struct Run: Equatable {
         let coords: [Coord]
         let speeds: [Double?]
-        /// The road router guessed this stretch (there was no GPS along it): it is drawn so it plainly looks guessed (`GradientStyle`).
+        /// The road router guessed this stretch (there was no GPS along it). It is drawn like the rest, as on the web.
         var filled = false
         /// Which way of a round trip it belongs to ("out" or "back"); empty on a single drive.
         var way = ""
@@ -277,16 +277,13 @@ enum RouteSnap {
         return Run(coords: coords, speeds: along(a, b), filled: true, extras: more)
     }
 
-    /// How a gradient run is drawn: a recorded one is the full line with a faint glow; one the router filled is the same colours, but about 60% as
-    /// wide at half the opacity and with no glow, so it never passes for measured speed. (MapLibre's line-gradient cannot be dashed.)
+    /// How a gradient run is drawn: the full line with a faint glow, whether the stretch was recorded or the router filled it (the web's look).
     struct GradientStyle: Equatable {
         let width: Double
         let opacity: Double
         let glow: (width: Double, opacity: Double)?
 
-        static func of(_ run: Run) -> GradientStyle {
-            run.filled ? GradientStyle(width: 2.1, opacity: 0.5, glow: nil) : GradientStyle(width: 3.5, opacity: 0.95, glow: (9, 0.18))
-        }
+        static func of(_ run: Run) -> GradientStyle { GradientStyle(width: 3.5, opacity: 0.95, glow: (9, 0.18)) }
 
         static func == (a: GradientStyle, b: GradientStyle) -> Bool {
             a.width == b.width && a.opacity == b.opacity && a.glow?.width == b.glow?.width && a.glow?.opacity == b.glow?.opacity

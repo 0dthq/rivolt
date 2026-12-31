@@ -132,6 +132,28 @@ final class WayFillTests: XCTestCase {
         }
     }
 
+    // MARK: A hole left open
+
+    /// As on the web, the hole is part of its way's line: moved into that lane, from where one line stops to where the next starts.
+    func testAnOpenHoleIsDrawnInItsLane() {
+        let road = (0...20).map { C(lat: 0, lon: Double($0) * 0.0003) }
+        func r(_ way: String, _ c: [C]) -> RouteSnap.Run { RouteSnap.Run(coords: c, speeds: c.map { _ in 30 }, way: way) }
+        let runs = [r("out", Array(road[...5])), r("out", Array(road[15...])), r("back", road.reversed())]
+        var d = RouteSnap.Drawing(pieces: [], routedGaps: [], gaps: [RouteSnap.Gap(from: road[5], to: road[15])], start: road[0], end: road[0], hasSpeed: true, runs: runs)
+        d.laned = true
+        let laid = RouteLanes.lay(d, zoom: 15)
+        func metres(_ a: C, _ b: C) -> Double { RouteSnap.haversine(P(lat: a.lat, lon: a.lon), P(lat: b.lat, lon: b.lon)) }
+        XCTAssertEqual(laid.gaps.count, 1)
+        XCTAssertLessThan(metres(laid.gaps[0].first!, laid.runs[0].last!), 1)
+        XCTAssertLessThan(metres(laid.gaps[0].last!, laid.runs[1].first!), 1)
+        XCTAssertGreaterThan(metres(laid.gaps[0].first!, road[5]), 7, "beside the road, in its lane")
+    }
+
+    func testAStretchTheRouterFilledIsDrawnLikeTheRest() throws {
+        let filled = try XCTUnwrap(RouteSnap.filledRun([at(0, 0), at(0, 500)], from: 20, to: 40))
+        XCTAssertEqual(RouteSnap.GradientStyle.of(filled), RouteSnap.GradientStyle.of(line([(0, 0), (0, 500)])))
+    }
+
     // MARK: The router's own fill (snap.ts)
 
     private func path(_ pts: [P]) -> RouteSnap.Path {
