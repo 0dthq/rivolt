@@ -188,6 +188,16 @@ func TestToConfirm_CountsAndIsolation(t *testing.T) {
 	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 2 {
 		t.Errorf("with a typed price = %d, %v; want 2", open, err)
 	}
+	// No state at the person's own rate counts too; a session still being recorded does not.
+	ins(alice, va, "a-bare", base.AddDate(0, 6, 0), nil, "network_estimate")
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 3 {
+		t.Errorf("with no state = %d, %v; want 3", open, err)
+	}
+	ins(alice, va, "a-run", time.Now().Add(-40*time.Minute), nil, "network_estimate")
+	mustExec(t, pool, `UPDATE charges SET final_state = 'charging_active', ended_at = NOW() WHERE external_id = 'a-run'`)
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 3 {
+		t.Errorf("while charging = %d, %v; want 3", open, err)
+	}
 	// The window loader carries the same fields.
 	p, _ := ledger.ParsePeriod("2026-03", time.UTC)
 	from, to := ledger.LoadWindow(p)

@@ -55,6 +55,19 @@ func IsOpenLiveFinalState(s string) bool {
 	return false
 }
 
+// RecordingSilence is how long an open-looking live row may go without a sample before it counts as ended (the web's
+// isActiveCharge).
+const RecordingSilence = 30 * time.Minute
+
+// InProgress reports whether a charge is still being recorded: an open final_state, from the live recorder, heard from
+// lately. Its energy and cost are not final, so it has nothing to confirm yet.
+func InProgress(finalState, source string, endedAt, now time.Time) bool {
+	return IsOpenLiveFinalState(finalState) && source == "live" && now.Sub(endedAt) <= RecordingSilence
+}
+
+// NotInProgressSQL is !InProgress on a charges row.
+const NotInProgressSQL = `NOT (COALESCE(source, '') = 'live' AND COALESCE(final_state, '') IN ('charging_active','charging_ready','charging_connecting','waiting_on_charger') AND ended_at >= NOW() - interval '30 minutes')`
+
 // Charge is a single charging session. ID is the stable external id
 // ("live_<vid>_c_<unix>", "electrafi_<vid>_c_<unix>") and maps to the
 // charges.external_id column. VehicleID is the Rivian gateway string.
@@ -1070,6 +1083,7 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source IN ('network_estimate', 'observed_estimate')
 		  AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
+		  AND `+NotInProgressSQL+`
 	`, s.userID, externalID)
 	if err != nil {
 		return 0, err
@@ -1278,8 +1292,8 @@ func (s *Store) NetworkToConfirm(ctx context.Context) (toConfirm, needsAttention
 		SELECT count(*),
 		       count(*) FILTER (WHERE network_state = 'needs_confirmation')
 		FROM charges
-		WHERE user_id = $1 AND network_state IN ('estimated', 'needs_confirmation')
-	`, s.userID).Scan(&toConfirm, &needsAttention)
+		WHERE user_id = $1 AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
+		  AND `+NotInProgressSQL, s.userID).Scan(&toConfirm, &needsAttention)
 	return toConfirm, needsAttention, err
 }
 

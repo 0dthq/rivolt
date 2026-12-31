@@ -195,7 +195,7 @@ export default function ChargeDetailPage() {
       backend.updateChargePricing(id!, body),
     onSuccess: (_, body) => {
       const name = body.network ?? ownNetsQ.data?.find((n) => n.slug === body.network_slug)?.name;
-      setPicked((body.network_slug || body.network) && name ? { chargeID: id!, body, name } : null);
+      setPicked((body.network_slug || body.network) && name ? { chargeID: id!, body, name, at: Date.now() } : null);
       // Charges are the input to the per-drive cost calculation, so
       // invalidate drives too — the next read will repaint with the
       // corrected rate flowing through.
@@ -207,7 +207,7 @@ export default function ChargeDetailPage() {
   });
 
   // A network picked here, offered for the other sessions of the same stop.
-  const [picked, setPicked] = useState<{ chargeID: string; body: Parameters<typeof backend.updateChargePricing>[1]; name: string } | null>(null);
+  const [picked, setPicked] = useState<{ chargeID: string; body: Parameters<typeof backend.updateChargePricing>[1]; name: string; at: number } | null>(null);
   const confirmPricing = useMutation({
     mutationFn: () => backend.confirmChargePricing(id!),
     onSuccess: () => {
@@ -698,6 +698,8 @@ export default function ChargeDetailPage() {
 
       {!demo && picked && picked.chargeID === charge.ID && groupReceipt && (
         <StopNetworkOffer
+          // A second pick asks again, whatever was answered to the first.
+          key={picked.at}
           name={picked.name}
           body={picked.body}
           others={groupReceipt.sessions.filter((x) => x.charge_id !== charge.ID && stopNeeds(x))}

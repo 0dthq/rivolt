@@ -681,7 +681,8 @@ func networkOf(c Charge) *string {
 
 func networkStateOf(c Charge) *string {
 	st := dcfcrates.ShownState(c.NetworkState, c.CostSource)
-	if st == "" {
+	// Nothing to confirm while it is still being recorded.
+	if st == "" || charges.InProgress(c.FinalState, c.Source, c.EndedAt, time.Now()) {
 		return nil
 	}
 	return &st

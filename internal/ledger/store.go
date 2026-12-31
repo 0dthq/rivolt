@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/histwin"
 )
 
@@ -238,6 +239,7 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 		SELECT COALESCE(network_state, 'estimated'), energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, '')
 		FROM charges
 		WHERE user_id = $1 AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
+		  AND `+charges.NotInProgressSQL+`
 		  AND ($2::timestamptz IS NULL OR started_at >= $2::timestamptz)`,
 		userID, since)
 	if err != nil {
