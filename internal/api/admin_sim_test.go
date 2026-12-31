@@ -26,12 +26,15 @@ func (f fakeSim) Start(_ context.Context, k rivian.SimKind, o rivian.SimOpts) (r
 	}
 	return f.run, f.err
 }
+func (f fakeSim) SetTire(_ context.Context, wheel, word string, age time.Duration) (rivian.SimTire, error) {
+	return rivian.SimTire{Wheel: wheel, Word: word, Age: age}, f.err
+}
 func (f fakeSim) Active(context.Context) (*rivian.SimRun, error) { return nil, f.err }
 
 // The simulated drive and charge routes exist only when the deployment hands the router a SimRunner (main builds one on the preview's admin
 // site alone), so prod, the public site and the demo answer 404.
 func TestAdminSimRoutesMountedOnlyWhenGiven(t *testing.T) {
-	want := []string{"GET /api/admin/sim", "POST /api/admin/sim/drive", "POST /api/admin/sim/charge"}
+	want := []string{"GET /api/admin/sim", "POST /api/admin/sim/drive", "POST /api/admin/sim/charge", "POST /api/admin/sim/tire"}
 	mounted := func(d Deps) map[string]bool {
 		got := map[string]bool{}
 		_ = chi.Walk(newAdminTestRouter(t, d).(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -103,6 +106,25 @@ func TestAdminSimStartReadsShortAndQueue(t *testing.T) {
 		handleAdminSimStart(fakeSim{opts: &got}, rivian.SimDrive)(rec, httptest.NewRequest(http.MethodPost, url, nil))
 		if rec.Code != http.StatusOK || got != want {
 			t.Errorf("%s: %d, opts %+v, want %+v", url, rec.Code, got, want)
+		}
+	}
+}
+
+func TestAdminSimTireAnswers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		query string
+		err   error
+		code  int
+	}{
+		"set":     {"?wheel=fl&status=warning_soft&age_hours=13", nil, http.StatusOK},
+		"bad age": {"?wheel=fl&status=OK&age_hours=-1", nil, http.StatusBadRequest},
+		"refused": {"?wheel=xx&status=OK", &rivian.SimRefusal{Reason: "wheel is one of fl, fr, rl, rr"}, http.StatusBadRequest},
+		"broken":  {"?wheel=fl&status=OK", context.DeadlineExceeded, http.StatusInternalServerError},
+	} {
+		rec := httptest.NewRecorder()
+		handleAdminSimTire(fakeSim{err: tc.err})(rec, httptest.NewRequest(http.MethodPost, "/"+tc.query, nil))
+		if rec.Code != tc.code {
+			t.Errorf("%s: %d, want %d (%s)", name, rec.Code, tc.code, rec.Body.String())
 		}
 	}
 }
