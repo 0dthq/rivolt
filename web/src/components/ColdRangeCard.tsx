@@ -113,11 +113,11 @@ function Result({ d, temp, unit }: { d: ColdRange; temp: number; unit: Temperatu
       <p className="text-neutral-100">
         {d.range_low != null && d.range_high != null ? (
           <>
-            Around {at}, a full charge usually gives about <span className="font-semibold tabular-nums">{band(d.range_low, d.range_high, 0, d.distance_unit)}</span>, from your own drives (estimate).
+            Around {at}, a full charge usually gives about <span className="font-semibold tabular-nums">{band(d.range_low, d.range_high, 0, d.distance_unit)}</span>. From your own drives, at your usual speed and trip length (estimate).
           </>
         ) : (
           <>
-            Around {at}, your drives average about <span className="font-semibold tabular-nums">{eff}</span> (estimate).
+            Around {at}, your drives average about <span className="font-semibold tabular-nums">{eff}</span>, at your usual speed and trip length (estimate).
           </>
         )}
       </p>

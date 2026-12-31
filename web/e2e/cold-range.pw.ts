@@ -45,7 +45,7 @@ for (const v of [
     const asked = await open(page, (t) => ({ body: AVAILABLE.some((a) => Math.abs(a - t) < 0.3) ? fig(t) : sparse(t) }));
     const card = page.locator("[data-cold-range]");
     // Starts on the coldest chip that has history (40°F here).
-    await expect(card).toContainText("Around 40°F, a full charge usually gives about 190–215 mi, from your own drives (estimate).");
+    await expect(card).toContainText("Around 40°F, a full charge usually gives about 190–215 mi. From your own drives, at your usual speed and trip length (estimate).");
     await expect(card).toContainText("The temperature comes from weather data, not from your truck.");
     await expect(card.getByRole("button", { name: "0°F", exact: true })).toBeDisabled();
     await expect(card.getByRole("button", { name: "20°F", exact: true })).toBeDisabled();
@@ -66,7 +66,7 @@ test("no range without a pack: the mi/kWh band alone; too little history says wh
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await open(page, (t) => ({ body: fig(t, false) }));
-  await expect(page.locator("[data-cold-range]")).toContainText("your drives average about 2.4–2.8 mi/kWh (estimate)");
+  await expect(page.locator("[data-cold-range]")).toContainText("your drives average about 2.4–2.8 mi/kWh, at your usual speed and trip length (estimate)");
   const p2 = await ctx.newPage();
   await open(p2, (t) => ({ body: { ...sparse(t), available: [] } }));
   await expect(p2.locator("[data-cold-range]")).toContainText("Not enough drives near 40°F yet. It needs about 5 drives and 50 mi near that temperature.");
@@ -78,7 +78,7 @@ test("a band whose ends are the same number shows one value", async ({ browser }
   const page = await ctx.newPage();
   await open(page, (t) => ({ body: { ...fig(t), efficiency_low: 2.31, efficiency_high: 2.33, range_low: 283.2, range_high: 283.4 } }));
   const card = page.locator("[data-cold-range]");
-  await expect(card).toContainText("a full charge usually gives about 283 mi, from your own drives");
+  await expect(card).toContainText("a full charge usually gives about 283 mi. From your own drives, at your usual speed and trip length");
   await expect(card).toContainText("That is 2.3 mi/kWh.");
   await expect(card).not.toContainText("283–283");
   await ctx.close();

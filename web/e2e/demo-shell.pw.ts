@@ -221,7 +221,7 @@ test("demo Truck: the range-at-temperatures card shows sample figures", async ({
   await stubApi(page, { demo: true, signedIn: false });
   const bad = watch(page);
   await page.goto("/demo/truck");
-  await expect(page.locator("[data-cold-range]")).toContainText("from your own drives (estimate)");
+  await expect(page.locator("[data-cold-range]")).toContainText("From your own drives, at your usual speed and trip length (estimate)");
   await quiet(page);
   expect(bad, bad.join("\n")).toEqual([]);
 });

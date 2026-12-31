@@ -416,10 +416,12 @@ you with other owners.
 #### Range near a temperature
 
 From your own drives and the weather data recorded with them, Rivolt
-shows the range band your truck has actually delivered near a given
-outside temperature, so a cold morning is not a surprise. It is a
-summary of your history, not a forecast, and it needs at least 5
-drives and 50 miles near that temperature before it shows.
+estimates the range a full charge gives near a given outside
+temperature, at your usual speed and trip length, so a cold morning is
+not a surprise. It is an estimate fitted on your history (a truck with
+little history borrows the general shape of how cold costs energy), and
+it needs at least 5 drives and 50 miles near that temperature before it
+shows.
 
 #### Parked drain, asleep or awake
 

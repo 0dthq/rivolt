@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"math"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,15 +18,16 @@ import (
 // GET /api/vehicles/{vehicleID}/cold-range?temp_c=-6.7&grid=-17.8,-6.7,4.4&units=imperial|metric:
 // what a full charge has gone, on this truck's own drives, at about the asked
 // outside temperature. It is a range (the middle half of the drives' efficiency
-// times the usable pack), never a point and never a comparison with anyone.
+// times the usable pack), never a point and never a comparison with anyone. The band is the truck's usual drive at that
+// temperature, from a model fitted on its drives (cold_model.go).
 //
 // The temperature of a drive is the start-hour weather already stored for it in
 // drive_weather (the truck's own outside-temperature reading is 0 on every row,
 // #617). Nothing is fetched here: a drive without a stored temperature does not
 // count. Temperatures in and out are °C; the UI converts.
 //
-// Rule: drives within coldWindowC of the asked temperature, widened once to
-// coldWideWindowC when there are too few. At least coldMinDrives drives and
+// Rule: a figure needs drives near the asked temperature, within coldWindowC, widened
+// once to coldWideWindowC when there are too few. At least coldMinDrives drives and
 // coldMinMiles miles are needed; below that there is no figure, and the answer
 // says why and carries the thresholds so the UI states them from here. The
 // figure never extrapolates past the temperatures actually driven.
@@ -56,6 +56,7 @@ type coldDrive struct {
 	TempC float64
 	Eff   float64 // mi/kWh
 	Mi    float64
+	Mph   float64 // average speed
 }
 
 type coldBand struct {
@@ -67,54 +68,40 @@ type coldBand struct {
 	Insufficient bool
 }
 
-// coldWindow selects the drives near tempC (narrow window, then wide) and
-// reports whether they are enough. The returned slice is the selection.
-func coldWindow(ds []coldDrive, tempC float64) ([]coldDrive, float64, float64, bool) {
+// coldNear says whether the truck has driven enough near tempC (narrow window, then wide).
+func coldNear(ds []coldDrive, tempC float64) bool {
 	for _, half := range []float64{coldWindowC, coldWideWindowC} {
-		var sel []coldDrive
+		var n int
 		var mi float64
 		for _, d := range ds {
 			if math.Abs(d.TempC-tempC) <= half {
-				sel = append(sel, d)
+				n++
 				mi += d.Mi
 			}
 		}
-		if len(sel) >= coldMinDrives && mi >= coldMinMiles {
-			return sel, tempC - half, tempC + half, true
+		if n >= coldMinDrives && mi >= coldMinMiles {
+			return true
 		}
 	}
-	return nil, 0, 0, false
+	return false
 }
 
-// coldQuantile is the q-quantile of the drives' efficiency, weighted by distance.
-func coldQuantile(sel []coldDrive, q float64) float64 {
-	s := append([]coldDrive(nil), sel...)
-	sort.Slice(s, func(i, j int) bool { return s[i].Eff < s[j].Eff })
+type coldValue struct{ v, mi float64 }
+
+// coldQuantile is the q-quantile of the values, sorted ascending, weighted by distance.
+func coldQuantile(s []coldValue, q float64) float64 {
 	var total float64
-	for _, d := range s {
-		total += d.Mi
+	for _, x := range s {
+		total += x.mi
 	}
 	var cum float64
-	for _, d := range s {
-		cum += d.Mi
+	for _, x := range s {
+		cum += x.mi
 		if cum >= q*total {
-			return d.Eff
+			return x.v
 		}
 	}
-	return s[len(s)-1].Eff
-}
-
-// coldBandFor is the efficiency band at tempC, or Insufficient.
-func coldBandFor(ds []coldDrive, tempC float64) coldBand {
-	sel, lo, hi, ok := coldWindow(ds, tempC)
-	if !ok {
-		return coldBand{Insufficient: true}
-	}
-	b := coldBand{Drives: len(sel), LoC: lo, HiC: hi, EffLow: coldQuantile(sel, 0.25), EffHigh: coldQuantile(sel, 0.75)}
-	for _, d := range sel {
-		b.Miles += d.Mi
-	}
-	return b
+	return s[len(s)-1].v
 }
 
 type coldBasedOn struct {
@@ -220,7 +207,8 @@ func handleColdRange(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http.R
 
 		since := time.Now().AddDate(-coldHistoryYears, 0, 0)
 		rows, err := sqlDB.QueryContext(r.Context(), `
-			SELECT w.temp_c, d.distance_mi, d.energy_used_kwh
+			SELECT w.temp_c, d.distance_mi, d.energy_used_kwh,
+			       COALESCE(NULLIF(d.avg_speed_mph, 0), d.distance_mi / NULLIF(EXTRACT(EPOCH FROM d.ended_at - d.started_at) / 3600, 0), 30)
 			  FROM drives d
 			  JOIN drive_weather w ON w.user_id = d.user_id AND w.drive_id = d.external_id
 			 WHERE d.user_id = $1 AND d.vehicle_id = $2 AND d.started_at >= $3
@@ -236,13 +224,13 @@ func handleColdRange(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http.R
 		defer rows.Close()
 		var ds []coldDrive
 		for rows.Next() {
-			var t, mi, kwh float64
-			if err := rows.Scan(&t, &mi, &kwh); err != nil {
+			var t, mi, kwh, mph float64
+			if err := rows.Scan(&t, &mi, &kwh, &mph); err != nil {
 				serverError(w, r, "cold range: scan", err)
 				return
 			}
 			if eff := mi / kwh; eff >= coldMinPlausible && eff <= coldMaxPlausible {
-				ds = append(ds, coldDrive{TempC: t, Eff: eff, Mi: mi})
+				ds = append(ds, coldDrive{TempC: t, Eff: eff, Mi: mi, Mph: mph})
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -250,12 +238,13 @@ func handleColdRange(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http.R
 			return
 		}
 
+		m := newColdModel(ds)
 		for _, g := range grid {
-			if !coldBandFor(ds, g).Insufficient {
+			if !m.band(ds, g).Insufficient {
 				out.Available = append(out.Available, g)
 			}
 		}
-		b := coldBandFor(ds, tempC)
+		b := m.band(ds, tempC)
 		if b.Insufficient {
 			out.Reason = "not_enough_data"
 			writeJSON(w, http.StatusOK, out)
