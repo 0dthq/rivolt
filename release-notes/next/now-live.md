@@ -1,3 +1,3 @@
-- Live no longer repeats the Now screen. It shows what Now does not: gauges, such as power, speed, heading and battery temperature, and all four tires.
+- Live no longer repeats the Now screen. It shows what Now does not as gauges, each saying what its scale is, with status lights for doors, locks, Gear Guard and the rest, and all four tires.
 - While charging, Live draws power by battery level against your earlier charges at the same charger, and the minutes each 10% took.
 - While driving, Live adds elevation, efficiency each mile, cabin temperature and your usual on the same route. While parked, it shows the battery lost each day and how long the truck slept.
