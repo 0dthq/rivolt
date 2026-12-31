@@ -125,6 +125,8 @@ cases() {
 # Tests that ended well (passed, or skipped), and those that failed and never passed.
 ended_well() { cases "$1" | awk '$1 == "passed" || $1 == "skipped" {print $2}' | sort -u; }
 only_failed() { comm -23 <(cases "$1" | awk '$1 == "failed" {print $2}' | sort -u) <(ended_well "$1"); }
+# Failed once and passed on xcodebuild's own retry.
+retried_in() { comm -12 <(cases "$1" | awk '$1 == "failed" {print $2}' | sort -u) <(ended_well "$1"); }
 # The test that was running when the log stops.
 standing() { cases "$1" | awk '$1 == "started" {t = $2; next} $2 == t {t = ""} END {if (t != "") print t}'; }
 
@@ -193,13 +195,19 @@ silent_summary() {
     echo "- $froze"
   } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   echo "stalled: $froze"
+  local second=""
+  if [ -e "$tmp/again.log.froze" ]; then
+    second=$(standing "$tmp/again.log")
+    echo "stalled again: ${second:-the test runner (no test running)}"
+    echo "- again, on the fresh simulator: ${second:-the test runner (no test running)}" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  fi
   report "$again" "$s2" || exit 1
   early=$(ended_well "$tmp/first.log" | grep -c .)
   jq --argjson n "$early" '.passedTests += $n | .totalTestCount += $n' "$s2" > "$sum"
   if [ "$(jq -r .totalTestCount "$sum")" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
   # Failed before the silence and passed now: flaky like any other.
   local rescued
-  rescued=$(comm -12 <(only_failed "$tmp/first.log") <(ended_well "$tmp/again.log") | grep -vxF "$froze")
+  rescued=$({ comm -12 <(only_failed "$tmp/first.log") <(ended_well "$tmp/again.log"); retried_in "$tmp/first.log"; retried_in "$tmp/again.log"; } | sort -u | grep -vxF "$froze")
   [ -z "$rescued" ] || echo "passed on a fresh simulator: $(paste -sd, - <<<"$rescued")"
   {
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"

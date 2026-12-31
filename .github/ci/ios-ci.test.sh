@@ -13,6 +13,7 @@ mkdir -p "$bundle"
 case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; [ ! -e "$FAKE/goes-silent" ] || exec sleep 60; exit 65 ;; esac
 printf '%s\n' "$args" > "$FAKE/again.args"
 cat "$FAKE/again.log" 2>/dev/null
+[ ! -e "$FAKE/goes-silent-again" ] || exec sleep 60
 exit "$(cat "$FAKE/again.rc" 2>/dev/null || echo 0)"
 F
 cat > "$work/bin/xcrun" <<'F'
@@ -91,7 +92,8 @@ has "ui-tests rc=65"; hasnt "passed on"
 # A frozen xcodebuild (run 52896107477): one test passed, the next started, then nothing.
 export IOS_QUIET_START_S=3 IOS_QUIET_S=3 IOS_QUIET_END_S=3 IOS_QUIET_KILL_S=1
 name="a run that goes silent is ended, and what had not passed runs on a fresh simulator"; case_dir silent
-printf '%s\n' "Test Case '-[RivoltUITests.ATests testOne]' started." "Test Case '-[RivoltUITests.ATests testOne]' passed (3.000 seconds)." \
+printf '%s\n' "Test Case '-[RivoltUITests.ATests testOne]' started." "Test Case '-[RivoltUITests.ATests testOne]' failed (3.000 seconds)." \
+  "Test Case '-[RivoltUITests.ATests testOne]' started." "Test Case '-[RivoltUITests.ATests testOne]' passed (3.000 seconds)." \
   "Test Case '-[RivoltUITests.ATests testTwo]' started." > "$dir/first.log"
 touch "$dir/goes-silent"
 test_json "ATests/testTwo()" Passed > "$dir/again-tests.json"
@@ -99,7 +101,7 @@ summary again-summary.json 2 0
 before=$SECONDS
 run
 [ $((SECONDS - before)) -lt 40 ] || { echo "FAIL $name: the silent run was not ended"; fail=1; }
-has "went silent in ATests/testTwo"; has "ui-tests rc=0"; has "stalled: ATests/testTwo"; has "ui-summary rc=0"; hasnt "passed on"
+has "went silent in ATests/testTwo"; has "ui-tests rc=0"; has "stalled: ATests/testTwo"; has "ui-summary rc=0"; has "passed on a fresh simulator: ATests/testOne"
 args=$(cat "$dir/again.args" 2>/dev/null)
 case "$args" in *"-skip-testing:RivoltUITests/ATests/testOne"*) ;; *) echo "FAIL $name: the passed test runs again: $args"; fail=1 ;; esac
 case "$args" in *"-skip-testing:RivoltUITests/ATests/testTwo"*) echo "FAIL $name: the frozen test is skipped"; fail=1 ;; esac
@@ -112,6 +114,12 @@ summary again-summary.json 1 1 "ATests/testTwo()" "XCTAssertTrue failed"
 echo 65 > "$dir/again.rc"
 run
 has "ui-tests rc=65"; has "stalled: ATests/testTwo"
+
+name="a second silence is red and named"; case_dir silent-twice
+cp "$work/silent/first.log" "$dir/first.log"; touch "$dir/goes-silent" "$dir/goes-silent-again"
+printf '%s\n' "Test Case '-[RivoltUITests.ATests testThree]' started." > "$dir/again.log"
+run
+has "ui-tests rc=98"; has "stalled again: ATests/testThree"
 
 [ "$fail" = 0 ] && echo "ios-ci.sh: all cases pass"
 exit "$fail"

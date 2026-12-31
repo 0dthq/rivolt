@@ -27,7 +27,7 @@ set -euo pipefail
 sha=${1:?usage: ios-main-green.sh SHA}
 want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
-suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_split.py .github/ci/ios-times.tsv)
+suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_quiet.py scripts/ios_split.py .github/ci/ios-times.tsv)
 
 # The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
 # (ios-main-green.test.sh compares this list with ios.yml).
