@@ -22,10 +22,11 @@ on:
 permissions:
   contents: read
 
-# A newer event on the same PR (a push, an edit, a label) supersedes the run in flight: the check reads the PR as it is now.
+# Never cancels: a run cancelled for a second event on the same head leaves a cancelled check, which gh lists as "fail" until the
+# newer run reaches its job. Events on one head run one after another, so the newest result is the last one.
 concurrency:
-  group: contract-gate-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: contract-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
 
 jobs:
   contract-gate:

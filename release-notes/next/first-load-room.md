@@ -1,0 +1,1 @@
+- Faster first load: the signed-in navigation is no longer downloaded by visitors who only see the landing or sign-in page.

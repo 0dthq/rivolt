@@ -59,6 +59,38 @@ describe("lanes", () => {
   });
 });
 
+describe("a bend narrower than the two lanes", () => {
+  // East, a turn of two right angles, and back a little south of west: inside the turn the lane's two halves lie on each other, and come
+  // apart again further back.
+  const uTurn = (across: number) => leg("back", [0, 100], [200, 100], [200, 100 + across], [0, 130 + across]);
+  const inner = (across: number) => lanes([uTurn(across)], LOOK.offset)[0];
+  // Places where the line 8 px before and 8 px after lie on top of each other: a stick into the bend.
+  const sticks = (p: Px[]) => {
+    const s = p.reduce<number[]>((a, q, i) => (a.push(i ? a[i - 1] + gap(p[i - 1], q) : 0), a), []);
+    const at = (d: number): Px => { const i = Math.max(1, s.findIndex((x) => x >= d)); const t = (d - s[i - 1]) / (s[i] - s[i - 1] || 1); return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]; };
+    let n = 0;
+    for (let m = 40; m < s[s.length - 1] - 40; m++) if (gap(at(m - 8), at(m + 8)) < LOOK.line) n++;
+    return n;
+  };
+
+  it("turns the inner lane where its halves are still apart, not on top of itself", () => {
+    expect(sticks(inner(7))).toBe(0);
+    // And it still goes up to the bend.
+    expect(Math.max(...inner(7).map((q) => q[0]))).toBeGreaterThan(170);
+  });
+
+  // The stored points themselves, not densified: the sides 1 px apart.
+  it("keeps a side street driven in and out, with one line or two lanes", () => {
+    const street = (x: number): Px[] => [[0, 100], [x, 100], [x, 125], [x + 1, 125], [x + 1, 100], [400, 100]];
+    const deep = (x: number, offset: number) => Math.max(...lanes([{ way: "out", pts: street(x) }], offset)[0].map((q) => q[1]));
+    for (const x of [200, 385]) for (const offset of [0, LOOK.offset]) expect(deep(x, offset)).toBeGreaterThan(118);
+  });
+
+  it("leaves a turn wide enough for both lanes alone", () => {
+    expect(Math.max(...inner(16).map((q) => q[0]))).toBeGreaterThan(195);
+  });
+});
+
 // Zoomed far in, a long trip is well over a hundred thousand screen px: the page must not stop while the lanes are laid out again.
 // Counted, not timed: the distances measured must not grow with the zoom.
 describe("a long trip zoomed in", () => {
@@ -77,6 +109,22 @@ describe("a long trip zoomed in", () => {
   };
   it("is no more work to lay out four times further in", () => {
     expect(work(16)).toBeLessThan(work(4) * 1.5);
+  }, 60_000);
+  it("cuts many narrow turns in one pass", () => {
+    const turns = (n: number) => {
+      const road: Px[] = [[0, 100]];
+      for (let i = 0; i < n; i++) road.push([i * 90 + 60, 100], [i * 90 + 60, 107], [i * 90 + 20, 114], [i * 90 + 90, 100]);
+      const real = Math.hypot;
+      let count = 0;
+      Math.hypot = (...v) => (count++, real(...v));
+      try {
+        lanes([{ way: "back", pts: road }, { way: "out", pts: [[0, 300], [10, 300]] }], LOOK.offset);
+      } finally {
+        Math.hypot = real;
+      }
+      return count;
+    };
+    expect(turns(400)).toBeLessThan(turns(200) * 3);
   }, 60_000);
   // Twice the route points is about twice the work; work that grows with their square would be four times.
   it("grows with the route's points, not with their square", () => {
