@@ -16,3 +16,10 @@ export const memberSaving = (n: Pick<ChargingNetwork, "price_per_kwh" | "member_
 // slug -> display name from the user's networks list (an unpriced session carries only the slug).
 export const networkNameFromSlug = (networks: Pick<ChargingNetwork, "slug" | "name">[] | undefined, slug: string | null | undefined): string | null =>
   (slug && networks?.find((n) => n.slug === slug)?.name) || null;
+
+// The price this person pays at a network, as the server applies it: the member price only while the membership is on and cheaper.
+export const myRate = (n: Pick<ChargingNetwork, "price_per_kwh" | "member_price_per_kwh" | "member_active">): number => {
+  const guest = n.price_per_kwh ?? 0;
+  const member = n.member_price_per_kwh ?? 0;
+  return n.member_active && member > 0 && member < guest ? member : guest;
+};

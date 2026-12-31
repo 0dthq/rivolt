@@ -693,6 +693,9 @@ export type HomePlace = { name: string; country_code: string; admin1: string };
 // ChargingNetwork is one entry in the user's price book for fast /
 // public charging — a friendly name and a default rate the UI can
 // one-click apply when manually pricing a session.
+type RateGroup = { count: number; before: number; after: number };
+// What a network's saved rate would change (GET /api/charges/apply-rate). earlier_price is 0 when there is more than one.
+export type RatePreview = { network: string; price_per_kwh: number; typical: RateGroup; unpriced: RateGroup; earlier: RateGroup; earlier_price: number; token: string };
 export type ChargingNetwork = {
   name: string;
   price_per_kwh: number;
@@ -1956,10 +1959,14 @@ export const backend = {
   // model has to fall back to the home rate, which underestimates.
   // Pass zeros / empty string to clear a field and let the
   // recent-charge or home-rate fallbacks take over again.
-  // Prices this network's tracker-estimated and unpriced fast sessions at the user's own saved rate (never a user price, bill,
-  // receipt or a session still recording). 400 when the user has no priced row for the network; priced: 0 when run again.
-  applyNetworkRate: (networkSlug: string) =>
-    api.post<{ priced: number; network: string }>("/api/charges/apply-rate", { network_slug: networkSlug }),
+  // The user's own saved rate over their earlier sessions at one network (never a user price, bill, receipt or a session still
+  // recording). The preview writes nothing; a yes sends its token and gets 409 when the sessions changed meanwhile. 400 when the user
+  // has no priced row for the network.
+  previewNetworkRate: (networkSlug: string) =>
+    api.get<RatePreview>(`/api/charges/apply-rate?network_slug=${encodeURIComponent(networkSlug)}`),
+  applyNetworkRate: (networkSlug: string, token: string, includeEarlier: boolean) =>
+    api.post<{ priced: number; network: string; batch: string }>("/api/charges/apply-rate", { network_slug: networkSlug, token, include_earlier: includeEarlier }),
+  undoNetworkRate: (batch: string) => api.post<{ undone: number; left: number }>("/api/charges/apply-rate/undo", { batch }),
   updateChargePricing: (
     id: string,
     // free:true marks the session explicitly free (contract §12, cost 0,
