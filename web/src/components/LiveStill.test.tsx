@@ -86,6 +86,28 @@ describe("the Live page while parked", () => {
     expect(screen.queryByTestId("live-left-side")).toBeNull();
   });
 
+  it("names only the rear parts the model has, and marks an R1S tailgate", () => {
+    show({ closures_unreported: [], locked: true, tailgate_closed: false, tonneau_closed: false });
+    expect(screen.getByTestId("live-problems").textContent).toBe("Open: tailgate");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Tailgate");
+    cleanup();
+    show({ closures_unreported: [], locked: true, window_front_left_closed: "ajar", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
+    expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate, tailgate closed · Locked");
+  });
+
+  it("says all closed on an R1S whatever it sends for a tonneau", () => {
+    show({ closures_unreported: [], locked: true, closures_complete: true, tonneau_closed: false, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
+    expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
+    expect(screen.queryByTestId("live-problems")).toBeNull();
+  });
+
+  it("keeps the frunk's name clear of the charging bolt", () => {
+    show({ closures_unreported: [], locked: true, frunk_closed: false }, <p>session</p>);
+    const name = screen.getByTestId("live-open-names").querySelector("text")!;
+    // The bolt ends at 312 of the drawing's 400 units; a character of the name is about 6.5 wide.
+    expect(Number(name.getAttribute("x")) - ("Frunk".length * 6.5) / 2).toBeGreaterThan(312);
+  });
+
   it("reads only the known words as on, and warns only on known bad ones", () => {
     show({ pet_mode_status: "faulty", cabin_hold_status: "unavailable", gear_guard_locked: "disengaged", alarm_sound_status: "faulty", twelve_volt_battery_health: "good", wiper_fluid_state: "ok", cabin_temp_c: 20 });
     expect(screen.queryByTestId("live-problems")).toBeNull();

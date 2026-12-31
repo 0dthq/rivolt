@@ -23,7 +23,7 @@ export function openDoors(s: VehicleState): string[] {
 }
 
 // What is open or unlocked, in one line. "All closed and locked" only when the truck reported every door, closure, lock and window.
-export function closureLine(s: VehicleState): string | null {
+export function closureLine(s: VehicleState, model?: string | null): string | null {
   const known = (name: string) => !s.closures_unreported?.includes(name);
   const windows = [s.window_front_left_closed, s.window_front_right_closed, s.window_rear_left_closed, s.window_rear_right_closed];
   const open = (
@@ -32,7 +32,8 @@ export function closureLine(s: VehicleState): string | null {
       ["frunk", known("frunk") && !s.frunk_closed],
       ["liftgate", known("liftgate") && !s.liftgate_closed],
       ["tailgate", known("tailgate") && !s.tailgate_closed],
-      ["tonneau", known("tonneau") && !s.tonneau_closed],
+      // Only the R1T has a tonneau.
+      ["tonneau", (!model || model === "R1T") && known("tonneau") && !s.tonneau_closed],
       ["a window", windows.includes("open")],
     ] as [string, boolean][]
   ).flatMap(([name, isOpen]) => (isOpen ? [name] : []));
@@ -68,8 +69,8 @@ export function ChargerWarning({ warning, className = "" }: { warning: { id: str
 }
 
 // The status line first: quiet green when everything is shut, amber when something is open or unlocked.
-export function ClosureNote({ state }: { state: VehicleState }) {
-  const line = closureLine(state);
+export function ClosureNote({ state, model }: { state: VehicleState; model?: string | null }) {
+  const line = closureLine(state, model);
   if (!line) return null;
   return (
     <p data-testid="live-closures" className={`text-lg font-semibold ${line === ALL_SHUT ? "text-emerald-200" : "text-amber-300"}`}>
