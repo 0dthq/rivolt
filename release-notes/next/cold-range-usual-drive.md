@@ -1,0 +1,1 @@
+- Range near a temperature is now worked out for your usual speed and trip length, so a few long drives in the cold no longer show more range than milder weather.

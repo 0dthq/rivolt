@@ -58,7 +58,7 @@ func TestColdRangeFromOwnDriveWeather(t *testing.T) {
 		}
 	}
 	f := func(v float64) *float64 { return &v }
-	// Six cold drives at 2.0 mi/kWh and -7 °C: range at 100 kWh is 200 mi.
+	// Six cold drives at 2.0 mi/kWh and -7 °C: range at 100 kWh is 200 mi there, a shade more at the -6.7 °C asked.
 	for i := 0; i < 6; i++ {
 		drive(av, alice, "cold-"+string(rune('a'+i)), 20, 10, f(-7))
 	}
@@ -86,14 +86,14 @@ func TestColdRangeFromOwnDriveWeather(t *testing.T) {
 	}
 
 	got := serve(alice, "rv-cold-a", "?temp_c=-6.7&grid=-17.8,-6.7,15")
-	if got.Reason != "" || got.EfficiencyLow == nil || *got.EfficiencyLow != 2 || *got.EfficiencyHigh != 2 {
+	if got.Reason != "" || got.EfficiencyLow == nil || *got.EfficiencyLow != 2.01 || *got.EfficiencyHigh != 2.01 {
 		t.Fatalf("cold = %+v", got)
 	}
-	if got.RangeLow == nil || *got.RangeLow != 200 || *got.RangeHigh != 200 {
-		t.Errorf("range = %v..%v, want 200 (2.0 mi/kWh x the truck's 100 kWh)", got.RangeLow, got.RangeHigh)
+	if got.RangeLow == nil || *got.RangeLow != 201 || *got.RangeHigh != 201 {
+		t.Errorf("range = %v..%v, want 201 (2.006 mi/kWh x the truck's 100 kWh)", got.RangeLow, got.RangeHigh)
 	}
-	if got.BasedOn == nil || got.BasedOn.Drives != 6 || got.BasedOn.Miles != 120 {
-		t.Errorf("based_on = %+v, want the six drives with a stored temperature", got.BasedOn)
+	if got.BasedOn == nil || got.BasedOn.Drives != 7 || got.BasedOn.Miles != 140 || got.BasedOn.TempLo != -7 || got.BasedOn.TempHi != 15 {
+		t.Errorf("based_on = %+v, want the seven drives the model was fitted on", got.BasedOn)
 	}
 	if len(got.Available) != 1 || got.Available[0] != -6.7 {
 		t.Errorf("available = %v, want only -6.7 (no history at -17.8, one mild drive at 15)", got.Available)
@@ -109,7 +109,7 @@ func TestColdRangeFromOwnDriveWeather(t *testing.T) {
 	}
 	// Metric units change the distance and efficiency, not the rule.
 	m := serve(alice, "rv-cold-a", "?temp_c=-6.7&units=metric")
-	if m.DistanceUnit != "km" || m.MinMiles != 80 || m.RangeLow == nil || *m.RangeLow != 322 {
+	if m.DistanceUnit != "km" || m.MinMiles != 80 || m.RangeLow == nil || *m.RangeLow != 323 {
 		t.Errorf("metric = %+v (range %v)", m, m.RangeLow)
 	}
 	// An R2 is not tracked.
