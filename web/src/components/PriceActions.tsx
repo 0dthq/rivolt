@@ -111,8 +111,9 @@ export function StopActions({ charges }: { charges: Charge[] }) {
   const to = `${detailPath("charges", (open[0] ?? charges[0]).ID)}#pricing`;
   return (
     <div data-testid="price-actions" data-charge={(open[0] ?? charges[0]).ID} className="min-w-0">
-      {charges.map((c) => (
-        <p key={c.ID} className="mt-1 text-xs text-neutral-400">{priceLine(c)}</p>
+      {/* One line when the sessions share a network and rate. */}
+      {[...new Set(charges.map(priceLine))].map((line) => (
+        <p key={line} className="mt-1 text-xs text-neutral-400">{line}</p>
       ))}
       <div className="mt-1.5 flex min-h-9 flex-wrap items-center gap-2">
         {open.length > 0 ? (

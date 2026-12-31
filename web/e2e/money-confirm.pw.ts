@@ -322,7 +322,7 @@ async function twoPartStop(page: Page, first: Record<string, unknown>, second: R
     }));
     const receipt = {
       ...base, receipt_id: "rcpt_charge-1", started_at: s.rows[0].StartedAt, ended_at: s.rows[1].EndedAt, session_count: 2, sessions, flags: [],
-      cost: s.rows.reduce((a, c) => a + (c.Cost as number), 0), cost_source: "mixed", rate: null, kwh: 100, network: null,
+      cost: s.rows.reduce((a, c) => a + (c.Cost as number), 0), cost_source: s.rows.every((c) => c.CostSource === s.rows[0].CostSource) ? s.rows[0].CostSource : "mixed", rate: null, kwh: 100, network: null,
       network_state: null, needs_rate: false,
     };
     return r.fulfill({ json: ledgerMonthFromReceipts(currentMonth(new Date(e2eNow())), [receipt as unknown as Receipt], { now: new Date(e2eNow()) }) });
