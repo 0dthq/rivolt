@@ -150,7 +150,8 @@ enum MoneyLogic {
         if r.costSource == "user" && r.cost == 0 { return .free }
         if r.costSource == "observed_estimate" { return .estimated }
         if r.costSource == "network_estimate" { return isConfirmedNetwork(r) ? .recorded : .estimated }
-        if r.costSource == "mixed", r.sessions?.contains(where: { $0.costSource == "network_estimate" || $0.costSource == "observed_estimate" }) == true {
+        // A mixed row is an estimate while part of it is: a typical price, or a network price not yet confirmed.
+        if r.costSource == "mixed", r.sessions?.contains(where: { $0.costSource == "observed_estimate" || ($0.costSource == "network_estimate" && $0.networkState != "confirmed") }) == true {
             return .estimated
         }
         if isSuspect(r) { return .suspect }

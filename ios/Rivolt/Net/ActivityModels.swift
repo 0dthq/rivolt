@@ -87,4 +87,6 @@ struct ActivityCharge: Decodable, Hashable, Identifiable {
     /// cost that follows from it, are estimates. Absent (nil) on a server that predates it.
     var energyEstimated: Bool? = nil
     var isEnergyEstimated: Bool { energyEstimated == true }
+    /// The network check's state; "confirmed" settles a network estimate.
+    var networkState: String? = nil
 }

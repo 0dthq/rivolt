@@ -28,7 +28,7 @@ enum ChargePricing {
         switch c.costSourceEffective ?? "" {
         case "rivian": return "Billed"
         case "home_rate": return c.costSourceDerived == true ? "Home rate (worked out, not recorded)" : "Home rate"
-        case "network_estimate": return "Estimate"
+        case "network_estimate": return c.networkState == "confirmed" ? "Your network rate, confirmed" : "Estimate"
         case "observed_estimate": return "Estimate from typical observed prices"
         case "user": return c.cost == 0 ? "Free · entered by you" : "Entered by you"
         case "home_rate_misapplied": return "Estimate pending · a fast charge was priced at your home rate"

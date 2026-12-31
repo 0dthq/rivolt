@@ -146,7 +146,9 @@ enum ActivityLogic {
         case "unknown": return unpriced
         case "home_rate_misapplied": return ChargeCostLine(text: "Estimate pending", tone: .missing)
         case "user": return c.cost == 0 ? ChargeCostLine(text: "Free", tone: .free) : ChargeCostLine(text: money, tone: .billed)
-        case "network_estimate": return c.cost > 0 ? est : unpriced
+        case "network_estimate":
+            if c.cost <= 0 { return unpriced }
+            return c.networkState == "confirmed" ? ChargeCostLine(text: money, tone: .billed) : est
         case "rivian", "home_rate", "observed_estimate":
             // A derived source was worked out from the home rate rather than recorded: an estimate.
             if c.cost > 0 { return c.costSourceDerived == true ? est : ChargeCostLine(text: money, tone: .billed) }
