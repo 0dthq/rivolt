@@ -18,7 +18,7 @@ final class ForecastRadarUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let trip = app.buttons["Seattle to Spokane"].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20), "the saved trip is listed")
         trip.tap()

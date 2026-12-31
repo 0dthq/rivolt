@@ -111,7 +111,13 @@ final class FixtureURLProtocol: URLProtocol {
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    /// A save a test is holding (RIVOLT_UITEST_HOLD_SAVE) must not run into the app's own request limit while the test gets on with it.
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        guard request.httpMethod == "PUT", ProcessInfo.processInfo.environment["RIVOLT_UITEST_HOLD_SAVE"] != nil else { return request }
+        var held = request
+        held.timeoutInterval = 120
+        return held
+    }
 
     /// With `-uitest-planner-gated`: the account "buys Pro" when the test creates the file named by RIVOLT_UITEST_BOUGHT_PRO_FILE.
     static var boughtPro: Bool {
@@ -606,11 +612,17 @@ final class FixtureURLProtocol: URLProtocol {
     }
 
     /// Saved trips that keep what is saved (`-uitest-saved-stops`); the first one goes past a diner. With `-uitest-slow` a save and a night take a while,
-    /// and the long one, which avoids tolls, goes past it too.
+    /// and the long one, which avoids tolls, goes past it too. A test that has to do something while a save runs names a file in
+    /// RIVOLT_UITEST_HOLD_SAVE: the save is answered once the test has made it, however slow the machine.
     private func savedStopsAnswer(_ method: String, _ c: [String]) -> (Int?, Data)? {
         func said(_ o: Any) -> (Int?, Data) { (200, (try? JSONSerialization.data(withJSONObject: o)) ?? Data()) }
         let slow = ProcessInfo.processInfo.arguments.contains("-uitest-slow")
-        if slow, method == "PUT" || c == ["trips", "plan-multiday"] { Thread.sleep(forTimeInterval: 8) }
+        if method == "PUT", let release = ProcessInfo.processInfo.environment["RIVOLT_UITEST_HOLD_SAVE"] {
+            let end = Date().addingTimeInterval(90)
+            while !FileManager.default.fileExists(atPath: release), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+        } else if slow, method == "PUT" || c == ["trips", "plan-multiday"] {
+            Thread.sleep(forTimeInterval: 8)
+        }
         if method == "POST", c == ["trips", "plan"] { return data(named: "trip_plan").map { (200, $0) } }
         if Self.savedTrips == nil, var list = data(named: "trip_saved_list").flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) {
             var inputs = list[0]["inputs"] as? [String: Any] ?? [:]

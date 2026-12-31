@@ -80,11 +80,10 @@ final class NowParkedGraphUITests: XCTestCase {
         holdReads(hold)
         // A tab left behind is kept, and its elements still answer to `exists`, so the bar says which tab is up.
         let activity = app.buttons["Activity"].firstMatch
-        activity.tap()
-        XCTAssertTrue(activity.wait(for: \.isSelected, toEqual: true, timeout: 10), "on the other tab")
+        activity.tapTab()
         let now = app.buttons["Now"].firstMatch
-        now.tap()
-        shot(app, "now-parked-graph-back")  // the first frame after coming back
+        now.tapTab()
+        shot(app, "now-parked-graph-back")  // back on Now
         XCTAssertTrue(now.wait(for: \.isSelected, toEqual: true, timeout: 10), "back on Now")
         XCTAssertTrue(app.buttons["now-live-link"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(element(app, "now-parked-graph").exists, "the graph is still there")

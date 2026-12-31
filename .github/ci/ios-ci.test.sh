@@ -18,6 +18,7 @@ exit "$(cat "$FAKE/again.rc" 2>/dev/null || echo 0)"
 F
 cat > "$work/bin/xcrun" <<'F'
 #!/usr/bin/env bash
+[ "$1" != simctl ] || { echo "$*" >> "$FAKE/simctl.log"; exit 0; }
 [ "$1" = xcresulttool ] || exit 0
 while [ $# -gt 0 ]; do case "$1" in summary|tests|build-results) what=$1 ;; --path) bundle=$2 ;; esac; shift; done
 case "$bundle" in *ui.xcresult) f="$FAKE/first-$what.json" ;; *) f="$FAKE/again-$what.json" ;; esac
@@ -130,6 +131,23 @@ cp "$work/silent/first.log" "$dir/first.log"; touch "$dir/goes-silent" "$dir/goe
 printf '%s\n' "Test Case '-[RivoltUITests.ATests testThree]' started." > "$dir/again.log"
 run
 has "ui-tests rc=98"; has "stalled again: ATests/testThree"
+
+
+name="after the unit tests the app is removed and the simulator kept booted"; case_dir unit
+test_json "ATests/testOne()" Passed > "$dir/first-tests.json"
+summary first-summary.json 7 0
+UNIT=true run
+for want in "simctl uninstall UDID dev.rivolt.app" "simctl privacy UDID reset all" "simctl keychain UDID reset"; do
+  grep -qx "$want" "$dir/simctl.log" || { echo "FAIL $name: no \"$want\""; fail=1; }
+done
+! grep -qE "simctl (erase|shutdown)" <(sed -n '1,/keychain/p' "$dir/simctl.log") || { echo "FAIL $name: the simulator is erased first, so the build runs beside a first boot"; fail=1; }
+
+filter=$(sed -n "s/.*jq -e '\(.*\)' <<<\"\$build\".*# compile fault$/\1/p" .github/workflows/ios.yml)
+for c in 'failed 2 0' 'succeeded 1 1' 'notRequested 1 1' 'failed 0 1'; do
+  read -r status errors want <<<"$c"
+  got=0; jq -e "${filter:-null}" <<<"{\"status\":\"$status\",\"errorCount\":$errors}" >/dev/null || got=1
+  [ "$got" = "$want" ] || { echo "FAIL compile fault: a $status build with $errors error(s) reads $got, want $want"; fail=1; }
+done
 
 [ "$fail" = 0 ] && echo "ios-ci.sh: all cases pass"
 exit "$fail"

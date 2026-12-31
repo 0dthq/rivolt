@@ -54,10 +54,14 @@ test_run() {
 
 ui_tests() {
   local udid=$1; shift
-  # After the unit tests in the same job (ios.yml's build-test) the UI tests start on a clean simulator, as in the other jobs.
+  # After the unit tests in the same job (ios.yml's build-test) the UI tests start with nothing of theirs left: the app goes, with its data and
+  # app group containers, and so do the permissions and the keychain, which outlives an app. Not an erase: an erased simulator boots for the
+  # first time beside the build, which then took 7 minutes with nothing to compile (runs 52920695249 and 52938066599).
   if [ "${UNIT:-}" = true ]; then
-    xcrun simctl shutdown "$udid" 2>/dev/null || true
-    xcrun simctl erase "$udid" || return 1
+    boot "$udid" || return 1
+    xcrun simctl uninstall "$udid" dev.rivolt.app || return 1
+    xcrun simctl privacy "$udid" reset all || return 1
+    xcrun simctl keychain "$udid" reset || return 1
   fi
   if [ "${1:-}" = --shard ]; then
     local shard_select

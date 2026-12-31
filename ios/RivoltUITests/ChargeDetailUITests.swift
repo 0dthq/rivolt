@@ -21,8 +21,7 @@ final class ChargeDetailUITests: XCTestCase {
     func testAFastChargeShowsItsFiguresAndGoesBackToTheList() {
         let app = launch()
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
-        tab.tap()
+        tab.tapTab("the Activity tab is there")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the fast charge is listed")
         row.tap()
@@ -44,8 +43,7 @@ final class ChargeDetailUITests: XCTestCase {
     func testTheTopIsReachedAgainAndTheCostTileIsWhole() {
         let app = launch()
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapTab()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
@@ -97,8 +95,7 @@ final class ChargeDetailUITests: XCTestCase {
     func testThePriceIsSetOnThePhoneFromATotalPaid() {
         let app = launch()
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapTab()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
