@@ -54,6 +54,7 @@ final class ActivityMapModel {
     static func legendWays(_ drives: [Drive]) -> Set<TripWay> {
         var ways = Set(drives.compactMap(\.way))
         // With no way there or back told, every line is drawn as local: that doesn't say the whole trip was driven while there.
+        guard ways.contains(.out) || ways.contains(.back) else { return [] }
         guard ways.isSuperset(of: [.out, .back, .local]) else { return ways }
         let road = drives.filter { $0.way != .local }.flatMap(\.points)
         let local = drives.filter { $0.way == .local }.flatMap(\.points)
