@@ -2,7 +2,7 @@ import { mergeReplan, requestAfter } from "./replan";
 import { DEFAULT_OVERNIGHT_KW, hookupById } from "./hookups";
 import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { buildDays, stopKey, type OvernightOptions } from "./days";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { departureMoment, departureWire, departureZoneName, type DepartureClock } from "./zones";
 import type { StayChoice } from "./MultidayResult";
@@ -50,6 +50,14 @@ type OpenTrip = {
   version?: string;
 };
 const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan: false };
+
+// The mutation library takes a render's new functions only in an effect, after the screen already shows that render: a press in between
+// planned the form as it was one render earlier. This one is always the newest.
+function useNewest<F extends (...args: never[]) => unknown>(fn: F): F {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args: never[]) => ref.current(...args), []) as F;
+}
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -494,13 +502,13 @@ export function usePlanner() {
   };
   const planMutation = useMutation({
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
-    onMutate: () => {
+    onMutate: useNewest(() => {
       preloadTripMap();
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
-    },
-    mutationFn: async () => {
+    }),
+    mutationFn: useNewest(async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
@@ -545,7 +553,7 @@ export function usePlanner() {
         learnZone(origin, r.start_tz);
         return r;
       });
-    },
+    }),
     onSuccess: (plan, _, { asked, target }) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
@@ -605,16 +613,16 @@ export function usePlanner() {
     };
   };
   const multidayMutation = useMutation({
-    onMutate: () => {
+    onMutate: useNewest(() => {
       preloadTripMap();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
-    },
+    }),
     onSuccess: (days, _, { asked, target }) => {
       endPlanOffer();
       showAnswer(asked, target, { days });
     },
-    mutationFn: async () => {
+    mutationFn: useNewest(async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
@@ -637,7 +645,7 @@ export function usePlanner() {
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
-    },
+    }),
   });
 
   // Auto-replan trigger: when extraStops grows from the map (preview
