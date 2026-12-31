@@ -102,21 +102,24 @@ enum RouteSnap {
 
     /// Cuts the trace wherever samples are ≥ 2 minutes or ≥ 500 m apart; single-point pieces are dropped, their gaps
     /// kept.
-    static func split(_ pts: [Point]) -> (segments: [[Point]], gaps: [Gap]) {
-        guard let first = pts.first else { return ([], []) }
+    static func split(_ pts: [Point]) -> (segments: [[Point]], gaps: [Gap], before: [Int]) {
+        guard let first = pts.first else { return ([], [], []) }
         var segs: [[Point]] = [[first]]
         var gaps: [Gap] = []
+        // For each gap, how many of the kept segments were driven before it.
+        var before: [Int] = []
         for i in 1..<pts.count {
             let prev = pts[i - 1], cur = pts[i]
             let dt = (cur.t != nil && prev.t != nil) ? cur.t! - prev.t! : 0
             if dt >= gapTimeS || haversine(prev, cur) >= gapDistM {
                 gaps.append(Gap(from: Coord(lat: prev.lat, lon: prev.lon), to: Coord(lat: cur.lat, lon: cur.lon)))
+                before.append(segs.filter { $0.count >= 2 }.count)
                 segs.append([cur])
             } else {
                 segs[segs.count - 1].append(cur)
             }
         }
-        return (segs.filter { $0.count >= 2 }, gaps)
+        return (segs.filter { $0.count >= 2 }, gaps, before)
     }
 
     // A dwell is consecutive samples that barely move but are many seconds apart (a light, a queue). The matcher reads that time as time the
@@ -473,13 +476,18 @@ extension RouteSnap {
         let recorded = path.points
         let cleaned = clean(recorded)
         guard cleaned.count >= 2 else { return nil }
-        let (segments, splitGaps) = split(cleaned)
+        let (segments, splitGaps, splitBefore) = split(cleaned)
         guard !segments.isEmpty else { return nil }
         var pieces: [Piece] = []
         var allRuns: [Run] = []
         var gaps = splitGaps
+        // Where each gap's fill goes among the runs, so they stay in the order driven: before the run at `at`; `rank` orders the gaps that
+        // fall at one place (inside or at the end of a segment, then between two, then at the start of the next).
+        var slots = [(at: Int, rank: Int)](repeating: (0, 1), count: splitGaps.count)
+        var segmentStart: [Int] = []
         var snappedAny = false
         for seg in segments {
+            segmentStart.append(allRuns.count)
             if Task.isCancelled { return nil }
             let rawCoords = seg.map { Coord(lat: $0.lat, lon: $0.lon) }
             if classify(seg) == .trivial {
@@ -502,22 +510,34 @@ extension RouteSnap {
                 if let k = chunks.indices.min(by: { metres(chunks[$0].last!, g.from) < metres(chunks[$1].last!, g.from) }) { reach(&chunks[k], atStart: false, g.from, along: seg) }
                 if let k = chunks.indices.min(by: { metres(chunks[$0].first!, g.to) < metres(chunks[$1].first!, g.to) }) { reach(&chunks[k], atStart: true, g.to, along: seg) }
             }
+            let start = allRuns.count
+            var chunkEnd: [Int] = []
             for c in chunks {
                 let speeds = c.map { nearestSpeed($0, in: recorded) }
                 pieces += RouteSnap.pieces(c, speeds: speeds)
                 allRuns += runs(c, speeds: speeds, extras: extras(at: c, in: recorded))
+                chunkEnd.append(allRuns.count)
             }
-            gaps += inner
+            for g in inner {
+                gaps.append(g)
+                let k = chunks.indices.min(by: { metres(chunks[$0].last!, g.from) < metres(chunks[$1].last!, g.from) })
+                slots.append((k.map { chunkEnd[$0] } ?? allRuns.count, 0))
+            }
             let head = Point(lat: seg[0].lat, lon: seg[0].lon), firstSnap = chunks[0][0]
             if haversine(head, Point(lat: firstSnap.lat, lon: firstSnap.lon)) > tailToleranceM {
                 gaps.append(Gap(from: Coord(lat: head.lat, lon: head.lon), to: firstSnap))
+                slots.append((start, 2))
             }
             let tail = seg[seg.count - 1], lastSnap = chunks[chunks.count - 1][chunks[chunks.count - 1].count - 1]
             if haversine(Point(lat: lastSnap.lat, lon: lastSnap.lon), tail) > tailToleranceM {
                 gaps.append(Gap(from: lastSnap, to: Coord(lat: tail.lat, lon: tail.lon)))
+                slots.append((allRuns.count, 0))
             }
         }
         guard snappedAny else { return nil }
+        segmentStart.append(allRuns.count)
+        for (j, n) in splitBefore.enumerated() { slots[j].at = segmentStart[n] }
+        var fills: [(at: Int, rank: Int, run: Run)] = []
         // Fill the gaps along roads where Valhalla can; the rest stay dashed.
         var routed: [[Coord]] = []
         var remaining: [Gap] = []
@@ -531,11 +551,13 @@ extension RouteSnap {
                 if let r = filled[i], r.count > 1 {
                     routed.append(r)
                     let head = nearestPoint(r[0], in: recorded), tail = nearestPoint(r[r.count - 1], in: recorded)
-                    if let run = filledRun(r, from: head?.s, to: tail?.s, extras: (head, tail)) { allRuns.append(run) }
+                    if let run = filledRun(r, from: head?.s, to: tail?.s, extras: (head, tail)) { fills.append((slots[i].at, slots[i].rank, run)) }
                 } else { remaining.append(g) }
             }
         }
         if Task.isCancelled { return nil }
+        // From the last place back, so the places before stay where they were.
+        for f in fills.sorted(by: { ($0.at, $0.rank) > ($1.at, $1.rank) }) { allRuns.insert(f.run, at: f.at) }
         return Drawing(pieces: pieces, routedGaps: routed, gaps: remaining, start: path.start, end: path.end,
                        hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
     }

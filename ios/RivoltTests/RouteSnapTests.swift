@@ -62,7 +62,8 @@ final class RouteSnapLogicTests: XCTestCase {
     func testSplittingOnTimeAndDistanceGaps() {
         let a = straight(5)
         let late = straight(5, t0: a.last!.t! + 300).map { P(lat: $0.lat + 0.01, lon: $0.lon, t: $0.t, s: $0.s) }
-        let (segs, gaps) = RouteSnap.split(a + late)
+        let (segs, gaps, before) = RouteSnap.split(a + late)
+        XCTAssertEqual(before, [1])
         XCTAssertEqual(segs.count, 2)
         XCTAssertEqual(gaps.count, 1)
         XCTAssertEqual(gaps[0].from, C(lat: a.last!.lat, lon: a.last!.lon))
@@ -303,6 +304,7 @@ final class RouteSnapSnappingTests: XCTestCase {
 
 /// Three matchings, the middle one a single point: points 0-9, 10-19 and 20-29.
 private struct BrokenMiddleValhalla: RouteSnapSource {
+    var routeOK = false
     func valhallaTrace(_ body: ValhallaTraceRequest) async throws -> ValhallaTraceResponse {
         let shape = body.shape.map { C(lat: $0.lat, lon: $0.lon) }
         let lines = [Array(shape[0..<10]), [shape[15]], Array(shape[20...])]
@@ -311,7 +313,9 @@ private struct BrokenMiddleValhalla: RouteSnapSource {
     }
 
     func valhallaRoute(_ body: ValhallaRouteRequest) async throws -> ValhallaRouteResponse {
-        throw APIError.server(status: 400, message: "no route")
+        guard routeOK else { throw APIError.server(status: 400, message: "no route") }
+        let pts = body.locations.map { C(lat: $0.lat, lon: $0.lon) }
+        return ValhallaRouteResponse(trip: ValhallaRouteResponse.Trip(legs: [ValhallaRouteResponse.Trip.Leg(shape: encode(pts))]))
     }
 }
 
@@ -341,6 +345,21 @@ final class RouteSnapJoinTests: XCTestCase {
         let d = try XCTUnwrap(snapped)
         XCTAssertLessThan(off(C(lat: a[0].lat, lon: a[0].lon), d), 15)
         XCTAssertLessThan(off(C(lat: a.last!.lat, lon: a.last!.lon), d), 15)
+    }
+
+    /// The stretches the router fills stand between the ones they join, not after all of them: lanes and arrows follow this order.
+    func testFilledStretchesAreListedWhereTheyWereDriven() async throws {
+        func later(_ seg: [P], lat: Double, after: [P]) -> [P] { seg.map { P(lat: $0.lat + lat, lon: $0.lon, t: after.last!.t! + 600 + $0.t! - seg[0].t!, s: $0.s) } }
+        let a = straight(10), b = later(straight(10), lat: 0.02, after: a), c = later(straight(10), lat: 0.04, after: b)
+        let split = await RouteSnap.snap(path(a + b + c), source: FakeValhalla(routeOK: true))
+        let inner = await RouteSnap.snap(path(straight(30)), source: BrokenMiddleValhalla(routeOK: true))
+        for (d, fills) in [(try XCTUnwrap(split), 2), (try XCTUnwrap(inner), 1)] {
+            XCTAssertEqual(d.runs.filter(\.filled).count, fills)
+            for (one, next) in zip(d.runs, d.runs.dropFirst()) {
+                let end = try XCTUnwrap(one.coords.last), start = try XCTUnwrap(next.coords.first)
+                XCTAssertLessThan(RouteSnap.haversine(P(lat: end.lat, lon: end.lon), P(lat: start.lat, lon: start.lon)), 30)
+            }
+        }
     }
 
     func testAOnePointMatchingLeavesAGapOverItsStretchAndNoHole() async throws {

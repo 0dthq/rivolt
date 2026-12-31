@@ -18,43 +18,26 @@ enum RouteLanes {
         var tagBoxes: [CGRect] = []
     }
 
-    /// The order the lines are driven in, way by way: each followed by the one that starts where it ends (within `join`). A stretch the
-    /// road router filled is listed after the recorded ones, and belongs between them.
-    static func travelOrder(_ lines: [(way: String, points: [CGPoint])], join: CGFloat) -> [Int] {
-        func apart(_ a: Int, _ b: Int) -> CGFloat {
-            guard let end = lines[a].points.last, let start = lines[b].points.first else { return .infinity }
-            return hypot(end.x - start.x, end.y - start.y)
-        }
-        var order: [Int] = []
-        for way in ["out", "back", ""] {
-            var left = lines.indices.filter { lines[$0].way == way }
-            while !left.isEmpty {
-                // A head is a line no other one leads into.
-                var at = left.first { i in !left.contains { $0 != i && apart($0, i) <= join } } ?? left[0]
-                while true {
-                    order.append(at)
-                    left.removeAll { $0 == at }
-                    guard let next = left.min(by: { apart(at, $0) < apart(at, $1) }), apart(at, next) <= join else { break }
-                    at = next
-                }
-            }
-        }
-        return order
-    }
-
     /// Where the arrows go: the web's `placeArrows` (map/ways.ts). Two or three on each way, only where the lane runs straight for a
     /// stretch (the head points along it), none within `clear` of a mark or of the way's ends, and never two close together.
     static func arrows(_ lanes: [(way: String, points: [CGPoint])], avoid: [CGPoint], window: CGFloat = 24, clear: CGFloat = 28) -> [(way: String, at: CGPoint, angle: CGFloat)] {
         func apart(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
-        let ways = ["out", "back"].compactMap { way -> (way: String, p: [CGPoint], s: [CGFloat])? in
-            let p = lanes.filter { $0.way == way }.flatMap(\.points)
-            return p.count < 2 ? nil : (way, p, WayLanes.lengths(p))
+        let ways = ["out", "back"].compactMap { way -> (way: String, p: [CGPoint], s: [CGFloat], breaks: [(CGFloat, CGFloat)])? in
+            var p: [CGPoint] = [], joins: [Int] = []
+            for line in lanes where line.way == way {
+                // Where one line does not reach the next, nothing is drawn: no arrow goes on that join.
+                if let end = p.last, let start = line.points.first, apart(end, start) > 1 { joins.append(p.count) }
+                p += line.points
+            }
+            guard p.count >= 2 else { return nil }
+            let s = WayLanes.lengths(p)
+            return (way, p, s, joins.map { (s[$0 - 1], s[$0]) })
         }
         guard let shortest = ways.map({ $0.s[$0.s.count - 1] }).min() else { return [] }
         // The shorter way decides how many, so both carry the same number.
         let n = shortest > 240 ? 3 : 2
         var found: [(way: String, at: CGPoint, angle: CGFloat)] = []
-        for (way, p, s) in ways {
+        for (way, p, s, breaks) in ways {
             let total = s[s.count - 1]
             func at(_ d: CGFloat) -> CGPoint {
                 var k = 1, high = p.count - 1
@@ -69,6 +52,7 @@ enum RouteLanes {
                 let first = max(w / 2, keep)
                 guard total - first >= first else { return [] }
                 for d in stride(from: first, through: total - first, by: max(3, total / 4000)) {
+                    if breaks.contains(where: { d - w / 2 < $0.1 && d + w / 2 > $0.0 }) { continue }
                     let a = at(d - w / 2), b = at(d + w / 2), mid = at(d)
                     if apart(a, b) < w * 0.95 { continue }
                     if stride(from: d - w / 2, through: d + w / 2, by: 3).contains(where: { WayLanes.fromChord(at($0), a, b) > bend }) { continue }
@@ -177,12 +161,9 @@ enum RouteLanes {
         let lats = d.allCoords.map(\.lat)
         let metersPerPoint = 40_075_017 * cos(lats.reduce(0, +) / Double(max(lats.count, 1)) * .pi / 180) / world
         // Two stretches meet when one ends within 100 m of where the next starts.
+        // The lines come in the order driven (`RouteSnap.snap`, leg after leg) and are never sorted: each is joined only to the one before.
         func lanes(_ lines: [(way: String, points: [CGPoint])]) -> [[CGPoint]] {
-            let order = travelOrder(lines, join: 100 / metersPerPoint)
-            let moved = WayLanes.lanes(order.map { lines[$0] }, look: WayLanes.map, taper: 28, join: 100 / metersPerPoint)
-            var out = lines.map(\.points)
-            for (i, line) in zip(order, moved) { out[i] = line }
-            return out
+            WayLanes.lanes(lines, look: WayLanes.map, taper: 28, join: 100 / metersPerPoint)
         }
         let runs = lanes(d.runs.map { (way: $0.way, points: $0.coords.map(point)) })
         let pieces = lanes(d.pieces.map { (way: $0.way, points: $0.coords.map(point)) })
@@ -202,8 +183,7 @@ enum RouteLanes {
         for tag in tags {
             marks += stride(from: tag.frame.minX, through: tag.frame.maxX, by: 12).map { CGPoint(x: $0, y: tag.frame.midY) }
         }
-        let driven = travelOrder(drawn.map { (way: $0.0, points: $0.1) }, join: 100 / metersPerPoint).map { (way: drawn[$0].0, points: drawn[$0].1) }
-        let arrows = Self.arrows(driven, avoid: marks).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
+        let arrows = Self.arrows(drawn.map { (way: $0.0, points: $0.1) }, avoid: marks).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
         return Laid(runs: runs.map { $0.map(back) }, pieces: pieces.map { $0.map(back) }, arrows: arrows,
                     tags: zip(tags, labels).map { CGVector(dx: $0.frame.minX + halo - $1.at.x, dy: $0.frame.minY + halo - $1.at.y) },
                     tagBoxes: zip(tags, labels).map { $0.frame.offsetBy(dx: -$1.at.x, dy: -$1.at.y) })

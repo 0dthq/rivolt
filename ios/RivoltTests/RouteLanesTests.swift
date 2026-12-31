@@ -115,18 +115,43 @@ final class RouteLanesTests: XCTestCase {
         }
     }
 
-    /// The router's stretch is listed after the recorded ones; it is driven between two of them.
-    func testAFilledStretchMidWayStaysInItsLane() throws {
-        let all = road("out", back: false).coords
-        func run(_ pts: ArraySlice<C>, _ way: String, filled: Bool = false) -> RouteSnap.Run {
-            RouteSnap.Run(coords: Array(pts), speeds: Array(repeating: 30, count: pts.count), filled: filled, way: way)
+    /// Home, work, lunch, work again, a far stop, home: the leg out of work starts where the first one ended, lunch's leg 10 m off.
+    func testAStopVisitedTwiceKeepsEveryArrowOnItsLane() {
+        func leg(_ way: String, _ pts: [(Double, Double)]) -> RouteSnap.Run {
+            var coords: [C] = []
+            for (a, b) in zip(pts, pts.dropFirst()) {
+                coords += (0..<20).map { C(lat: a.0 + (b.0 - a.0) * Double($0) / 20, lon: a.1 + (b.1 - a.1) * Double($0) / 20) }
+            }
+            coords.append(C(lat: pts.last!.0, lon: pts.last!.1))
+            return RouteSnap.Run(coords: coords, speeds: coords.map { _ in 30 }, way: way)
         }
-        let runs = [run(all[0...12], "out"), run(all[26...39], "out"), run(all[12...26], "out", filled: true), road("back", back: true)]
-        var d = RouteSnap.Drawing(pieces: [], routedGaps: [Array(all[12...26])], gaps: [], start: all.first, end: all.first, hasSpeed: true, runs: runs)
+        let home = (32.78, -96.806), work = (32.78, -96.8), spot = (32.78, -96.79989), lunch = (32.784, -96.79989), far = (32.78, -96.792)
+        let runs = [leg("out", [home, work]), leg("out", [spot, lunch]), leg("out", [lunch, work]), leg("out", [work, far]),
+                    leg("back", [far, (32.776, -96.799), home])]
+        var d = RouteSnap.Drawing(pieces: [], routedGaps: [], gaps: [], start: runs[0].coords[0], end: runs[0].coords[0], hasSpeed: true, runs: runs)
         d.laned = true
         let laid = RouteLanes.lay(d, zoom: 15)
-        XCTAssertLessThan(points(try XCTUnwrap(laid.runs[0].last), try XCTUnwrap(laid.runs[2].first), zoom: 15), 1, "into the filled stretch")
-        XCTAssertLessThan(points(try XCTUnwrap(laid.runs[2].last), try XCTUnwrap(laid.runs[1].first), zoom: 15), 1, "out of it")
+        XCTAssertFalse(laid.arrows.isEmpty)
+        for a in laid.arrows {
+            // On a lane of its way, and pointing the way that lane runs.
+            let fits = zip(d.runs, laid.runs).contains { run, lane in
+                run.way == a.way && zip(lane, lane.dropFirst()).contains { p, q in
+                    let heading = atan2(-(q.lat - p.lat), (q.lon - p.lon) * cos(p.lat * .pi / 180)) * 180 / .pi
+                    let off = abs((heading - a.turn).truncatingRemainder(dividingBy: 360))
+                    return min(off, 360 - off) < 20 && points(a.at, p, zoom: 15) < 12 && points(a.at, q, zoom: 15) < 20
+                }
+            }
+            XCTAssertTrue(fits, "\(a.way) \(a.at) \(a.turn)")
+        }
+    }
+
+    /// Nothing is drawn across a gap the router did not fill, so no arrow stands in it.
+    func testNoArrowStandsInAnUnfilledGap() {
+        let lanes = [(way: "out", points: [CGPoint(x: 0, y: 0), CGPoint(x: 150, y: 0)]),
+                     (way: "out", points: [CGPoint(x: 300, y: 0), CGPoint(x: 450, y: 0)])]
+        let arrows = RouteLanes.arrows(lanes, avoid: [])
+        XCTAssertFalse(arrows.isEmpty)
+        for a in arrows { XCTAssertTrue(a.at.x <= 150 || a.at.x >= 300, "\(a.at)") }
     }
 
     /// Stairs north and east: every head lies along the straight it sits on.
