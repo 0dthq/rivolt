@@ -96,6 +96,33 @@ function unloop(p: Px[]): Px[] {
   return q;
 }
 
+// A turn narrower than the two lanes leaves the inner one running into it and back over itself, a short stick. It turns where its two halves
+// are still a line's width apart instead. Lanes lie right of their travel, so a road really driven in and out has its halves apart already.
+// One pass: a long raw trace has many turns.
+function untail(p: Px[], width: number = LOOK.line, least = 6, most = 32): Px[] {
+  const s = lengthsOf(p), total = s[s.length - 1] ?? 0;
+  const at = (d: number): Px => {
+    let k = 1, high = p.length - 1;
+    while (k < high) { const mid = (k + high) >> 1; if (s[mid] < d) k = mid + 1; else high = mid; }
+    const t = s[k] > s[k - 1] ? (d - s[k - 1]) / (s[k] - s[k - 1]) : 0;
+    return [p[k - 1][0] + (p[k][0] - p[k - 1][0]) * t, p[k - 1][1] + (p[k][1] - p[k - 1][1]) * t];
+  };
+  const thin = (m: number, d: number) => m - d >= 0 && m + d <= total && dist(at(m - d), at(m + d)) < width;
+  const out: Px[] = [];
+  let next = 0, done = 0; // the first point not yet copied, and how far along the last cut reaches
+  for (let k = 1; k < p.length - 1; k++) {
+    if (s[k] <= done || !thin(s[k], least)) continue;
+    let d = least;
+    while (d < most && thin(s[k], d + 1)) d++;
+    if (d >= most || s[k] - d < done) continue; // halves that stay together are one road both sides of a long turn, not a stick
+    while (next < p.length && s[next] < s[k] - d) out.push(p[next++]);
+    done = s[k] + d;
+    out.push(at(s[k] - d), at(done));
+    while (next < p.length && s[next] <= done) next++;
+  }
+  return next ? out.concat(p.slice(next)) : p;
+}
+
 export type Ends = [[number, number], [number, number]]; // where a leg starts and ends, [lon, lat]
 type Leg = { way: Way; pts: Px[]; ends?: Ends };
 const metres = (a: [number, number], b: [number, number]) => Math.hypot((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 111_195;
@@ -148,7 +175,10 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
       });
       // Back into its drives, each keeping its own line to press.
       const { starts } = built[c];
-      chains[c].forEach((i, k) => { out[i] = unloop(moved.slice(starts[k], k + 1 < starts.length ? starts[k + 1] + 1 : undefined)); });
+      chains[c].forEach((i, k) => {
+        const own = unloop(moved.slice(starts[k], k + 1 < starts.length ? starts[k + 1] + 1 : undefined));
+        out[i] = offset ? untail(own) : own; // one line alone has no second half to fold onto
+      });
       before += s[s.length - 1];
     });
   }
@@ -158,8 +188,9 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
 export type Arrow = { way: "out" | "back"; at: Px; rotate: number };
 
 // placeArrows puts two or three arrows on each way: only where `window` px of the lane run straight (the heading is that stretch's), none
-// within `clear` px of a dot or of the lane's ends, never two close together, and none between two legs that do not meet (nothing is drawn there).
-export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window = 24, clear = 28): Arrow[] {
+// within `clear` px of a dot or of the lane's ends, never two close together, none between two legs that do not meet (nothing is drawn there),
+// and none on or beside a `faded` stretch of either way: what is not known to be driven points nowhere.
+export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window = 24, clear = 28, faded: Px[][] = []): Arrow[] {
   const ways = (["out", "back"] as const).flatMap((way) => {
     const own = legs.filter((l) => l.way === way && l.pts.length);
     const p = own.flatMap((l) => l.pts), s = lengthsOf(p);
@@ -196,6 +227,7 @@ export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window
         let bent = false;
         for (let e = d - w / 2; e <= d + w / 2; e += 3) if (fromChord(at(e), a, b) > bend) bent = true;
         if (bent || [p[0], p[p.length - 1], ...avoid].some((q) => dist(mid, q) < keep)) continue;
+        if (faded.some((line) => distTo(mid, line) < LOOK.arrowLong)) continue;
         // How far the same heading holds around it, up to 40 px each way: a long straight is the better place.
         let room = 0;
         while (room < 40 && d - room - 4 >= 0 && d + room + 4 <= total && fromChord(mid, at(d - room - 4), at(d + room + 4)) <= 2) room += 4;

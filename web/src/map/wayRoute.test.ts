@@ -1,6 +1,7 @@
 import type { Map as MLMap } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
 import { layWayRoute, type WayLeg } from "./wayRoute";
+import { distTo, type Px } from "./ways";
 
 vi.mock("./ways", async (actual) => ({ ...(await actual<typeof import("./ways")>()), addArrow: () => {} }));
 
@@ -47,5 +48,17 @@ describe("layWayRoute", () => {
     const fills = (sources.get("rivolt-way-fills")!.data as { features: { geometry: { coordinates: unknown[] } }[] }).features;
     expect(fills).toHaveLength(1);
     expect(fills[0].geometry.coordinates.length).toBeGreaterThan(1);
+  });
+
+  // Neither way's arrows: a faded stretch lies over the other lane too.
+  it("puts no arrow on a faded stretch", () => {
+    const { map, sources } = fakeMap();
+    layWayRoute(map, [there, { ...back, gaps: [{ from: road[15], to: road[5] }] }], [], "dark");
+    type F = { features: { geometry: { coordinates: never } }[] };
+    const px = ([lon, lat]: [number, number]): Px => [lon * 1e5, -lat * 1e5];
+    const faded = ((sources.get("rivolt-way-fills")!.data as F).features[0].geometry.coordinates as [number, number][]).map(px);
+    const arrows = (sources.get("rivolt-way-arrows")!.data as F).features.map((f) => px(f.geometry.coordinates));
+    expect(arrows.length).toBeGreaterThan(1);
+    expect(arrows.filter((a) => distTo(a, faded) < 8)).toEqual([]);
   });
 });

@@ -203,8 +203,8 @@ const HOLE_M = 500;
 // Ends of neighbouring parts closer than this are one point.
 const JOIN_M = 20;
 // A road route much longer than the straight line across the hole went somewhere the truck may not have: draw the hole as unknown.
-const MAX_FILL_RATIO = 2.5;
-const FILL_SLACK_M = 200;
+export const MAX_FILL_RATIO = 2.5;
+export const FILL_SLACK_M = 200;
 // How far a drawn end of a hole may lie from the recorded position it stands for (the matcher moves points this far at most).
 const END_NEAR_M = 200;
 
@@ -256,7 +256,7 @@ export function holeShare(points: { lat: number; lon: number }[]): number {
 }
 
 // The recorded time across the hole between these two places, when the positions there have times.
-function secondsAcross(points: SnapPoint[], from: [number, number], to: [number, number]): number | null {
+export function secondsAcross(points: SnapPoint[], from: [number, number], to: [number, number]): number | null {
   let best: number | null = null;
   for (let i = 1; i < points.length; i++) {
     const [a, z] = [points[i - 1], points[i]];

@@ -1,0 +1,2 @@
+- Drive maps: direction arrows no longer sit on a faded stretch of road, and a gap on the way out or back is filled from the other way's line when you drove the same road.
+- Drive maps: a tight U-turn now draws as a turn instead of folding into a thick stub.
