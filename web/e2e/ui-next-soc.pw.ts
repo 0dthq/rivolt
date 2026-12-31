@@ -38,9 +38,10 @@ for (const theme of ["dark", "light"] as const) {
         await expect(chart.locator("[data-band]")).toHaveCount(0);
         await expect(chart.locator("[data-soc-legend]")).toHaveCount(0);
         await expect(chart.locator("[data-soc-caption]")).toContainText("Band: each day");
-        // One faint limit line, named once ("Limit N%").
+        // One faint limit line, its value on the left axis, the caption saying what orange is.
         await expect(page.getByTestId("soc-limit")).toHaveCount(1);
-        await expect(page.getByTestId("soc-limit")).toContainText(/^Limit \d+%$/);
+        await expect(page.getByTestId("soc-limit")).toContainText(/^\d+%$/);
+        await expect(chart.locator("[data-soc-caption]")).toContainText("orange: charge limit");
         expect(await page.getByTestId("soc-limit").locator("line").count()).toBe(1);
         const drawn = await page.getByTestId("soc-limit").locator("line[data-limit-line]").evaluate((l) => getComputedStyle(l).stroke);
         expect(drawn).toBe("rgb(245, 158, 11)");
