@@ -185,4 +185,31 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-charging-card").textContent).toContain("PlugNot connected");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("PowerAwake");
   });
+
+  // jsdom has no layout: this pins the column the truck sits in; the pictures show the two layouts.
+  it("puts the truck in the side column while charging, under the Truck card on a wide screen", () => {
+    show({ closures_unreported: [], locked: true, odometer_km: 100, pack_temp_avg_c: 27 }, <p>session</p>);
+    const side = screen.getByTestId("live-side");
+    const picture = screen.getByTestId("live-truck-view");
+    expect(side.contains(picture)).toBe(true);
+    expect(side.contains(screen.getByText("session"))).toBe(false);
+    // One column on a phone: battery, truck, then the rest. Wide: the truck last.
+    expect(picture.closest("[class*=order-]")?.className).toContain("order-3");
+    expect(picture.closest("[class*=order-]")?.className).toContain("lg:order-5");
+  });
+
+  it("has no charger row with nothing plugged in, and no charge port row while charging", () => {
+    const card = () => screen.getByTestId("live-charging-card").textContent;
+    const over = { charger_state: "charging_ready", charge_port_state: "open", pack_temp_avg_c: 27 };
+    show({ ...over, charger_status: "chrgr_sts_not_connected" });
+    expect(card()).not.toContain("Charger");
+    cleanup();
+    // No word on the plug is not "unplugged".
+    show({ ...over, charger_status: "" });
+    expect(card()).toContain("Charger");
+    expect(card()).toContain("Charge port");
+    cleanup();
+    show({ ...over, charger_status: "chrgr_sts_connected_charging" }, <p>session</p>);
+    expect(card()).not.toContain("Charge port");
+  });
 });

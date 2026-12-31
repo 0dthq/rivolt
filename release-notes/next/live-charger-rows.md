@@ -1,0 +1,1 @@
+- On Live, the charger is listed only when something is plugged in, and the charge port is not listed while charging.
