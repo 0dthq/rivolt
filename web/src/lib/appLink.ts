@@ -1,5 +1,5 @@
 // The iPhone app's link, as the server reports it (features.ios_app_url, empty until the app is listed). It is always a direct URL
-// to Apple: no redirect, no campaign tokens. An App Store link and a TestFlight link are told apart because only the App Store one
+// to Apple with no redirect. The web marks an App Store link with the place it sits (campaignLink); nothing about the person is in it. An App Store link and a TestFlight link are told apart because only the App Store one
 // may appear on a share card (never TestFlight), and the Settings button says which it is.
 
 export type AppLinkKind = "store" | "testflight";
@@ -15,6 +15,18 @@ export function appLinkKind(url: string | undefined | null): AppLinkKind | null 
     /* not a URL */
   }
   return null;
+}
+
+// The places Rivolt links to the app from; the server's copy is internal/iosapp.
+export type CampaignPlace = "site" | "trip" | "setup";
+
+// An App Store campaign link (pt = provider token, ct = place), so App Store Connect can say where a download came from.
+// Unchanged without a token or for TestFlight.
+export function campaignLink(url: string, pt: string | undefined, place: CampaignPlace): string {
+  if (!pt || !/^\d{1,12}$/.test(pt) || appLinkKind(url) !== "store") return url;
+  const u = new URL(url);
+  u.search = new URLSearchParams({ ct: place, mt: "8", pt }).toString();
+  return u.toString();
 }
 
 // Growth's wording for the Settings row.
