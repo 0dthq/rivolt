@@ -43,6 +43,16 @@ describe("the first minute of a drive", () => {
     expect(document.body.textContent).not.toMatch(/NaN|Infinity|undefined/);
   });
 
+  it("says nothing of the air outside, which the Now card has from the weather service", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ started_at: new Date(Date.now() - 600_000).toISOString(), distance_mi: 4 } as never);
+    const at = (s: number) => ({ At: new Date(Date.now() - s * 1000).toISOString(), VehicleID: "v", OutsideTempC: 12, Lat: 40, Lon: -100 });
+    vi.spyOn(backend, "samples").mockResolvedValue([at(300), at(60)] as never);
+    show(<LiveDrivingView vehicle={truck} state={state({ odometer_km: 100 } as Partial<VehicleState>)} />);
+    expect(await screen.findByTestId("map")).toBeTruthy();
+    expect(document.body.textContent).toContain("Odometer");
+    expect(document.body.textContent).not.toContain("Outside");
+  });
+
   it("keeps the same fixed ends in metric", async () => {
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ started_at: "2026-11-13T11:00:00Z", max_speed_mph: 50, efficiency: { km: { size: 1, values: [4.1] } } } as never);

@@ -10,12 +10,11 @@ import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { usePreferences } from "../lib/preferences";
-import { fieldHidden } from "../lib/fieldSupport";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 import { clock } from "../lib/nowState";
 import { CabinGraph, Line, sameRoute, UsualRoute } from "./LiveDig";
-import { batteryGauge, degrees, Gauges, share, TireGauges } from "./LiveGauges";
+import { batteryGauge, Gauges, share, TireGauges } from "./LiveGauges";
 import { Particulars, StatusCard, truckRows } from "./LiveStatus";
 import { drivesAllQuery } from "../lib/activityLists";
 import { retryUnlessLimit } from "../lib/proLimit";
@@ -100,15 +99,6 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
     !!cost && { id: "cost", title: "Cost so far", value: cost, fraction: usualCost ? share(d!.estimated_cost!, usualCost) : null, caption: usualCost ? `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}` : null, note: "estimate, home rate" },
   ];
-  const outsideAll = fieldHidden(vehicle, "outside_temp") ? [] : rows.map((p) => p.OutsideTempC).filter((t) => Number.isFinite(t) && t !== 0);
-  const particulars = [
-    {
-      k: "Outside, from and to",
-      v: outsideAll.length > 1 && `${degrees(outsideAll[0], temperatureUnit)} to ${degrees(outsideAll[outsideAll.length - 1], temperatureUnit)}`,
-      note: "weather service",
-    },
-    ...truckRows(state),
-  ];
   const top3 = <Gauges items={gauges} />;
   const truck = (
     <Line>
@@ -178,7 +168,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       <Line>
         {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
       </Line>
-      <Particulars rows={particulars} />
+      <Particulars rows={truckRows(state)} />
     </div>
   );
 }
