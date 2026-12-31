@@ -177,7 +177,9 @@ export function DriveMap({
         return [{ way, leg, gaps: [], track: [...(head ? [latlngs[0]] : []), ...own, ...(tail ? [latlngs[latlngs.length - 1]] : [])], idx: [...(head ? [at[0]] : []), ...at, ...(tail ? [at[at.length - 1]] : [])], bare: [] }];
       });
       if (lanesOf.length < 2 || !hasSpread || lanesOf.some((l) => l.track.length < 2)) lanesOf = [];
+      // The lanes as last laid: in screen px for placing the labels, and as places for hover, which must hold after a drag.
       let laid: Px[][] = [];
+      let laidAt: [number, number][][] = [];
       const cumOf = (t: LatLng[]) => cumulativeMiles(t.map(([lat, lon]) => ({ lat, lon })));
       const pins: LatLng[] = [lineStart, lineEnd, ...(stops ?? [])].flatMap((p) => (p ? [[p.lat, p.lon] as LatLng] : []));
       // What the labels cover, as points an arrow keeps away from.
@@ -191,6 +193,7 @@ export function DriveMap({
           const cum = cumOf(l.track);
           return { ...l, stops: vals && range ? gradientStops(cum, bridgeValues(cum, l.idx.map((i) => vals[i]), l.bare), range[0], range[1], ramp) : [0, flat, 1, flat] };
         }), [...pins, ...covered], flavor, firstLabelLayer(map));
+        laidAt = laid.map((pts) => pts.map((p) => { const q = map.unproject(p); return [q.lng, q.lat]; }));
       };
       const gradient = () => {
         const vals = series[mode];
@@ -335,8 +338,8 @@ export function DriveMap({
           let bestD2 = HOVER_PX * HOVER_PX;
           // Two lanes a few px apart: ask only the leg of the lane under the pointer, not the other way's same spot.
           let under: number | undefined, near = Infinity;
-          laid.forEach((pts, n) => {
-            const d = distTo([ev.point.x, ev.point.y], pts);
+          laidAt.forEach((lane, n) => {
+            const d = distTo([ev.point.x, ev.point.y], lane.map((ll): Px => { const q = map.project(ll); return [q.x, q.y]; }));
             if (d < near) { near = d; under = lanesOf[n].leg; }
           });
           for (let i = 0; i < timed.length; i++) {
