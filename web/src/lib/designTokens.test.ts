@@ -20,6 +20,32 @@ describe("iOS design tokens", () => {
     expect(JSON.parse(readFileSync(TOKENS, "utf8"))).toEqual(built);
   });
 
+  // The comparison of ios/RivoltTests/ThemeTokensTests.swift, read from the files: that test needs a Mac, which a web PR
+  // does not get, so a colour or size added here used to fail only on main after the merge.
+  it("has every value in the app's Theme and in the iPhone test's list", () => {
+    const doc = JSON.parse(readFileSync(TOKENS, "utf8"));
+    const swift = readFileSync("../ios/Rivolt/Theme/ThemeTokens.swift", "utf8");
+    const swiftTest = readFileSync("../ios/RivoltTests/ThemeTokensTests.swift", "utf8");
+    type C = { hex: string; alpha: number };
+    const rgba = (c: C) => `Rgba(0x${c.hex.slice(1)}, ${c.alpha})`;
+    const colours = Object.entries({ ...doc.literals, ...doc.roles } as Record<string, { dark?: C; light?: C; both?: C }>);
+    const problems = colours.flatMap(([name, p]) => [
+      ...(swift.includes(`static let ${name} = Pair(dark: ${rgba((p.dark ?? p.both)!)}, light: ${rgba((p.light ?? p.both)!)})`)
+        ? []
+        : [`${name}: ThemeTokens.swift differs, run ios/design/generate_theme.py`]),
+      ...(swiftTest.includes(`"${name}": ThemeTokens.${name},`) ? [] : [`${name}: not in ThemeTokensTests.swift's swiftPairs`]),
+    ]);
+    const listed = [...swiftTest.matchAll(/"(\w+)": ThemeTokens\.\1,/g)].length;
+    if (listed !== colours.length) problems.push(`swiftPairs has ${listed} colours, tokens.json ${colours.length}`);
+    const scalars = [...swiftTest.matchAll(/ThemeTokens\.(\w+), n\("([\w.]+)"\)/g)];
+    expect(scalars.length).toBeGreaterThan(0);
+    for (const [, name, key] of scalars) {
+      const value = new RegExp(`static let ${name}: \\w+ = ([-\\d.]+)`).exec(swift)?.[1];
+      if (Number(value) !== doc.scalars[key]?.value) problems.push(`${key}: ThemeTokens.${name} is ${value}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
   it("converts OKLCH to sRGB like the browser", () => {
     // Tailwind's published sRGB values for these.
     expect(colour("oklch(84.5% 0.143 164.978)").hex).toBe("#5EE9B5"); // emerald-300

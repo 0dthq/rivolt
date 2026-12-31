@@ -131,7 +131,7 @@ final class NowSlotTests: XCTestCase {
         defer { DisplayUnits.demo = false }
         XCTAssertEqual(try view("clear").condition, "Sunny here now")
         XCTAssertEqual(try view("clear", day: false).condition, "Clear here now")
-        XCTAssertEqual(try view("clear", day: false).symbol, "moon")
+        XCTAssertEqual(try view("clear", day: false).icon, .skyNightClear)
     }
 
     func testDrivingPrefersTheServersDrive() throws {

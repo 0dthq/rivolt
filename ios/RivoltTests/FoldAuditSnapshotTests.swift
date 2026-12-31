@@ -26,9 +26,9 @@ final class FoldAuditSnapshotTests: XCTestCase {
     private let sizes: [(String, DynamicTypeSize)] = [("default", .large), ("xxxl", .xxxLarge), ("ax3", .accessibility3)]
 
     private let tabs = [
-        ThemeTabItem(id: "now", label: "Now", icon: "now"), ThemeTabItem(id: "activity", label: "Activity", icon: "activity"),
-        ThemeTabItem(id: "money", label: "Money", icon: "money"), ThemeTabItem(id: "plan", label: "Plan", icon: "plan"),
-        ThemeTabItem(id: "truck", label: "Truck", icon: "truck"),
+        ThemeTabItem(id: "now", label: "Now", icon: .tabNow), ThemeTabItem(id: "activity", label: "Activity", icon: .tabActivity),
+        ThemeTabItem(id: "money", label: "Money", icon: .tabMoney), ThemeTabItem(id: "plan", label: "Plan", icon: .tabPlan),
+        ThemeTabItem(id: "truck", label: "Truck", icon: .tabVehicle),
     ]
 
     private var utc: Calendar {
@@ -48,7 +48,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
     private func screen(_ d: Device, tab: String, title: String, month: String, @ViewBuilder page: () -> some View) -> some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: d.top)
-            ThemeTopBar { Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary) }
+            ThemeTopBar { AppIconView(.account, size: 24, relativeTo: .title3).foregroundStyle(Theme.textSecondary) }
             titleRow(title, month)
             page()
                 .frame(width: d.width, alignment: .top)

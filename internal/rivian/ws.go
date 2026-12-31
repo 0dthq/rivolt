@@ -401,7 +401,7 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 	at := time.Now().UTC()
 	fixAt := parseGNSSFixTime(vs.GNSSLocation.TimeStamp)
 	ps := func(s permissiveString) string { return string(s) }
-	return &State{
+	st := &State{
 		At:              at,
 		LocationFixAt:   fixAt,
 		VehicleID:       vehicleID,
@@ -489,6 +489,8 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		WindowRearLeftClosed:   ps(vs.WindowRearLeftClosed.Value),
 		WindowRearRightClosed:  ps(vs.WindowRearRightClosed.Value),
 	}
+	st.markUnreportedClosures(data)
+	return st
 }
 
 // Compile-time guard — the mutex on LiveClient must be held by the

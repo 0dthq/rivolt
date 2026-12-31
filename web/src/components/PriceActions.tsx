@@ -22,8 +22,8 @@ function confirmErrorText(err: unknown): string {
   return saveErrorText(err);
 }
 
-const button = "inline-flex h-9 items-center rounded-md border px-3 text-xs disabled:opacity-50";
-const green = `${button} border-emerald-700/50 bg-emerald-900/30 text-emerald-300 hover:bg-emerald-900/50`;
+export const button = "inline-flex h-9 items-center rounded-md border px-3 text-xs disabled:opacity-50";
+export const green = `${button} border-emerald-700/50 bg-emerald-900/30 text-emerald-300 hover:bg-emerald-900/50`;
 const quiet = "inline-flex h-9 items-center px-2 text-xs text-neutral-400 underline underline-offset-4 hover:text-neutral-100";
 
 // The line of buttons under a charge. It is the same height before and after a confirm, so the next row stays where it is.

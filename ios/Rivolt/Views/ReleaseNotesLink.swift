@@ -17,7 +17,10 @@ struct ReleaseNotesLink: View {
             Button {
                 Task { await open() }
             } label: {
-                Text(loading ? "Opening…" : "Release notes ↗").themeText(.subline, color: Theme.accent)
+                HStack(spacing: 3) {
+                    Text(loading ? "Opening…" : "Release notes").themeText(.subline, color: Theme.accent)
+                    if !loading { AppIconView(.externalLink, size: 15, relativeTo: .subheadline).foregroundStyle(Theme.accent) }
+                }
             }
             .buttonStyle(.plain)
             .disabled(loading)

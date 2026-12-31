@@ -298,22 +298,11 @@ export const SCALAR: Record<string, { value: number | string; file: string; css:
   "logo.wordmarkGap": { value: 8, file: "src/layout/AppLayout.tsx", css: "flex items-center gap-2 font-semibold tracking-tight text-neutral-100", use: "gap between logo and 'Rivolt' (gap-2, pt); wordmark semibold, tracking-tight, roles.textPrimary" },
   "logo.wordmarkTracking": { value: -0.025, file: "node_modules/tailwindcss/theme.css", css: "--tracking-tight: -0.025em", use: "'Rivolt' wordmark tracking (em)" },
   "tabBar.minHeight": { value: 56, file: "src/layout/TabShell.tsx", css: "min-h-14", use: "tab height (pt), plus the home-indicator inset" },
-  "tabBar.icon": { value: 22, file: "src/layout/TabShell.tsx", css: "size={22}", use: "icon size (pt), 24×24 viewBox" },
-  // The iPhone app still draws its own tab paths until it takes the icon set; its change removes this and ICONS.
-  "tabBar.iconStroke": { value: 1.8, file: "src/layout/TabShell.tsx", css: "size={22}", use: "icon stroke, round caps and joins" },
+  "tabBar.icon": { value: 22, file: "src/layout/TabShell.tsx", css: "size={22}", use: "icon size (pt)" },
   "map.routeWidth": { value: 2.5, file: "src/map/DrivesOverviewMap.tsx", css: "ROUTE_WIDTH = 2.5", use: "activity map: every drive's route width (pt)" },
   "map.routeOpacity": { value: 0.85, file: "src/map/DrivesOverviewMap.tsx", css: "ROUTE_OPACITY = 0.85", use: "activity map: every drive's route opacity" },
   "map.dot": { value: 10, file: "src/map/ChargesOverviewMap.tsx", css: '"circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": flavor === "light" ? "#FFFFFF" : "#080B10", "circle-stroke-width": 1.5', use: "activity map: a charge's or a drive end's dot diameter (pt)" },
   "map.dotRing": { value: 1.5, file: "src/map/ChargesOverviewMap.tsx", css: '"circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": flavor === "light" ? "#FFFFFF" : "#080B10", "circle-stroke-width": 1.5', use: "activity map: the dark ring around a dot (pt)" },
-};
-
-// The iPhone app's tab paths (24×24 viewBox, stroked, no fill), until it takes the icon set.
-export const ICONS: Record<string, string[]> = {
-  now: ["M4 15a8 8 0 1 1 16 0", "M12 15l4-5", "circle 12 15 1"],
-  activity: ["circle 5 6 1.5", "circle 5 12 1.5", "circle 5 18 1.5", "M9 6h11M9 12h11M9 18h11"],
-  money: ["M6 3h12v18l-3-2-3 2-3-2-3 2z", "M9 8h6M9 12h6M9 16h3"],
-  plan: ["M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z", "circle 12 11 2"],
-  truck: ["M3 16V8h11v8M14 11h4l3 3v2h-7", "circle 7 17 2", "circle 17 17 2"],
 };
 
 // The logo's bolt (filled), 64×64 viewBox.
@@ -373,7 +362,6 @@ export function buildTokens(src: Sources) {
     roles,
     literals,
     scalars,
-    icons: { viewBox: "0 0 24 24", stroke: 1.8, paths: ICONS, source: "src/layout/TabShell.tsx" },
     // The Rivolt mark: a rounded-square frame (scalars logo.*) and this bolt, filled, in a 64×64 viewBox.
     brandBolt: { viewBox: "0 0 64 64", path: BRAND_BOLT, source: "src/components/Logo.tsx" },
     // Where the iPhone differs from the web.

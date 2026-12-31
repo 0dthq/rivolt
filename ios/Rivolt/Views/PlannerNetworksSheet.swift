@@ -51,7 +51,10 @@ struct PlannerNetworksSheet: View {
                             ForEach(Array(Self.listed(rows).enumerated()), id: \.element) { n, i in
                                 if n > 0 { Divider().overlay(Theme.border) }
                                 Toggle(isOn: Binding(get: { rows[i].preferred == true }, set: { rows[i].preferred = $0 })) {
-                                    Text("\(rows[i].preferred == true ? "★" : "☆") \(rows[i].name)").themeText(.value, color: Theme.textPrimary)
+                                    HStack(spacing: 6) {
+                                        AppIconView(.saved, size: 18, on: rows[i].preferred == true)
+                                        Text(rows[i].name).themeText(.value, color: Theme.textPrimary)
+                                    }
                                 }
                                 .tint(Theme.accent).frame(minHeight: 44)
                             }

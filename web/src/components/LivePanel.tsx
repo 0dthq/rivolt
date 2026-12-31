@@ -410,31 +410,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             />
           </Section>
 
-          <Section title="Closures">
-            <Field label="Locked" value={formatYesNo(s.locked)} />
-            <Field label="Doors" value={formatClosed(s.doors_closed)} />
-            <Field label="Frunk" value={formatClosed(s.frunk_closed)} />
-            <Field label="Liftgate" value={formatClosed(s.liftgate_closed)} />
-            {vehicle.model === "R1T" ? (
-              <>
-                <Field label="Tailgate" value={formatClosed(s.tailgate_closed)} />
-                <Field label="Tonneau" value={formatClosed(s.tonneau_closed)} />
-              </>
-            ) : null}
-          </Section>
-
-          {/* Windows: own section, FL/FR/RL/RR labels like Tires.
-              formatWindow follows the HA Rivian integration's
-              semantics: value === "open" → "Open"; "" / "closed" →
-              "Closed"; anything else gets surfaced raw (title-cased)
-              so a future Rivian enum value we don't yet recognize
-              shows up as data rather than being silently wrong. */}
-          <Section title="Windows">
-            <Field label="FL" value={formatWindow(s.window_front_left_closed)} />
-            <Field label="FR" value={formatWindow(s.window_front_right_closed)} />
-            <Field label="RL" value={formatWindow(s.window_rear_left_closed)} />
-            <Field label="RR" value={formatWindow(s.window_rear_right_closed)} />
-          </Section>
+          <ClosureSections vehicle={vehicle} s={s} />
 
           <Section title="Tires">
             <Field
@@ -479,6 +455,52 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
         </div>
       ) : null}
     </Card>
+  );
+}
+
+// Only what the truck reported: a door, lock or window it never said anything about is left out, and so is a group with nothing to show.
+function ClosureSections({ vehicle, s }: { vehicle: Vehicle; s: VehicleState }) {
+  const known = (name: string) => !s.closures_unreported?.includes(name);
+  const closures = (
+    [
+      ["locked", "Locked", formatYesNo(s.locked)],
+      ["doors", "Doors", formatClosed(s.doors_closed)],
+      ["frunk", "Frunk", formatClosed(s.frunk_closed)],
+      ["liftgate", "Liftgate", formatClosed(s.liftgate_closed)],
+      ...(vehicle.model === "R1T"
+        ? [
+            ["tailgate", "Tailgate", formatClosed(s.tailgate_closed)],
+            ["tonneau", "Tonneau", formatClosed(s.tonneau_closed)],
+          ]
+        : []),
+    ] as [string, string, string][]
+  ).filter(([name]) => known(name));
+  // formatWindow follows the HA Rivian integration's semantics: "open" is open, "closed" is closed, anything else is shown as it came.
+  const windows = (
+    [
+      ["FL", s.window_front_left_closed],
+      ["FR", s.window_front_right_closed],
+      ["RL", s.window_rear_left_closed],
+      ["RR", s.window_rear_right_closed],
+    ] as [string, string][]
+  ).filter(([, v]) => v.trim() !== "");
+  return (
+    <>
+      {closures.length > 0 && (
+        <Section title="Closures">
+          {closures.map(([name, label, value]) => (
+            <Field key={name} label={label} value={value} />
+          ))}
+        </Section>
+      )}
+      {windows.length > 0 && (
+        <Section title="Windows">
+          {windows.map(([label, v]) => (
+            <Field key={label} label={label} value={formatWindow(v)} />
+          ))}
+        </Section>
+      )}
+    </>
   );
 }
 
@@ -1115,13 +1137,11 @@ function formatClosed(closed: boolean): string {
 
 // formatWindow mirrors HA's bretterer/home-assistant-rivian
 // `cover.py` semantics: value === "open" is the only state that
-// means the window is physically open. Empty / "closed" / any
-// other value reports as closed for the normal case, but we still
-// surface unrecognized strings raw so we can diagnose oddities
-// without sweeping them into "closed".
+// means the window is physically open. Unrecognized strings are shown raw
+// so we can diagnose oddities without sweeping them into "closed".
 function formatWindow(v: string): string {
   const norm = v.trim().toLowerCase();
-  if (norm === "" || norm === "closed") return "Closed";
+  if (norm === "closed") return "Closed";
   if (norm === "open") return "Open";
   return formatTitle(v);
 }

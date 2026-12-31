@@ -1,0 +1,1 @@
+- On long, fast drives the speed colours start at your slow speeds too.

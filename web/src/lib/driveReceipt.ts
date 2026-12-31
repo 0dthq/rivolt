@@ -21,9 +21,25 @@ export const driveReceiptFile = (startedAt: string): string => {
 /** The drive's ends as the server names them (town or county), asked for only with Places on. */
 export type DrivePlaces = { start: string; end: string };
 
+/** Which way each leg of a merged round trip goes: there up to the leg that ends farthest from the start, back after it.
+ *  The start is where the chain closes, the last leg's end: it is recorded while parked, and a drive's recorded start can be well down the road.
+ *  Empty when that can't be told: no end or start recorded, or the truck was back there partway through (two errands). */
+export function legWays(start: { StartLat: number; StartLon: number }, legs: { EndLat: number; EndLon: number }[]): ("out" | "back")[] {
+  const set = (lat: number, lon: number) => !!(lat || lon);
+  const last = legs[legs.length - 1];
+  const [lat, lon] = last && set(last.EndLat, last.EndLon) ? [last.EndLat, last.EndLon] : [start.StartLat, start.StartLon];
+  if (!set(lat, lon)) return [];
+  const k = Math.cos((lat * Math.PI) / 180);
+  // Degrees of latitude from there; 0 for a leg with no recorded end, so it is never the farthest.
+  const far = legs.map((l) => (set(l.EndLat, l.EndLon) ? Math.hypot(l.EndLat - lat, (l.EndLon - lon) * k) : 0));
+  if (legs.slice(0, -1).some((l, i) => set(l.EndLat, l.EndLon) && far[i] < 0.005)) return []; // about 500 m
+  const turn = far.indexOf(Math.max(...far));
+  return legs.map((_, i) => (i <= turn ? "out" : "back"));
+}
+
 const clock = (d: Date, zone = false) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(zone && { timeZoneName: "short" }) });
 
-export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: DistanceUnit; parts: TripCardParts; segments: string[] | null; places?: DrivePlaces | null; full?: boolean; sample: boolean }): ReceiptModel {
+export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: DistanceUnit; parts: TripCardParts; segments: string[] | null; ways?: ("out" | "back")[]; places?: DrivePlaces | null; full?: boolean; sample: boolean }): ReceiptModel {
   const k = o.unit === "km" ? 1.609344 : 1;
   const miles = d.DistanceMi * k;
   const distance = `${Math.round(miles).toLocaleString()} ${o.unit}`;
@@ -49,6 +65,7 @@ export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: Dista
     sub: [way ? day : "", times, legs > 1 ? `${legs} legs` : "", o.sample ? "Sample data" : ""].filter(Boolean).join(" · "),
     map: o.parts.map && o.segments?.length ? o.segments : null,
     mapNames: !!way,
+    ways: o.parts.map && o.ways?.includes("out") && o.ways.includes("back") ? { each: o.ways, there: "There", back: "Back" } : undefined,
     timed: !!times,
     lines: [],
     totals,

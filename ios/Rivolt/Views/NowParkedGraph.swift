@@ -137,7 +137,7 @@ struct NowParkedGraph: View {
                     let a = padL + sl.x0 * (w - padL - padR)
                     let b = padL + sl.x1 * (w - padL - padR)
                     if b - a > labelMinW * (typeSize.isAccessibilitySize ? 1.6 : 1) {
-                        text(sl.label, x: (a + b) / 2, y: base - bar - 10, anchor: .center, w: w, h: h, color: band, strong: false)
+                        text(Text("\(AppIcon.sleep.inText) \(sl.label)"), x: (a + b) / 2, y: base - bar - 10, anchor: .center, w: w, h: h, color: band, strong: false)
                             .opacity(dimTo.map { b <= $0 + 1 } ?? false ? 0.75 : 1)
                     }
                 }
@@ -198,7 +198,11 @@ struct NowParkedGraph: View {
 
     /// A short label with its leading, centre or trailing edge at `x`.
     private func text(_ s: String, x: CGFloat, y: CGFloat, anchor: HorizontalAlignment, w: CGFloat, h: CGFloat, color: Color, strong: Bool) -> some View {
-        let label = Text(s)
+        text(Text(s), x: x, y: y, anchor: anchor, w: w, h: h, color: color, strong: strong)
+    }
+
+    private func text(_ s: Text, x: CGFloat, y: CGFloat, anchor: HorizontalAlignment, w: CGFloat, h: CGFloat, color: Color, strong: Bool) -> some View {
+        let label = s
             .font(strong ? Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote) : Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption))
             .monospacedDigit().foregroundStyle(color).fixedSize()
         let align: Alignment = anchor == .leading ? .leading : anchor == .trailing ? .trailing : .center

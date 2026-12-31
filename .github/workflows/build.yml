@@ -331,9 +331,10 @@ jobs:
       # 465 (lead ruling Dec 29, in place of 460): the old plan stays on screen while a new one is made, the start charge, the trip pictures.
       # 500 (owner, Dec 29). The first-load check is unchanged.
       # 510 (owner, Dec 30): the v1.5.51 set together measured +501.1. The first-load check is unchanged.
+      # 600 (owner, Dec 30). The first-load check is unchanged.
       - name: Bundle total vs the pre-MapLibre baseline
         working-directory: web
-        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 510 --admin 60
+        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 600 --admin 60
 
       # A new library on one page passes the total and the first-load check: each main page's first visit is held against the base's build of it.
       - name: Each page's first visit, against the base
@@ -468,6 +469,18 @@ jobs:
           if helm template rivolt "$CHART" -f "$f" --set cnpg.backup.objectStore.serverName=elsewhere >/dev/null 2>&1; then echo "::error::own path differing from the self entry rendered"; exit 1; fi
           if helm template rivolt "$CHART" -f "$f" --set cnpg.replica.self=nobody >/dev/null 2>&1; then echo "::error::a self with no externalClusters entry rendered"; exit 1; fi
           echo "replica cluster: recovery bootstrap, own path, Argo-protected, shared paths refused"
+
+      # expectedSettings publishes what Git renders into a ConfigMap the admin page reads: literal values only. A value that reaches a pod
+      # from a Secret must never be in it.
+      - name: Expected settings ConfigMap holds no Secret value
+        run: |
+          set -o pipefail
+          out=$(helm template rivolt "$CHART" --set expectedSettings.publish=true -f "$CHART/ci/default-values.yaml" --set secrets.cookieSecret=planted-inline \
+            --set-json 'extraEnv=[{"name":"RIVOLT_PLANTED_LITERAL","value":"seen"},{"name":"RIVOLT_PLANTED_REF","valueFrom":{"secretKeyRef":{"name":"s","key":"planted-ref"}}}]' \
+            | yq 'select(.kind == "ConfigMap" and .metadata.name == "*expected-settings") | .data')
+          echo "$out" | grep -q RIVOLT_PLANTED_LITERAL || { echo "::error::the ConfigMap lost a literal value: this check sees nothing"; exit 1; }
+          if echo "$out" | grep -E 'planted-inline|planted-ref|RIVOLT_PLANTED_REF|RIVOLT_COOKIE_SECRET'; then echo "::error::a Secret setting reached the expected-settings ConfigMap"; exit 1; fi
+          echo "expected settings: literal values only"
 
       # cnpg.hibernation puts cnpg.io/hibernation=on on the Cluster, and only then (every other render is unchanged).
       - name: CNPG hibernation render
@@ -869,6 +882,19 @@ jobs:
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
+      # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-slow-${{ matrix.shard }}
+          path: |
+            web/playwright-report
+            web/e2e/__results__
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run
   # waits for main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). The webkit project takes the phone and "@webkit" tests of the files named and no others.
   e2e-webkit-changed:
@@ -925,6 +951,19 @@ jobs:
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/4" --pass-with-no-tests
+
+      # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-webkit-changed-${{ matrix.shard }}
+          path: |
+            web/playwright-report
+            web/e2e/__results__
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
 
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
@@ -1467,6 +1506,8 @@ jobs:
         run: bash .github/ci/ios-main-green.test.sh
       - name: iOS runs stay at five Macs
         run: bash .github/ci/ios-lanes.test.sh
+      - name: Every iPhone UI test class runs in one of the jobs
+        run: python3 -I scripts/test_ios_split.py
 
       - name: A PR's iPhone run tests today's main
         run: bash .github/ci/ios-merge-main.test.sh
