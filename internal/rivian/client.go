@@ -114,6 +114,11 @@ type State struct {
 	TonneauClosed  bool `json:"tonneau_closed"`
 	// ClosuresUnreported: the closure fields above the truck never reported (see ClosureSet).
 	ClosuresUnreported ClosureSet `json:"closures_unreported,omitempty"`
+	// ClosuresSeen and ClosuresOpen: the same per door, closure and lock (closures.go). ClosuresComplete: every one the model has was reported,
+	// so "all closed and locked" may be said.
+	ClosuresSeen     uint32 `json:"closures_seen,omitempty"`
+	ClosuresOpen     uint32 `json:"closures_open,omitempty"`
+	ClosuresComplete bool   `json:"closures_complete,omitempty"`
 	// Climate / power.
 	CabinTempC                 float64 `json:"cabin_temp_c"`
 	OutsideTempC               float64 `json:"outside_temp_c"`
@@ -245,6 +250,8 @@ type State struct {
 	ownFix           bool
 	ownFixKph        float64
 	motionStartOdoKm float64
+	// speedZero: this vehicleState push carried a speed, and it was 0.
+	speedZero bool
 }
 
 // LiveSession is the snapshot of an in-progress charging session,
