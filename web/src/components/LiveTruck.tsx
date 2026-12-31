@@ -128,7 +128,7 @@ function knownShut(s: VehicleState, model: string): string | null {
 
 const TIRE_ROWS = ["front", "rear"] as const;
 
-export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehicle: Vehicle; state: VehicleState; charging: boolean; small?: boolean }) {
+export function LiveTruck({ vehicle, state: s, charging, small = false, tires = true }: { vehicle: Vehicle; state: VehicleState; charging: boolean; small?: boolean; tires?: boolean }) {
   const model = vehicle.model;
   const light = useIsLight();
   const [broken, setBroken] = useState("");
@@ -138,7 +138,7 @@ export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehi
   const allShut = line === "All closed and locked";
   // "Unlocked" is said at the top of the page; what is shut is still worth saying under the truck.
   const shut = (line && line !== "Unlocked") || marks.length > 0 ? null : knownShut(s, model);
-  const wheels = (tireWheels(s) ?? []).filter((w) => w.psi != null);
+  const wheels = ((tires ? tireWheels(s) : null) ?? []).filter((w) => w.psi != null);
   if (!allShut && !shut && marks.length === 0 && wheels.length === 0) return null;
 
   const pressures = (row: (typeof TIRE_ROWS)[number]) => wheels.filter((w) => w.pos.startsWith(row[0])).sort((a, b) => a.pos.localeCompare(b.pos));
@@ -168,7 +168,7 @@ export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehi
 
   if (!url || broken === url) {
     return (
-      <Card title="Tires and doors">
+      <Card title={wheels.length > 0 ? "Tires and doors" : "Doors"}>
         <div data-testid="live-truck-rows">
           {tireRows}
           <dl className="mt-2 space-y-2 text-sm empty:hidden">

@@ -24,7 +24,7 @@ export type LiveMapDestination = { lat: number; lon: number; name: string; route
 
 // With frameAhead the first view is the truck, the way ahead and the pin, without the trail behind (near the destination the trail would
 // leave most of the map empty).
-export function LiveDriveMap({ points, destination = null, height = 280, frameAhead = false }: { points: LivePoint[]; destination?: LiveMapDestination | null; height?: number; frameAhead?: boolean }) {
+export function LiveDriveMap({ points, destination = null, height = 280, frameAhead = false, wholeDrive = false }: { points: LivePoint[]; destination?: LiveMapDestination | null; height?: number; frameAhead?: boolean; wholeDrive?: boolean }) {
   const supported = useRef(webglAvailable()).current;
   const el = useRef<HTMLDivElement | null>(null);
   const api = useRef<{ update: (p: LivePoint[]) => void; follow: () => void } | null>(null);
@@ -34,6 +34,8 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
   dest.current = destination;
   const ahead = useRef(frameAhead);
   ahead.current = frameAhead;
+  const whole = useRef(wholeDrive);
+  whole.current = wholeDrive;
   const [following, setFollowing] = useState(true);
 
   useEffect(() => {
@@ -105,6 +107,16 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
           if (b && box.clientWidth > 0) map.fitBounds(b, { padding: near ? 32 : 48, maxZoom: 16, animate: false });
           else map.jumpTo({ center: [here.lon, here.lat], zoom: 15 });
           framed = true;
+          return;
+        }
+        // The Live page shows the whole drive and the way ahead: fitted again whenever any of it has left the view.
+        if (whole.current) {
+          const all: LatLng[] = [...track, ...(d ? [...d.route, [d.lat, d.lon] as LatLng] : [])];
+          const view = map.getBounds();
+          if (all.some(([lat, lon]) => !view.contains([lon, lat]))) {
+            const b = boundsOf(all);
+            if (b && box.clientWidth > 0) map.fitBounds(b, { padding: 40, maxZoom: 16, duration: 600 });
+          }
           return;
         }
         // With a destination the frame stays on the truck and the pin together (until the person pans): re-fit when either has left the view, so the

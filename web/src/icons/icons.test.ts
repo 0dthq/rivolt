@@ -16,6 +16,7 @@ const DRAWINGS = [
   "components/ParkedGraph.tsx", "components/PackHealthCard.tsx", "components/BatteryCapacityCard.tsx", "components/DrainCard.tsx", "components/IdleAwakeTile.tsx",
   "plan/ElevationChart.tsx", // graphs
   "components/ArcGauge.tsx", // the gauge
+  "components/LiveGauges.tsx", // the compass
   "plan/chargeRing.ts", "plan/RingMark.tsx", // the charge ring, a gauge on the map (its bolt is the set's)
   "components/RouteThumb.tsx", "pages/SharedTripPage.tsx", "pages/landing/HeroTrip.tsx", // route drawings
   "pages/LandingPage.tsx", // the road illustration

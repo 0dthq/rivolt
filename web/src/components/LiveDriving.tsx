@@ -9,13 +9,14 @@ import { BarChart, LineChart } from "./charts";
 import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
-import { formatTemperature, usePreferences } from "../lib/preferences";
-import { tireWarnings } from "../lib/truckHealth";
+import { usePreferences } from "../lib/preferences";
 import { fieldHidden } from "../lib/fieldSupport";
+import { tireWarnings } from "../lib/truckHealth";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 import { clock } from "../lib/nowState";
-import { UsualRoute } from "./LiveDig";
+import { CabinGraph, Figures, UsualRoute } from "./LiveDig";
+import { batteryGauge, degrees, Gauges } from "./LiveGauges";
 
 const MI_PER_KM = 0.6213711922;
 const FT_PER_M = 3.2808399;
@@ -54,51 +55,80 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   // A truck out of signal (`untilMs`) promises nothing ahead: no arrival or next stop from an old position.
   const a = untilMs == null ? dest?.arrival : undefined;
   const arrival = a ? (a.low_pct === a.high_pct ? `${a.low_pct}%` : `${a.low_pct} to ${a.high_pct}%`) : null;
-  const nearEnd = !!d && dest?.miles_left != null && dest.miles_left < d.distance_mi;
   const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches;
   const mapHeight = wide ? 600 : 420;
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
   const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
-  // Said quietly under the rest.
-  const also = [
-    state.heading_deg > 0 ? `Heading ${formatHeading(state.heading_deg)}` : null,
-    state.altitude_m ? `Altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null,
-    state.active_driver_name?.trim() ? `Driver ${state.active_driver_name.trim()}` : null,
-  ].filter(Boolean);
   const low = tireWarnings(state);
-  const facts = [
-    cost ? { k: "Cost so far", v: cost, note: "estimate, at your home rate" } : null,
-    state.pack_temp_avg_c ? { k: "Battery temperature", v: formatTemperature(state.pack_temp_avg_c, temperatureUnit, 0), note: "" } : null,
-    state.trailer_state === "present" ? { k: "Trailer", v: "Connected", note: "" } : null,
-    d?.avg_speed_mph ? { k: "Average speed", v: km ? `${Math.round(d.avg_speed_mph / MI_PER_KM)} km/h` : `${Math.round(d.avg_speed_mph)} mph`, note: "" } : null,
-  ].flatMap((r) => (r ? [r] : []));
-  if (d?.max_speed_mph) facts.push({ k: "Top speed", v: km ? `${Math.round(d.max_speed_mph / MI_PER_KM)} km/h` : `${Math.round(d.max_speed_mph)} mph`, note: "" });
-  const outside = rows.filter((p) => Number.isFinite(p.OutsideTempC) && p.OutsideTempC !== 0).map((p) => ({ x: Date.parse(p.At), y: temperatureUnit === "c" ? p.OutsideTempC : (p.OutsideTempC * 9) / 5 + 32 }));
-  // A flat line says nothing Now's own figure does not: drawn once the air has changed by a few degrees.
-  const spread = outside.length > 1 ? Math.max(...outside.map((p) => p.y)) - Math.min(...outside.map((p) => p.y)) : 0;
-  const showOutside = spread >= (temperatureUnit === "c" ? 2 : 3) && !fieldHidden(vehicle, "outside_temp");
   const origin = rows.find((p) => p.Lat !== 0 || p.Lon !== 0);
+  const speedOf = (mph: number) => (km ? mph / MI_PER_KM : mph);
+  const speedUnit = km ? "km/h" : "mph";
+  const speed = speedOf(state.speed_kph * MI_PER_KM);
+  const top = d?.max_speed_mph ? speedOf(d.max_speed_mph) : 0;
+  const effUnit = `${km ? "km" : "mi"}/kWh`;
+  const effs = eff.values.filter((v): v is number => v != null && v > 0);
+  const effNow = effs.length > 0 ? effs[effs.length - 1] : null;
+  const effBest = effs.length > 0 ? Math.max(...effs) : 0;
+  const effAvg = d?.mi_per_kwh ? (km ? d.mi_per_kwh / MI_PER_KM : d.mi_per_kwh) : null;
+  const altitude = state.altitude_m ? `altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null;
+  const gauges = [
+    { id: "speed", title: "Speed", value: `${Math.round(speed)}`, unit: speedUnit, fraction: top > 0 ? Math.min(1, speed / Math.max(top, speed)) : null, caption: top > 0 ? `top this drive ${Math.round(Math.max(top, speed))}` : null },
+    effNow != null && {
+      id: "efficiency",
+      title: "Efficiency now",
+      value: effNow.toFixed(1),
+      unit: effUnit,
+      fraction: effNow / effBest,
+      mark: effAvg ? Math.min(1, effAvg / effBest) : null,
+      caption: effAvg ? `tick: this drive, ${effAvg.toFixed(1)}` : null,
+    },
+    state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
+    batteryGauge(state, temperatureUnit, rows, "drive"),
+    // With no heading there is no compass to carry the altitude.
+    !(state.heading_deg > 0) && !!state.altitude_m && { id: "altitude", title: "Altitude", value: Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString(), unit: km ? "m" : "ft", fraction: null },
+  ];
+  const outsideAll = fieldHidden(vehicle, "outside_temp") ? [] : rows.map((p) => p.OutsideTempC).filter((t) => Number.isFinite(t) && t !== 0);
+  const figures = [
+    { k: "Cost so far", v: cost, note: "estimate, at your home rate" },
+    { k: "Average speed", v: d?.avg_speed_mph ? `${Math.round(speedOf(d.avg_speed_mph))} ${speedUnit}` : null },
+    {
+      k: "Outside, from and to",
+      v: outsideAll.length > 1 && `${degrees(outsideAll[0], temperatureUnit)} to ${degrees(outsideAll[outsideAll.length - 1], temperatureUnit)}`,
+      note: "weather service",
+    },
+    { k: "Trailer", v: state.trailer_state === "present" && "Connected" },
+    { k: "Driver", v: state.active_driver_name?.trim() },
+  ];
   const showClimb = climb.length > 1;
   const showEff = eff.values.length > 1;
-  const side = showClimb || showOutside || showEff || low.length > 0 || facts.length > 0;
-  const lead = points.length > 0 || arrival != null || !!stop;
-  if (!lead && !side) {
+  if (points.length === 0 && arrival == null && !stop && !showClimb && !showEff && !d) {
     return (
-      <Card>
-        <p data-testid="live-waiting" className="text-sm text-neutral-400">
-          This drive shows here as it goes.
-        </p>
-      </Card>
+      <div className="space-y-3">
+        <Gauges state={state} items={gauges} />
+        <Card>
+          <p data-testid="live-waiting" className="text-sm text-neutral-400">
+            This drive shows here as it goes.
+          </p>
+        </Card>
+      </div>
     );
   }
   return (
-    <div className={`grid items-start gap-3 ${lead && side ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
-      {lead && (
+    <div className="space-y-3">
+      <Gauges state={state} items={gauges} />
+      {low.length > 0 && (
+        <div data-testid="live-low-tire" className="rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
+          {low.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </div>
+      )}
+      {(points.length > 0 || arrival != null || !!stop) && (
         <Card>
           {points.length > 0 && (
             <Suspense fallback={<div data-suspense className="animate-pulse rounded-lg bg-neutral-900/50" style={{ height: mapHeight }} />}>
-              <LiveDriveMap points={points} destination={mapDest} height={mapHeight} frameAhead={nearEnd} />
+              <LiveDriveMap points={points} destination={mapDest} height={mapHeight} wholeDrive />
             </Suspense>
           )}
           {arrival != null ? (
@@ -114,60 +144,32 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
           ) : null}
         </Card>
       )}
-      {side && (
-        <div className="space-y-3">
-          {showClimb && (
-            <Card title="Elevation">
-              <LineChart ariaLabel="Elevation over this drive" height={130} yTicks={2} xTicks={3} formatX={clock} formatY={(v) => `${Math.round(v).toLocaleString()} ${km ? "m" : "ft"}`} series={[{ points: climb, color: "#38bdf8", strokeWidth: 1.4, area: true, label: "Elevation" }]} />
-            </Card>
-          )}
-          {showOutside && (
-            <Card title="Outside temperature">
-              <LineChart ariaLabel="Outside temperature over this drive" height={110} yTicks={2} xTicks={3} formatX={clock} formatY={(v) => `${Math.round(v)}°`} series={[{ points: outside, color: "#94a3b8", strokeWidth: 1.4, label: "Outside" }]} />
-            </Card>
-          )}
-          {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
-          {showEff && (
-            <Card title={`Efficiency every ${eff.size === 1 ? (km ? "km" : "mile") : `${eff.size} ${km ? "km" : "miles"}`}, ${km ? "km" : "mi"}/kWh`}>
-              <BarChart
-                ariaLabel="Efficiency along this drive"
-                height={130}
-                data={eff.values.map((v, i) => ({ label: `${i * eff.size} to ${(i + 1) * eff.size} ${km ? "km" : "mi"}`, value: v ?? 0 }))}
-                xEdges={Array.from({ length: eff.values.length + 1 }, (_, i) => (i % 2 === 0 ? String(i * eff.size) : ""))}
-                formatY={(v) => v.toFixed(1)}
-                formatValue={(v) => (v > 0 ? `${v.toFixed(1)} ${km ? "km" : "mi"}/kWh` : "no reading")}
-              />
-            </Card>
-          )}
-          {low.length > 0 && (
-            <div data-testid="live-low-tire" className="rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
-              {low.map((w) => (
-                <p key={w}>{w}</p>
-              ))}
-            </div>
-          )}
-          {facts.length > 0 && (
-            <Card title="This drive">
-              <dl className="space-y-3">
-                {facts.map((r) => (
-                  <div key={r.k} className="flex items-baseline justify-between gap-3">
-                    <dt className="text-sm text-neutral-400">{r.k}</dt>
-                    <dd className="text-right">
-                      <span className="text-base font-medium tabular-nums text-neutral-100">{r.v}</span>
-                      {r.note ? <span className="block text-xs text-neutral-500">{r.note}</span> : null}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </Card>
-          )}
-        </div>
-      )}
-      {also.length > 0 && (
-        <p data-testid="live-also" className="text-xs text-neutral-500 lg:col-span-2">
-          {also.join(" · ")}
-        </p>
-      )}
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        {showClimb && (
+          <Card title="Elevation">
+            <LineChart ariaLabel="Elevation over this drive" height={130} yTicks={2} xTicks={3} formatX={clock} formatY={(v) => `${Math.round(v).toLocaleString()} ${km ? "m" : "ft"}`} series={[{ points: climb, color: "#38bdf8", strokeWidth: 1.4, area: true, label: "Elevation" }]} />
+          </Card>
+        )}
+        {showEff && (
+          <Card title={`Efficiency every ${eff.size === 1 ? (km ? "km" : "mile") : `${eff.size} ${km ? "km" : "miles"}`}, ${effUnit}`}>
+            <BarChart
+              ariaLabel="Efficiency along this drive"
+              height={130}
+              data={eff.values.map((v, i) => ({ label: `${i * eff.size} to ${(i + 1) * eff.size} ${km ? "km" : "mi"}`, value: v ?? 0 }))}
+              xEdges={Array.from({ length: eff.values.length + 1 }, (_, i) => (i % 2 === 0 ? String(i * eff.size) : ""))}
+              formatY={(v) => v.toFixed(1)}
+              formatValue={(v) => (v > 0 ? `${v.toFixed(1)} ${effUnit}` : "no reading")}
+            />
+          </Card>
+        )}
+        <CabinGraph samples={rows} title="Cabin temperature, this drive" />
+        {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
+        {figures.some((f) => f.v) && (
+          <Card title="This drive">
+            <Figures rows={figures} />
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

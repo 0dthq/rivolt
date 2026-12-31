@@ -197,7 +197,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             {String(state.error)}. These are the last known values.
           </p>
         )}
-        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) && flowing ? <LiveCharge vehicle={vehicle} state={s} /> : null} />}
+        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} asleep={kind === "asleep"} charging={isCharging(s) && flowing ? <LiveCharge vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
           {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${lost ?? new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
         </p>

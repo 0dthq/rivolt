@@ -11,8 +11,8 @@ describe("the charge curves", () => {
     expect(powerCurve([sample(0, 20.2, 150), sample(1, 19.8, 170), sample(2, 21, 0), sample(3, 22, 160)])).toEqual([{ x: 20, y: 170 }, { x: 22, y: 160 }]);
   });
 
-  it("counts only the tens the charge covered from end to end", () => {
-    expect(minutesPerTen([sample(0, 14, 100), sample(4, 20, 100), sample(10, 30, 100), sample(15, 36, 100)])).toEqual([{ from: 20, minutes: 6 }]);
+  it("times each ten the charge covered from its start, the one under way marked", () => {
+    expect(minutesPerTen([sample(0, 14, 100), sample(4, 20, 100), sample(10, 30, 100), sample(15, 36, 100)])).toEqual([{ from: 20, minutes: 6 }, { from: 30, minutes: 5, running: true }]);
     expect(minutesPerTen([sample(0, 41, 11)])).toEqual([]);
   });
 

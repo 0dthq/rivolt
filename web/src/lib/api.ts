@@ -424,6 +424,7 @@ export type VehicleState = {
   gear_guard_locked: string;
   pet_mode_status: string;
   pet_mode_temperature_status: string;
+  battery_capacity_kwh?: number;
   cabin_hold_status: string;
   // Windows. Raw Rivian closure-enum strings (the vocabulary is
   // richer than door open/closed: "opened", "open_allowed",

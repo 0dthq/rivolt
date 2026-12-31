@@ -9,12 +9,14 @@ import { BarChart, LineChart } from "./charts";
 import { formatMoney } from "../lib/ledger";
 import { displayTimeZone, isActiveCharge, pct } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
-import { haversineM } from "../lib/nowState";
+import { clock, haversineM } from "../lib/nowState";
+import { formatScheduleStart } from "../lib/chargingSchedule";
+import { batteryGauge, cellsGauge, Gauges } from "./LiveGauges";
 import { forVehicle } from "../lib/vehicleSamples";
 import { powerMax } from "./LiveChargeGraph";
 import { retryUnlessLimit } from "../lib/proLimit";
 import { drivesAllQuery } from "../lib/activityLists";
-import { cellsText, chargerWarning, ChargerWarning, EnergySplit } from "./LiveFacts";
+import { chargerWarning, ChargerWarning, EnergySplit } from "./LiveFacts";
 
 const SAME_PLACE_M = 200;
 const DC_KW = 25;
@@ -24,7 +26,7 @@ const NOW_COLOR = "#f59e0b";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: displayTimeZone() });
 
-function Figures({ rows }: { rows: { k: string; v: string | null | undefined | false; note?: string }[] }) {
+export function Figures({ rows }: { rows: { k: string; v: string | null | undefined | false; note?: string }[] }) {
   const shown = rows.filter((r) => !!r.v);
   if (shown.length === 0) return null;
   return (
@@ -67,22 +69,79 @@ export function powerCurve(samples: Sample[]): { x: number; y: number }[] {
   return [...at].sort((a, b) => a[0] - b[0]).map(([x, y]) => ({ x, y }));
 }
 
-// Minutes each whole ten percent took; a ten the charge did not cover from end to end is left out.
-export function minutesPerTen(samples: Sample[]): { from: number; minutes: number }[] {
+// Minutes each whole ten percent took; a ten the charge did not cover from its start is left out. The one under way is marked so.
+export function minutesPerTen(samples: Sample[]): { from: number; minutes: number; running?: boolean }[] {
   const rows = samples.filter((s) => s.BatteryLevelPct > 0).map((s) => ({ t: Date.parse(s.At), p: s.BatteryLevelPct })).sort((a, b) => a.t - b.t);
   if (rows.length < 2) return [];
+  const last = rows[rows.length - 1];
   const reached = (p: number) => rows.find((r) => r.p >= p)?.t;
-  const out: { from: number; minutes: number }[] = [];
-  for (let from = Math.ceil(rows[0].p / 10) * 10; from + 10 <= rows[rows.length - 1].p; from += 10) {
+  const out: { from: number; minutes: number; running?: boolean }[] = [];
+  for (let from = Math.ceil(rows[0].p / 10) * 10; from < last.p; from += 10) {
     const a = reached(from);
     const b = reached(from + 10);
     if (a != null && b != null && b > a) out.push({ from, minutes: (b - a) / 60_000 });
+    else if (a != null && b == null && last.t > a) out.push({ from, minutes: (last.t - a) / 60_000, running: true });
   }
   return out;
 }
 
-function useCharges(vehicleId: string) {
-  return useQuery<Charge[]>({ queryKey: ["charges", "all"], queryFn: () => backend.allCharges(), retry: retryUnlessLimit(1), staleTime: 60_000, select: (all) => all.filter((c) => c.VehicleID === vehicleId) });
+function TenBars({ tens }: { tens: ReturnType<typeof minutesPerTen> }) {
+  const max = Math.max(...tens.map((t) => t.minutes));
+  return (
+    <div data-testid="live-tens" role="img" aria-label="Minutes each ten percent of this charge took" className="flex items-end gap-1.5">
+      {tens.map((t) => (
+        <div key={t.from} className="flex min-w-0 flex-1 flex-col items-center">
+          <span className="text-xs font-medium tabular-nums text-neutral-200">{Math.max(1, Math.round(t.minutes))} min</span>
+          <div className={`mt-1 w-full rounded-t ${t.running ? "border border-dashed border-emerald-400 bg-emerald-500/15" : "bg-emerald-500/70"}`} style={{ height: Math.max(4, (t.minutes / max) * 100) }} />
+          <span className="mt-1 whitespace-nowrap text-[11px] tabular-nums text-neutral-400">
+            {t.from}-{t.from + 10}%
+          </span>
+          <span className="h-4 text-[11px] text-neutral-500">{t.running ? "so far" : ""}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Cabin temperature over a stretch of samples, drawn once it has moved by a few degrees.
+export function CabinGraph({ samples, title }: { samples: Sample[]; title: string }) {
+  const { temperatureUnit } = usePreferences();
+  const points = samples
+    .filter((p) => Number.isFinite(p.InsideTempC) && p.InsideTempC !== 0)
+    .map((p) => ({ x: Date.parse(p.At), y: temperatureUnit === "c" ? p.InsideTempC : (p.InsideTempC * 9) / 5 + 32 }))
+    .sort((a, b) => a.x - b.x);
+  if (points.length < 2) return null;
+  const ys = points.map((p) => p.y);
+  if (Math.max(...ys) - Math.min(...ys) < (temperatureUnit === "c" ? 2 : 3)) return null;
+  return (
+    <Card title={title}>
+      <LineChart ariaLabel={title} height={120} yTicks={2} xTicks={3} formatX={clock} formatY={(v) => `${Math.round(v)}°`} series={[{ points, color: "#f472b6", strokeWidth: 1.4, label: "Cabin" }]} />
+    </Card>
+  );
+}
+
+// The last day of the cabin while the truck stood, read once per visit.
+export function CabinDay({ vehicle }: { vehicle: Vehicle }) {
+  const q = useQuery({
+    queryKey: ["samples", "live-cabin-day", vehicle.id],
+    queryFn: () => backend.samples(new Date(Date.now() - 86_400_000), DETAIL_SAMPLE_LIMIT, new Date(), vehicle.id).then((r) => forVehicle(r, vehicle.id)),
+    retry: retryUnlessLimit(1),
+    staleTime: Infinity,
+  });
+  return <CabinGraph samples={q.data ?? []} title="Cabin temperature, last 24 hours" />;
+}
+
+// History is read once a visit. While a charge is on and its record is not there yet, it is asked for again each minute.
+const HISTORY_MS = 5 * 60_000;
+function useCharges(vehicleId: string, waitForOpen = false) {
+  return useQuery<Charge[]>({
+    queryKey: ["charges", "all"],
+    queryFn: () => backend.allCharges(),
+    retry: retryUnlessLimit(1),
+    staleTime: HISTORY_MS,
+    refetchInterval: (q) => (waitForOpen && !q.state.data?.some((c) => c.VehicleID === vehicleId && isActiveCharge(c)) ? 60_000 : false),
+    select: (all) => all.filter((c) => c.VehicleID === vehicleId),
+  });
 }
 
 // Earlier charges at this place, of the same kind (fast or not), newest first.
@@ -152,13 +211,14 @@ function Curves({ current, earlier }: { current: { x: number; y: number }[]; ear
   );
 }
 
-// The Live view of a charge: the Now card has the power, the finish, the battery, what was added and the cost.
+// The Live view of a charge: the Now card has the finish, the battery, what was added and the cost.
 export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle; state: VehicleState; session: LiveSession | null }) {
   const { temperatureUnit } = usePreferences();
-  const charges = useCharges(vehicle.id);
+  const charges = useCharges(vehicle.id, true);
   const all = charges.data ?? [];
   const open = all.find((c) => isActiveCharge(c)) ?? null;
-  const dc = s.charger_power_kw > 0 ? Math.max(s.charger_power_kw, open?.MaxPowerKW ?? 0) > DC_KW : null;
+  const powerNow = session && session.power_kw > 0 ? session.power_kw : s.charger_power_kw;
+  const dc = powerNow > 0 ? Math.max(powerNow, open?.MaxPowerKW ?? 0) > DC_KW : null;
   const earlier = earlierHere(all, s, dc, open?.ID ?? null);
   const picked = earlier.slice(0, EARLIER);
   const wanted = open ? [open, ...picked] : picked;
@@ -166,45 +226,50 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const samplesOf = (id: string) => read[wanted.findIndex((c) => c.ID === id)]?.data ?? [];
   const mine = open ? samplesOf(open.ID) : [];
   const current = useMemo(() => powerCurve(mine), [mine]);
+  const before = picked.map((c) => ({ charge: c, points: powerCurve(samplesOf(c.ID)) })).filter((e) => e.points.length > 1);
   const tens = minutesPerTen(mine);
   const powers = mine.map((p) => p.ChargerPowerKW).filter((p) => p > 0);
+  const hereBest = Math.max(0, ...earlier.map((c) => c.MaxPowerKW));
+  const scale = Math.max(hereBest, open?.MaxPowerKW ?? 0, ...powers, powerNow);
   const price = session?.active && !session.is_free_session ? perKwh(Number(session.current_price), session.current_currency, session.total_charged_energy_kwh) : null;
-  const cells = cellsText(s, temperatureUnit);
   const warning = chargerWarning("charging", s);
+  const schedules = (s.charging_schedules ?? []).filter((x) => x.enabled && x.applies_here === true);
+  const figures = [
+    { k: "Peak power", v: powers.length > 0 && `${Math.round(Math.max(...powers))} kW` },
+    { k: "Average power", v: powers.length > 1 && `${Math.round(powers.reduce((a, b) => a + b, 0) / powers.length)} kW` },
+    { k: "Price", v: price },
+    { k: "Trip target", v: s.trip_target_soc_pct > 0 && pct(s.trip_target_soc_pct, 0) },
+    { k: "Time to full from", v: s.time_to_end_mins > 0 && (s.time_to_end_source === "estimate" ? "Rivolt's estimate" : "The truck") },
+    { k: "Schedule here", v: schedules.length > 0 && schedules.map((x) => `${formatScheduleStart(x.start_min)}${x.amperage_a ? `, ${x.amperage_a} A` : ""}`).join(" · ") },
+  ];
   return (
     <div className="space-y-3">
       {warning && <ChargerWarning warning={warning} />}
-      <Card title={picked.length > 0 ? "Power by battery level, this charge and earlier ones here" : "Power by battery level"}>
-        {current.length > 1 || picked.length > 0 ? (
-          <Curves current={current} earlier={picked.map((c) => ({ charge: c, points: powerCurve(samplesOf(c.ID)) }))} />
-        ) : (
-          <p className="text-sm text-neutral-400">The curve draws as this charge goes.</p>
-        )}
-      </Card>
-      {tens.length > 0 && (
-        <Card title="Minutes for each 10%">
-          <BarChart
-            ariaLabel="Minutes each ten percent of this charge took"
-            height={130}
-            data={tens.map((t) => ({ label: `${t.from} to ${t.from + 10}%`, value: t.minutes }))}
-            formatY={(v) => `${Math.round(v)}`}
-            formatValue={(v) => `${v.toFixed(v < 10 ? 1 : 0)} min`}
-          />
+      <Gauges
+        state={s}
+        items={[
+          powerNow > 0 && { id: "power", title: "Power", value: `${Math.round(powerNow)}`, unit: "kW", fraction: scale > 0 ? powerNow / scale : null, caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
+          batteryGauge(s, temperatureUnit, mine, "charge"),
+          cellsGauge(s, temperatureUnit),
+        ]}
+      />
+      {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
+      {before.length > 0 && (
+        <Card title="Power by battery level, against earlier charges here">
+          <Curves current={current} earlier={before} />
         </Card>
       )}
-      {(powers.length > 0 || price || cells || s.trip_target_soc_pct > 0 || session?.pack_kwh) && (
-      <Card title="This charge">
-        <Figures
-          rows={[
-            { k: "Peak power", v: powers.length > 0 && `${Math.round(Math.max(...powers))} kW` },
-            { k: "Average power", v: powers.length > 1 && `${Math.round(powers.reduce((a, b) => a + b, 0) / powers.length)} kW` },
-            { k: "Price", v: price },
-            { k: "Battery cells", v: cells && cells.replace(/^cells /, "") },
-            { k: "Charge limit set by trip", v: s.trip_target_soc_pct > 0 && pct(s.trip_target_soc_pct, 0) },
-          ]}
-        />
-        {session && <EnergySplit session={session} />}
-      </Card>
+      {tens.length > 0 && (
+        <Card title="Minutes for each 10%">
+          <TenBars tens={tens} />
+        </Card>
+      )}
+      <CabinGraph samples={mine} title="Cabin temperature, this charge" />
+      {(figures.some((f) => f.v) || session?.pack_kwh) && (
+        <Card title="This charge">
+          <Figures rows={figures} />
+          {session && <EnergySplit session={session} />}
+        </Card>
       )}
       {earlier.length > 0 && (
         <Card title={`Earlier charges here (${earlier.length})`}>
@@ -234,7 +299,7 @@ export function EarlierCharges({ vehicle, state: s }: { vehicle: Vehicle; state:
 export function LastTimes({ vehicle }: { vehicle: Vehicle }) {
   const { distanceUnit } = usePreferences();
   const charges = useCharges(vehicle.id);
-  const drives = useQuery<Drive[]>({ queryKey: ["drives", "recent"], queryFn: () => backend.drives(5), retry: retryUnlessLimit(1), staleTime: 60_000 });
+  const drives = useQuery<Drive[]>({ queryKey: ["drives", "recent"], queryFn: () => backend.drives(5), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
   const d = (drives.data ?? []).find((x) => x.VehicleID === vehicle.id);
   const c = (charges.data ?? []).find((x) => !isActiveCharge(x) && x.EndSoCPct > x.StartSoCPct);
   if (!d && !c) return null;
@@ -261,7 +326,7 @@ export function LastTimes({ vehicle }: { vehicle: Vehicle }) {
 // A week of hours asleep and awake while parked; the Truck page has the longer story.
 export function SleepWeek({ vehicle }: { vehicle: Vehicle }) {
   const since = useMemo(() => new Date(new Date().setHours(0, 0, 0, 0) - 6 * 86_400_000).toISOString(), []);
-  const q = useQuery({ queryKey: ["sleep-activity", vehicle.id, since], queryFn: () => backend.sleepActivity(since, vehicle.id), retry: retryUnlessLimit(1), staleTime: 60_000 });
+  const q = useQuery({ queryKey: ["sleep-activity", vehicle.id, since], queryFn: () => backend.sleepActivity(since, vehicle.id), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
   const days = (q.data ?? []).slice(-7);
   if (!days.some((d) => d.asleep_h > 0 || d.idle_awake_h > 0)) return null;
   const label = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
@@ -286,7 +351,7 @@ export function SleepWeek({ vehicle }: { vehicle: Vehicle }) {
 
 // Battery lost while parked, day by day, over the last weeks. A day the truck was driven or charged throughout has no bar.
 export function ParkedLoss({ vehicle }: { vehicle: Vehicle }) {
-  const q = useQuery({ queryKey: ["vehicle", "drain", vehicle.id], queryFn: () => backend.vehicleDrain(vehicle.id), retry: retryUnlessLimit(1), staleTime: 60_000 });
+  const q = useQuery({ queryKey: ["vehicle", "drain", vehicle.id], queryFn: () => backend.vehicleDrain(vehicle.id), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
   const days = (q.data?.daily ?? []).slice(-14);
   if (days.filter((d) => d.drain_pct != null).length < 2) return null;
   const label = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -326,12 +391,12 @@ export function UsualRoute({ vehicle, from, to, startedMs }: { vehicle: Vehicle;
   const { distanceUnit } = usePreferences();
   const q = useQuery({ ...drivesAllQuery(), retry: retryUnlessLimit(1) });
   const same = sameRoute(q.data ?? [], vehicle.id, from, to, startedMs);
-  if (same.length < 2) return null;
+  if (same.length < 3) return null;
   const unit = distanceUnit === "km" ? 1.609344 : 1;
   const effs = same.filter((d) => d.EnergyUsedKWh > 0 && d.DistanceMi > 0).map((d) => (d.DistanceMi * unit) / d.EnergyUsedKWh);
   const mins = same.map((d) => (Date.parse(d.EndedAt) - Date.parse(d.StartedAt)) / 60_000).filter((m) => m > 0);
   return (
-    <Card title={`Your usual on this route (${same.length} drives)`}>
+    <Card title={`Your usual on this route, from ${same.length} drives`}>
       <div data-testid="live-usual" className="space-y-3">
         <Figures
           rows={[

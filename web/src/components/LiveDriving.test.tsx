@@ -13,7 +13,7 @@ vi.mock("./charts", async (orig) => ({
   ...(await orig<typeof import("./charts")>()),
   LineChart: (p: { series: { points: { x: number }[] }[] }) => <div data-testid="climb-end">{new Date(p.series[0].points.at(-1)!.x).toISOString()}</div>,
 }));
-vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { frameAhead?: boolean }) => <div data-testid="map" data-ahead={String(p.frameAhead)} /> }));
+vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { wholeDrive?: boolean }) => <div data-testid="map" data-whole={String(p.wholeDrive)} /> }));
 
 const truck = { id: "v1", name: "Truck", model: "R2", image_url: "" } as Vehicle;
 const state = (over: Partial<VehicleState> = {}) =>
@@ -52,15 +52,15 @@ describe("LiveDrivingView", () => {
   it("gives a driver in kilometers the altitude in meters, and names a flagged tire without a pressure", async () => {
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ altitude_m: 240, tire_pressure_status_fl: "warning_puncture" } as Partial<VehicleState>)} />);
-    expect((await screen.findByTestId("live-also")).textContent).toBe("Altitude 240 m");
+    expect((await screen.findByTestId("gauge-altitude")).textContent).toBe("240mAltitude");
     expect(screen.getByTestId("live-low-tire").textContent).toBe("Front left tire low");
   });
-  it("shows the arrival and the next stop of a trip, framed on the way ahead near the end", async () => {
+  it("shows the arrival and the next stop of a trip, with the whole drive in frame", async () => {
     vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 20, next_stop: { name: "Charger", miles: 8.2 }, arrival: { low_pct: 53, high_pct: 53 } });
     show(<LiveDrivingView vehicle={truck} state={state()} />);
     expect((await screen.findByTestId("live-arrival")).textContent).toBe("About 53% on arrival, estimate");
     expect(screen.getByTestId("live-next-stop").textContent).toBe("Next stop: Charger, 8.2 mi");
-    expect((await screen.findByTestId("map")).dataset.ahead).toBe("true");
+    expect((await screen.findByTestId("map")).dataset.whole).toBe("true");
   });
   it("says nothing about a destination it does not have", async () => {
     show(<LiveDrivingView vehicle={truck} state={state()} />);
@@ -85,7 +85,7 @@ describe("LiveDrivingView", () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
     const first = show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);
     const card = (await screen.findByText("Average speed")).closest("dl")!;
-    expect(card.textContent).toBe("TrailerConnectedAverage speed40 mph");
+    expect(card.textContent).toBe("Average speed40 mphTrailerConnected");
     first.unmount();
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     const second = show(<LiveDrivingView vehicle={truck} state={state()} />);
