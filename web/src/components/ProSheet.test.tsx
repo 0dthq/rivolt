@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ProSheet } from "./ProSheet";
-import { PRO, PRO_ONLY, checkoutLabel, consentText, firstCharge, proIncluded } from "../lib/proCopy";
+import { PRO, PRO_ONLY, checkoutLabel, consentText, firstCharge } from "../lib/proCopy";
 import { planState } from "../lib/plan";
 import foundingMe from "../../../ios/RivoltTests/Fixtures/me_plan_founding.json";
 import freeMe from "../../../ios/RivoltTests/Fixtures/me_plan_free.json";
@@ -27,6 +27,8 @@ describe("ProSheet", () => {
     ["paused", { kind: "paused", endedOn: "2027-01-17" }],
     ["founding", { kind: "pro", source: "founding", periodEnd: "2027-11-17T00:00:00Z" }],
     ["free year", { kind: "pro", source: "grant", periodEnd: "2027-12-28T23:59:59Z" }],
+    ["old free", free],
+    ["lapsed", planState(lapsedMe)],
   ] as const)("%s account: lists recording as Pro and never calls it free or names a free tier", (_n, state) => {
     renderSheet(state as Parameters<typeof ProSheet>[0]["state"]);
     expect(screen.getByText(PRO_ONLY.subtitle)).toBeInTheDocument();
@@ -44,7 +46,7 @@ describe("ProSheet", () => {
   it("shows the title, the inclusions and both prices before any button, with nothing pre-selected", () => {
     renderSheet(free);
     expect(screen.getByText(PRO.title)).toBeInTheDocument();
-    for (const x of proIncluded(undefined)) expect(screen.getByText(x)).toBeInTheDocument();
+    for (const x of PRO_ONLY.included) expect(screen.getByText(x)).toBeInTheDocument();
     expect(screen.getByText("$34.99")).toBeInTheDocument();
     expect(screen.getByText("$3.99")).toBeInTheDocument();
     for (const r of screen.getAllByRole("radio")) expect(r).not.toBeChecked();

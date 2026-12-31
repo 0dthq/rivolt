@@ -16,6 +16,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/apohor/rivolt/internal/bg"
 	"github.com/apohor/rivolt/internal/kratos"
 	"github.com/apohor/rivolt/internal/signuprequests"
 )
@@ -41,8 +42,8 @@ func TestSignupRequestForAnExistingAccountMailsTheWayBackIn(t *testing.T) {
 					mu.Unlock()
 					return nil
 				},
-				existingSent: newFailLimiter(autoMaxPerEmail, autoWindow),
-				wg:           &wg,
+				mailed: newFailLimiter(autoMaxPerEmail, autoWindow),
+				wg:     &wg,
 			}
 			for range 5 {
 				rec := httptest.NewRecorder()
@@ -74,7 +75,7 @@ func TestSignupRequestAnswersBeforeTheExistingAccountMail(t *testing.T) {
 		capOK:        func(context.Context) (bool, error) { return true, nil },
 		userExists:   func(context.Context, string) (bool, error) { return true, nil },
 		tellExisting: func(context.Context, string, string) error { <-release; return nil },
-		existingSent: newFailLimiter(autoMaxPerEmail, autoWindow),
+		mailed:       newFailLimiter(autoMaxPerEmail, autoWindow),
 		wg:           &wg,
 	}
 	done := make(chan bool, 1)
@@ -85,6 +86,9 @@ func TestSignupRequestAnswersBeforeTheExistingAccountMail(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Error("the answer waited for the mail")
+	}
+	if bg.Default.Wait(50 * time.Millisecond) {
+		t.Error("shutdown does not wait for a mail that is still going out")
 	}
 	close(release)
 	wg.Wait()
@@ -123,7 +127,7 @@ func TestAccountExistsMailLimitHoldsForRequestsAtTheSameMoment(t *testing.T) {
 	for range 5 { // each its own pod
 		a := &autoApprove{
 			tellExisting: func(context.Context, string, string) error { sent.Add(1); return nil },
-			existingSent: newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(rdb, "t", "account-exists-mail", []byte("k"), nil),
+			mailed:       newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(rdb, "t", "signup-mail", []byte("k"), nil),
 			wg:           &wg,
 		}
 		a.mailExisting(context.Background(), nil, "old@example.com", "")
@@ -132,6 +136,20 @@ func TestAccountExistsMailLimitHoldsForRequestsAtTheSameMoment(t *testing.T) {
 	if sent.Load() != 3 {
 		t.Errorf("%d mails, want 3", sent.Load())
 	}
+}
+
+// Three requests that all passed the count in the database at the same moment: a fourth goes no further, on any pod.
+func TestSignupLinkMailLimitCountsBeforeTheDatabase(t *testing.T) {
+	a := &autoApprove{mailed: newFailLimiter(autoMaxPerEmail, autoWindow)}
+	for range autoMaxPerEmail {
+		a.mailed.take(emailLimitKey("new@example.com"))
+	}
+	defer func() {
+		if recover() != nil {
+			t.Error("the fourth request went on to the database")
+		}
+	}()
+	a.approve(context.Background(), nil, nil, "new@example.com", "", "")
 }
 
 // Asking on and on must not keep the owner's address blocked: only the mails that went out count. The same with Redis and without.
@@ -222,8 +240,8 @@ func TestAccountExistsMailText(t *testing.T) {
 		want       []string
 		not        []string
 	}{
-		{"password, app", "app", signInPassword, []string{"Open the Rivolt app and sign in with this email address and your password.", "support@rivolt.dev"}, []string{"https://", "Google"}},
-		{"password, website", "", signInPassword, []string{"Sign in at https://rivolt.test/login with this email address and your password.", "support@rivolt.dev"}, []string{"Google"}},
+		{"password, app", "app", signInPassword, []string{"Open the Rivolt app and sign in with this email address and your password.", "https://rivolt.test/reset-password?from=app"}, []string{"/login", "Google"}},
+		{"password, website", "", signInPassword, []string{"Sign in at https://rivolt.test/login with this email address and your password.", "https://rivolt.test/reset-password\n"}, []string{"Google"}},
 		{"no password", "app", signInProvider, []string{"Open the Rivolt app and sign in the way you did before: with Google, GitHub or Apple.", "has no password"}, []string{"Forgot"}},
 		{"unknown", "", signInUnknown, []string{"Sign in at https://rivolt.test/login the way you did before."}, []string{"has no password", "Forgot"}},
 	} {

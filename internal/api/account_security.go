@@ -17,6 +17,7 @@ import (
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/kratos"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/passwordreset"
 	"github.com/apohor/rivolt/internal/sessions"
 )
 
@@ -47,6 +48,10 @@ type accountSecurityAPI struct {
 	Account func(ctx context.Context, uid uuid.UUID) (string, error)
 	Mail    interface {
 		Send(context.Context, email.Message) error
+	}
+	// ResetLinks ends a pending "Forgot password?" link, which could undo the change; nil only without a system database, where none exists.
+	ResetLinks interface {
+		Cancel(ctx context.Context, uid uuid.UUID) error
 	}
 	Failures *failLimiter
 	Logger   *slog.Logger
@@ -123,6 +128,9 @@ func (d Deps) accountSecurityAPI() *accountSecurityAPI {
 	}
 	if d.Email != nil {
 		a.Mail = d.Email
+	}
+	if d.SystemDB != nil {
+		a.ResetLinks = passwordreset.New(d.SystemDB) // system pool: the request role cannot read that table
 	}
 	a.Passkeys = d.passkeyStore()
 	return a
@@ -249,6 +257,12 @@ func (a *accountSecurityAPI) serve(w http.ResponseWriter, r *http.Request, secur
 		signOutOK = false
 	} else {
 		revoked = n
+	}
+	if a.ResetLinks != nil {
+		if err := a.ResetLinks.Cancel(r.Context(), uid); err != nil {
+			a.Logger.Error("account security: could not end a pending reset link", "secure", secure, "err", redactIdentifier(err.Error(), mail))
+			signOutOK = false
+		}
 	}
 	if !signOutOK {
 		incomplete = append(incomplete, "sign_out")

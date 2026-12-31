@@ -184,7 +184,7 @@ export function gapProgress(track: LatLng[], gaps: { from: LatLng; to: LatLng }[
   });
 }
 
-const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["linear"], ["line-progress"], ...stops] as never;
+export const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["linear"], ["line-progress"], ...stops] as never;
 
 // setDriveRoute puts the drive's route on the map, creating its sources and layers on first use and replacing the data and gradient after. Safe to
 // call again after a style change. The layers go below `beforeId` (the basemap's first label) so place names stay readable over the line.

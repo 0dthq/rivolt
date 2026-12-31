@@ -51,7 +51,7 @@ func accountExistsMail(baseURL, to, from string, way signInWay) email.Message {
 	how := start + " the way you did before."
 	switch way {
 	case signInPassword:
-		how = start + " with this email address and your password.\n\nForgot your password? Write to support@rivolt.dev and we'll help you back in."
+		how = start + " with this email address and your password.\n\nForgot your password? Set a new one:\n\n    " + resetPage(baseURL, from)
 	case signInProvider:
 		how = start + " the way you did before: with Google, GitHub or Apple. Your account has no password."
 	}
@@ -71,17 +71,11 @@ func accountExistsMail(baseURL, to, from string, way signInWay) email.Message {
 // mailExisting sends that mail in the background, at most autoMaxPerEmail a day for one address. Nothing here may slow the answer down or
 // change it: either would tell that the address has an account.
 func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to, from string) {
-	if a.tellExisting == nil || a.existingSent == nil {
+	if a.tellExisting == nil || a.mailed == nil {
 		return
 	}
-	if a.wg != nil {
-		a.wg.Add(1)
-	}
-	go func() {
-		if a.wg != nil {
-			defer a.wg.Done()
-		}
-		if !a.existingSent.take(emailLimitKey(to)) {
+	goTracked(a.wg, func() {
+		if !a.mailed.take(emailLimitKey(to)) {
 			return
 		}
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -92,5 +86,5 @@ func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to,
 			logger.WarnContext(sctx, "sign-up request: account-exists mail failed",
 				slog.String("email_hash", logging.IDHash(to)), slog.String("err", logging.ScrubErr(err)))
 		}
-	}()
+	})
 }

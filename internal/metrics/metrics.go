@@ -1608,7 +1608,7 @@ func New() *Metrics {
 			m.SignupTokenLookupsTotal.WithLabelValues(step, res).Add(0)
 		}
 	}
-	for _, path := range []string{"admin", "auto"} {
+	for _, path := range []string{"admin", "auto", "existing"} {
 		for _, res := range []string{"sent", "failed"} {
 			m.SignupMailTotal.WithLabelValues(path, res).Add(0)
 		}

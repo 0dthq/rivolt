@@ -29,6 +29,7 @@ type LoginMeta = {
   login_hint?: string;
   passkeys: boolean;
   fresh: boolean;
+  passwordReset: boolean;
 };
 
 // Hydra "skip" responses bypass the form: a remembered prior login
@@ -78,6 +79,7 @@ export default function HydraLoginPage() {
           login_hint: m.login_hint,
           passkeys: m.passkeys === true,
           fresh: m.fresh === true,
+          passwordReset: m.password_reset === true && m.fresh !== true, // confirming an action: a reset would sign everything out
         });
         // The hint wins; otherwise what was typed before this form was restarted or reloaded (never the password).
         const remembered = readSigninEmail();
@@ -153,7 +155,8 @@ export default function HydraLoginPage() {
   const ready = meta !== null && metaError === null;
   // The app's email page has this form as its Sign in side. Only for our own app's ordinary sign-in: Grafana, ArgoCD, the admin site and the
   // sign-in that confirms an action (fresh) keep the usual form.
-  const appSheet = fromAppSheet && (meta === null || (!meta.fresh && /^Rivolt( \(preview\))?$/.test(meta.client_name)));
+  const own = meta === null || /^Rivolt( \(preview\))?$/.test(meta.client_name);
+  const appSheet = fromAppSheet && own && !meta?.fresh;
   useSystemTheme(appSheet);
   const passkeyOffered = ready && meta.passkeys && passkeysSupported();
 
@@ -177,6 +180,9 @@ export default function HydraLoginPage() {
             {passkeyOffered && (
               <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
             )}
+            {meta.passwordReset && (
+              <p className="as-note"><a href="/reset-password?from=app" className="as-link">Forgot password?</a></p>
+            )}
           </form>
         )}
       </AppSheet>
@@ -191,9 +197,10 @@ export default function HydraLoginPage() {
           <span className="text-lg font-semibold tracking-tight">Rivolt</span>
         </div>
         <h1 className="mb-1 text-base font-semibold text-neutral-100">
-          Sign in to continue
+          {own && !meta?.fresh ? "Sign in to Rivolt" : "Sign in to continue"}
         </h1>
-        {meta && (
+        {own && <p className="mb-5 text-sm text-neutral-400">Use your Rivolt email and password.</p>}
+        {meta && !own && (
           <p className="mb-5 text-sm text-neutral-400">
             <span className="text-neutral-200">{meta.client_name}</span> is
             requesting access to your Rivolt account.
@@ -268,10 +275,15 @@ export default function HydraLoginPage() {
                 Use a passkey
               </button>
             )}
+            {meta.passwordReset && (
+              <a href="/reset-password" className="self-center py-1 text-sm text-neutral-400 underline underline-offset-2 hover:text-neutral-200">
+                Forgot password?
+              </a>
+            )}
           </form>
         )}
 
-        {ready && meta.requested_scope.length > 0 && (
+        {ready && !own && meta.requested_scope.length > 0 && (
           <p className="mt-4 text-xs text-neutral-600">
             Scopes: {meta.requested_scope.join(", ")}
           </p>

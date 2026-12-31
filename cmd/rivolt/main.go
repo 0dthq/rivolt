@@ -86,6 +86,7 @@ import (
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/packhealth"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/passwordreset"
 	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/plugreminder"
@@ -3417,6 +3418,7 @@ func runServer() {
 		if signupRequestStore != nil {
 			jobs = append(jobs, retention.Job{Name: "signup_requests", Run: signupRequestStore.PurgeStale})
 		}
+		jobs = append(jobs, retention.Job{Name: "password_resets", Run: passwordreset.New(pgPool).Purge})
 		// The telemetry archive runs before the sample jobs: thinning and
 		// retention only touch months it has verified.
 		if archiveOn {

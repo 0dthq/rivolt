@@ -1,0 +1,1 @@
+- A round trip's map now shows the way there and the way back as two lanes with arrows, so a road driven both ways reads as two.

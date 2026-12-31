@@ -1,4 +1,5 @@
 import { drivesAllQuery } from "../lib/activityLists";
+import { legWays } from "../lib/driveReceipt";
 import { decodePolyline } from "../lib/polyline";
 import { pickAnchor } from "../lib/driveAnchor";
 import { formatMoney } from "../lib/ledger";
@@ -372,6 +373,18 @@ export default function DriveDetailPage() {
     });
   }, [legs, mapTrackSamples, viewWindow]);
 
+  // A merged round trip's legs, there or back: the map draws the two ways as lanes with arrows. Undefined when that can't be told.
+  const ways = useMemo(() => {
+    if (!drive || !legs) return undefined;
+    const w = legWays(drive, legs);
+    return w.length > 1 ? w : undefined;
+  }, [drive, legs]);
+  const mapLegPoints = useMemo(() => {
+    if (!ways) return mapPoints;
+    const ends = legs!.map((l) => Math.floor(new Date(l.EndedAt).getTime() / 1000));
+    return mapPoints.map((p) => ({ ...p, leg: Math.max(0, ends.findIndex((e) => p.t <= e)) }));
+  }, [mapPoints, ways, legs]);
+
   // The pack's size as this drive's own figures imply it (energy used over the share of the battery it took), so the map's efficiency colours
   // agree with the drive's headline mi/kWh. Absent when the drive used under 5 points of battery (too coarse to say).
   const mapPackKWh = useMemo(() => {
@@ -385,8 +398,8 @@ export default function DriveDetailPage() {
   const legRouteKey = legRoutes.map((q) => q.data?.RoutePolyline ?? "").join("|");
   const storedRoutePoints = useMemo(
     () =>
-      (legs ? legRoutes.map((q) => q.data?.RoutePolyline) : [drive?.RoutePolyline]).flatMap((poly) =>
-        decodePolyline(poly).map(([lat, lon]) => ({ lat, lon })),
+      (legs ? legRoutes.map((q) => q.data?.RoutePolyline) : [drive?.RoutePolyline]).flatMap((poly, leg) =>
+        decodePolyline(poly).map(([lat, lon]) => ({ lat, lon, leg })),
       ),
     // legRoutes is a new array each render; its content is what legRouteKey names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -665,7 +678,7 @@ export default function DriveDetailPage() {
         ) : mapPathSamples.length === 0 ? (
           storedRoutePoints.length >= 2 ? (
             <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
-              <DriveMap points={storedRoutePoints} stops={mapStops} onFilledShare={setFilledShare} />
+              <DriveMap points={storedRoutePoints} stops={mapStops} ways={ways} onFilledShare={setFilledShare} />
             </Suspense>
           ) : drive.LocationUnavailable ? (
             <NoLocation />
@@ -675,7 +688,8 @@ export default function DriveDetailPage() {
         ) : (
           <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
           <DriveMap
-            points={mapPoints}
+            points={mapLegPoints}
+            ways={ways}
             // When the timeline is zoomed, suppress the home start/end
             // pins. Otherwise DriveMap extends the polyline from the
             // drive's true endpoints through the cropped window and
