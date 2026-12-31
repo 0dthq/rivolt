@@ -7,6 +7,7 @@ import { displayTimeZone, isActiveCharge } from "../lib/format";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { smoothGaussianTime } from "../lib/smooth";
 import { useKeptRoom } from "../lib/useSettled";
+import { clock } from "../lib/nowState";
 import { forVehicle } from "../lib/vehicleSamples";
 
 // The open charge's power and battery over time, on the Live page (design_preview "live_v2"). The same curves as the charge page, read from
@@ -80,13 +81,20 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
 // `packShown`: the page already gives the battery's temperature, from the truck's own state; one value, in one place.
 export function LiveChargeGraph({ vehicleId, packShown = false }: { vehicleId: string; packShown?: boolean }) {
   const { temperatureUnit } = usePreferences();
-  const { open, ...data } = useOpenChargeSeries(vehicleId);
+  const { open, startedMs, ...data } = useOpenChargeSeries(vehicleId);
   if (!open || data.soc.length < 2) return null;
   const peak = data.power.reduce((m, p) => Math.max(m, p.y), 0);
   const socLo = Math.min(...data.soc.map((p) => p.y));
   const socHi = Math.max(...data.soc.map((p) => p.y));
   const fmt = (c: number | undefined) => formatTemperature(c ?? null, temperatureUnit, 0);
 
+  // Where the charge began, which the Now card leaves to this page.
+  const kw = (v: number) => v.toFixed(v < 10 ? 1 : 0);
+  const began = [
+    `Plugged in ${clock(startedMs)}${data.startPct != null ? ` at ${Math.round(data.startPct)}%` : ""}`,
+    data.power.length > 1 && kw(data.power[0].y) !== kw(data.power[data.power.length - 1].y) ? `from ${kw(data.power[0].y)} kW` : null,
+    data.packLine.length > 1 ? `battery from ${fmt(data.packLine[0].y)}` : null,
+  ].filter(Boolean);
   return (
     <div data-testid="live-charge-graph" className="mt-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -119,6 +127,9 @@ export function LiveChargeGraph({ vehicleId, packShown = false }: { vehicleId: s
         xTicks={3}
         formatX={xTimeFmt}
       />
+      <p data-testid="live-charge-began" className="mt-1 text-xs text-neutral-400">
+        {began.join(" · ")}
+      </p>
     </div>
   );
 }

@@ -21,7 +21,8 @@ export function nowChip(
   asleepSinceMs: number | null,
   pillText: string,
   // Charging: which charger ("Home charger"); driving: the reader's unit. The power and the finish time have places of their own on the card.
-  { charger = null, unit = "mi" }: { charger?: string | null; unit?: "mi" | "km" } = {},
+  // `speed` false: the speed is on the Live page.
+  { charger = null, unit = "mi", speed = true }: { charger?: string | null; unit?: "mi" | "km"; speed?: boolean } = {},
 ): string {
   if (v.kind === "asleep" && asleepSinceMs != null)
     return `Asleep · since ${clock(asleepSinceMs)}`;
@@ -32,7 +33,7 @@ export function nowChip(
   if (v.kind === "charging" && v.starting) return "Starting to charge…";
   if (v.kind === "charging") return charger ? `Charging · ${charger}` : "Charging";
   if (v.kind === "driving")
-    return v.speedMph != null
+    return speed && v.speedMph != null
       ? `Driving · ${Math.round(unit === "km" ? v.speedMph * 1.609344 : v.speedMph)} ${unit === "km" ? "km/h" : "mph"}`
       : "Driving";
   // Parked or plugged in: the state and since when. A stale or offline truck keeps the pill's own "Last seen ...".
@@ -49,10 +50,11 @@ export function nowChip(
 }
 
 // Drawn as a flat pill; on touch the link around it is 44 px tall, its extra height taken out of the row by the margins.
-function LiveLink({ pulse }: { pulse: boolean }) {
+// `strong`: the card leaves the graph and the figures to Live, so its way there stands out.
+function LiveLink({ pulse, strong = false }: { pulse: boolean; strong?: boolean }) {
   return (
     <Link to="/live" data-testid="now-live-link" className="group pointer-events-auto -my-1.5 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center pointer-fine:my-0 pointer-fine:min-h-8 pointer-fine:min-w-8">
-      <span className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-neutral-600 bg-neutral-800 px-3 text-xs font-medium text-neutral-100 shadow-sm transition-colors group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:scale-95 group-active:bg-neutral-600">
+      <span className={`inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-medium shadow-sm transition-colors group-active:scale-95 ${strong ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-200 group-hover:border-emerald-400" : "border-neutral-600 bg-neutral-800 text-neutral-100 group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:bg-neutral-600"}`}>
         {pulse && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
         Live
         <Icon svg={forwardIcon} size={14} className="max-[359px]:hidden" />
@@ -89,6 +91,8 @@ export default function NowHeroV2({
   tempsPending = false,
   holdHeight = null,
   holdPending = false,
+  bare = false,
+  startsAt = null,
 }: {
   // The truck has not been heard from (the view itself keeps the shape of what it was doing).
   idle?: boolean;
@@ -130,6 +134,10 @@ export default function NowHeroV2({
   // the card does not come up short and grow when the series arrives.
   holdHeight?: number | null;
   holdPending?: boolean;
+  // Charging, driving, or plugged in and waiting with Live to go to: the state, the ring and the one answer. The rest is on Live.
+  bare?: boolean;
+  // Plugged in and waiting for a schedule: when charging starts, as the answer.
+  startsAt?: string | null;
 }) {
   const chargePending = useChargePending();
   const hold = holdHeight != null && (holdPending || chargePending) ? { minHeight: holdHeight } : undefined;
@@ -218,7 +226,9 @@ export default function NowHeroV2({
     const live = !offline && !view.stale;
     const range = view.rangeMi != null ? dist(view.rangeMi) : null;
     const dest = destination?.destination;
-    const answer: NowAnswer = charging
+    const answer: NowAnswer = startsAt
+      ? { label: "Charging starts", big: startsAt, unit: null, sub: "On your schedule", subQuiet: true, rangeUnderRing: false }
+      : charging
       ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, offline: offline || view.starting, limitPct: view.limitPct, range, nowMs })
       : driving
         ? driveAnswer({
@@ -228,7 +238,9 @@ export default function NowHeroV2({
           })
         : parkedAnswer({ range, change: parkedChange });
     const whenDone = charging ? rangeAtLimit(view.soc, view.rangeMi, view.limitPct) : null;
-    const third = charging
+    const third = bare
+      ? null
+      : charging
       ? !offline && !view.starting && whenDone != null && `${dist(whenDone)} when done`
       : !driving && fullCharge != null && (
           <>
@@ -253,7 +265,7 @@ export default function NowHeroV2({
     );
     const ordered = [...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin"));
     // One line of temperatures (each label before its value).
-    const condBlock = ordered.length > 0 && (
+    const condBlock = !bare && ordered.length > 0 && (
       <div data-testid="now-temps" className="pointer-events-none relative flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
         {ordered.map((c) => cond(c))}
       </div>
@@ -296,7 +308,7 @@ export default function NowHeroV2({
         <div className="pointer-events-none relative z-10 mb-3 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <LiveLink pulse={live && ((charging && !view.starting) || driving)} />
+            <LiveLink strong={bare} pulse={live && ((charging && !view.starting) || driving)} />
           )}
         </div>
         {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
@@ -311,9 +323,12 @@ export default function NowHeroV2({
               <p data-testid="now-answer-sub" className={`min-h-5 text-sm [overflow-wrap:anywhere] ${answer.subQuiet ? "text-neutral-400" : "text-neutral-200"}`}>
                 {answer.sub}
               </p>
-              <p data-testid="now-subline" className="min-h-5 text-sm text-neutral-400">
-                {third}
-              </p>
+              {/* A card that leaves its figures to Live has no third line to hold room for. */}
+              {!bare && (
+                <p data-testid="now-subline" className="min-h-5 text-sm text-neutral-400">
+                  {third}
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 flex-col items-center">
               <ArcGauge
@@ -332,9 +347,11 @@ export default function NowHeroV2({
                 )}
               </ArcGauge>
               {/* Under the ring, unless the range is the answer itself; its line is kept either way. */}
-              <p data-testid="now-ring-range" className={`text-sm tabular-nums text-neutral-400 ${answer.rangeUnderRing && range ? "" : "invisible"}`}>
-                {range ?? "—"} range
-              </p>
+              {!bare && (
+                <p data-testid="now-ring-range" className={`text-sm tabular-nums text-neutral-400 ${answer.rangeUnderRing && range ? "" : "invisible"}`}>
+                  {range ?? "—"} range
+                </p>
+              )}
             </div>
           </div>
           {between && <div className={`${left} pointer-events-none relative`}>{between}</div>}

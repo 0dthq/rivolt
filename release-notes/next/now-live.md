@@ -1,0 +1,3 @@
+- Now says what your truck is doing and the one figure that matters. While it charges, drives or waits to charge, the graphs and the other figures are on Live, each said once.
+- Live: speed and the speed graph while driving, and the same word for the truck's state as Now.
+- Live names which window is open at the top of the page, and the truck picture marks the place without repeating it.

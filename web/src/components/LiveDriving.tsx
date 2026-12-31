@@ -10,6 +10,10 @@ import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { formatTemperature, usePreferences } from "../lib/preferences";
+import { DriveGraph, legendNote, useDriveSeriesState } from "./DriveGraph";
+import { driveSoFar, driveStats } from "./NowSlot";
+import { useVehicleNow } from "../lib/useNowInputs";
+import { useOutside } from "./useOutside";
 import { tireWarnings } from "../lib/truckHealth";
 import { formatDriveMode } from "../lib/driveMode";
 import { formatHeading } from "./LivePanel";
@@ -35,6 +39,10 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     refetchIntervalInBackground: false,
     staleTime: 10_000,
   });
+  // The speed graph and the drive's figures: the Now card's own, which it leaves to this page.
+  const { series, failed } = useDriveSeriesState(vehicle.id, true, startedMs, untilMs);
+  const sd = useVehicleNow(vehicle.id).data?.drive ?? null;
+  const outside = useOutside(vehicle, state);
   const rows = useMemo(
     () => upToLastSeen(samples.data ?? [], untilMs).filter((p) => Date.parse(p.At) >= startedMs - 60_000).sort((a, b) => Date.parse(a.At) - Date.parse(b.At)),
     [samples.data, startedMs, untilMs],
@@ -59,24 +67,33 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
   const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
-  // Said quietly under the rest.
+  const graph = Number.isFinite(startedMs);
+  const soFar = driveSoFar(sd, d ?? null, state.odometer_km / 1.609344, startedMs, untilMs);
+  const figures = soFar ? driveStats(soFar, distanceUnit) : [];
+  const showClimb = climb.length > 1;
+  // Said quietly under the rest. The mode is under the speed graph, and the altitude is the climb chart's.
   const also = [
-    state.drive_mode ? formatDriveMode(state.drive_mode) : null,
+    !graph && state.drive_mode ? formatDriveMode(state.drive_mode) : null,
     state.heading_deg > 0 ? `Heading ${formatHeading(state.heading_deg)}` : null,
-    state.altitude_m ? `Altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null,
+    !showClimb && state.altitude_m ? `Altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null,
     state.active_driver_name?.trim() ? `Driver ${state.active_driver_name.trim()}` : null,
   ].filter(Boolean);
   const low = tireWarnings(state);
+  const speed = (mph: number) => (km ? `${Math.round(mph / MI_PER_KM)} km/h` : `${Math.round(mph)} mph`);
   const facts = [
+    // A truck out of signal has no speed now.
+    untilMs == null ? { k: "Speed", v: speed((state.speed_kph ?? 0) * MI_PER_KM), note: "" } : null,
+    ...figures.map((f) => ({ k: f.k, v: f.v, note: "" })),
     cost ? { k: "Cost so far", v: cost, note: "estimate, at your home rate" } : null,
     state.pack_temp_avg_c ? { k: "Battery temperature", v: formatTemperature(state.pack_temp_avg_c, temperatureUnit, 0), note: "" } : null,
     state.trailer_state === "present" ? { k: "Trailer", v: "Connected", note: "" } : null,
-    d?.avg_speed_mph ? { k: "Average speed", v: km ? `${Math.round(d.avg_speed_mph / MI_PER_KM)} km/h` : `${Math.round(d.avg_speed_mph)} mph`, note: "" } : null,
+    d?.avg_speed_mph ? { k: "Average speed", v: speed(d.avg_speed_mph), note: "" } : null,
+    state.cabin_temp_c ? { k: "Cabin", v: formatTemperature(state.cabin_temp_c, temperatureUnit, 0), note: "" } : null,
+    outside ? { k: "Outside", v: outside, note: "" } : null,
   ].flatMap((r) => (r ? [r] : []));
-  const showClimb = climb.length > 1;
   const showEff = eff.values.length > 1;
   const side = showClimb || showEff || low.length > 0 || facts.length > 0;
-  const lead = points.length > 0 || arrival != null || !!stop;
+  const lead = points.length > 0 || graph || arrival != null || !!stop;
   if (!lead && !side) {
     return (
       <Card>
@@ -89,6 +106,8 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   return (
     <div className={`grid items-start gap-3 ${lead && side ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
       {lead && (
+        <div className="min-w-0 space-y-3">
+        {(points.length > 0 || arrival != null || !!stop) && (
         <Card>
           {points.length > 0 && (
             <Suspense fallback={<div data-suspense className="animate-pulse rounded-lg bg-neutral-900/50" style={{ height: mapHeight }} />}>
@@ -107,6 +126,13 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
             </p>
           ) : null}
         </Card>
+        )}
+        {graph && (
+          <Card>
+            <DriveGraph failed={failed} series={series} startedMs={startedMs} nowMs={Date.now()} unit={distanceUnit} nowPct={state.battery_level_pct > 0 ? state.battery_level_pct : null} note={legendNote(untilMs == null ? state.gear : undefined, state.drive_mode)} old={untilMs != null} nowLabel={false} />
+          </Card>
+        )}
+        </div>
       )}
       {side && (
         <div className="space-y-3">
@@ -135,7 +161,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
             </div>
           )}
           {facts.length > 0 && (
-            <Card title="This drive">
+            <Card title="So far">
               <dl className="space-y-3">
                 {facts.map((r) => (
                   <div key={r.k} className="flex items-baseline justify-between gap-3">

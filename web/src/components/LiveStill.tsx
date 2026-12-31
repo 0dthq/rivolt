@@ -16,6 +16,9 @@ import {
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
+import { useOutside } from "./useOutside";
+import { LiveWaiting } from "./LiveWaiting";
+import type { NowKind } from "../lib/nowState";
 
 type Row = { k: string; v: string | null | false | undefined };
 
@@ -54,7 +57,7 @@ function problems(s: VehicleState, model: string): string[] {
   return out;
 }
 
-export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode }) {
+export function LiveStillView({ vehicle, state: s, charging, kind = null }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode; kind?: NowKind | null }) {
   const { temperatureUnit } = usePreferences();
   const session = useQuery<LiveSession>({ queryKey: ["rivian", "live-session", vehicle.id], queryFn: () => backend.liveSession(vehicle.id), enabled: charging != null, refetchInterval: 10_000, retry: 1 });
   const step = otaStepFromState(s);
@@ -64,6 +67,11 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
   const miles = (km: number) => (km > 0 ? `${Math.round(km * 0.6213711922).toLocaleString()} mi` : null);
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
   const wrong = problems(s, vehicle.model);
+  const outside = useOutside(vehicle, s);
+  // Parked or asleep, the cabin and the weather are on the Now card. Charging, driving and waiting it leaves them to this page.
+  const onNow = charging == null && (kind === "parked" || kind === "asleep");
+  // A fact the problems box already says is not said again below it.
+  const said = (start: string) => wrong.some((w) => w.startsWith(start));
   const truck = <LiveTruck vehicle={vehicle} state={s} charging={charging != null} small={charging != null} />;
   const battery = (
     <Facts
@@ -72,8 +80,8 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
       rows={[
         { k: "Battery temperature", v: temp(s.pack_temp_avg_c) },
         { k: "Cells", v: cells && cells.replace(/^cells /, "") },
-        { k: "Cabin", v: temp(s.cabin_temp_c) },
-        { k: "Outside", v: fieldHidden(vehicle, "outside_temp") ? null : temp(s.outside_temp_c) },
+        { k: "Cabin", v: !onNow && temp(s.cabin_temp_c) },
+        { k: "Outside", v: !onNow && outside },
         { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
         { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
         { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
@@ -95,15 +103,15 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
       title="Truck"
       testid="live-truck-card"
       rows={[
-        { k: "12V battery", v: formatTwelveVolt(s.twelve_volt_battery_health) },
-        { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
+        { k: "12V battery", v: !said("12V battery") && formatTwelveVolt(s.twelve_volt_battery_health) },
+        { k: "Wiper fluid", v: !said("Wiper fluid") && s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
         { k: "Odometer", v: miles(s.odometer_km) },
         { k: "Software", v: s.ota_current_version },
         { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
         { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
         { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
         { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
-        { k: "Alarm", v: formatAlarm(s.alarm_sound_status) },
+        { k: "Alarm", v: !said("Alarm") && formatAlarm(s.alarm_sound_status) },
         { k: "Power", v: s.power_state && (["sleep", "standby"].includes(s.power_state) ? "Asleep" : "Awake") },
         { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
         { k: "Heading", v: s.heading_deg > 0 && formatHeading(s.heading_deg) },
@@ -128,6 +136,7 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
       <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
         {alert}
         <div className="py-1 empty:hidden lg:col-span-2">{truck}</div>
+        <LiveWaiting vehicle={vehicle} state={s} />
         {battery}
         {rest}
       </div>
@@ -142,6 +151,9 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
           {charging}
           {session.data && <EnergySplit session={session.data} />}
         </Card>
+        <div className="mt-3 empty:hidden">
+          <LiveWaiting vehicle={vehicle} state={s} />
+        </div>
       </div>
       <div data-testid="live-side" className="contents lg:order-2 lg:flex lg:flex-col lg:gap-3">
         <div className="order-2 empty:hidden">{battery}</div>

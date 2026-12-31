@@ -34,9 +34,11 @@ export function closureLine(s: VehicleState, model?: string | null): string | nu
       ["tailgate", known("tailgate") && !s.tailgate_closed],
       // Only the R1T has a tonneau.
       ["tonneau", (!model || model === "R1T") && known("tonneau") && !s.tonneau_closed],
-      ["a window", windows.includes("open")],
     ] as [string, boolean][]
-  ).flatMap(([name, isOpen]) => (isOpen ? [name] : []));
+  )
+    .flatMap(([name, isOpen]) => (isOpen ? [name] : []))
+    // Each open window by name: the picture marks it without words.
+    .concat(windows.flatMap((w, i) => (w === "open" ? [`${DOORS[i][1]} window`] : [])));
   const unlocked = known("locked") && !s.locked;
   if (open.length > 0) return `Open: ${open.join(", ")}${unlocked ? " · Unlocked" : ""}`;
   if (unlocked) return "Unlocked";
