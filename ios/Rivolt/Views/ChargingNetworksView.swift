@@ -179,7 +179,7 @@ struct ChargingNetworksEditor: View {
                 TextField("Network name", text: bind.net.name).focused($focused).settingsFieldBox()
                     .accessibilityLabel("Network name")
                 Button { rows.remove(at: i); model.clearStatus() } label: {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                    AppIconView(.remove, size: 20).frame(width: 44, height: 44)
                 }
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityLabel("Remove \(net.name.isEmpty ? "this network" : net.name)")
@@ -235,7 +235,10 @@ struct ChargingNetworksEditor: View {
                 .disabled(!r.memberEntered)
                 if !custom {
                     Toggle(isOn: Binding(get: { preferred }, set: { rows[i].net.preferred = $0 })) {
-                        Text("\(preferred ? "★" : "☆") Prefer in planner").themeText(.value, color: Theme.textPrimary)
+                        HStack(spacing: 6) {
+                            AppIconView(.saved, size: 18, on: preferred)
+                            Text("Prefer in planner").themeText(.value, color: Theme.textPrimary)
+                        }
                     }
                     .tint(Theme.accent)
                 }

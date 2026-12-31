@@ -150,6 +150,8 @@ struct TripCardExtras: Decodable, Equatable {
     let end: String
     let stops: [Stop]
     let segments: [String]
+    /// The way each segment went ("out", "back" or ""), on a there and back; absent from older servers.
+    var ways: [String]?
 }
 
 /// The body and the answer of `PUT /api/ledger/trips/{id}/name`. Sent empty, the trip goes by its dates again.

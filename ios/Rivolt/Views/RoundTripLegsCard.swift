@@ -44,8 +44,7 @@ struct RoundTripLegsCard: View {
                 HStack(spacing: 8) {
                     Text(Self.summary(legs)).themeText(.value, color: Theme.textBody)
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textTertiary)
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                    AppIconView(open ? .collapse : .expand, size: 16, relativeTo: .footnote).foregroundStyle(Theme.textTertiary)
                 }
                 .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2.5 * Theme.unit)
                 .frame(minHeight: 44)

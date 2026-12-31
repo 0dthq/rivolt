@@ -131,8 +131,9 @@ struct TermsCheckboxStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: 3 * Theme.unit) {
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
-                    .font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+                AppIconView(configuration.isOn ? .checkboxOn : .checkboxOff, size: ThemeTokens.typeValue * 1.3)
+                    // A picture has no baseline of its own: sit it on the first line of the words.
+                    .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
                     .foregroundStyle(configuration.isOn ? Theme.accent : Theme.textSecondary)
                 configuration.label
                 Spacer(minLength: 0)

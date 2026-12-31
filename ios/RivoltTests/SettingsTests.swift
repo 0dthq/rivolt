@@ -61,11 +61,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(line.contains("("), line)
     }
 
-    func testEveryRowHasAnIconAndATitleOfItsOwn() {
+    func testEveryRowHasATitleOfItsOwn() {
         let rows = SettingsLogic.groups(notificationsOffered: true, planOffered: true, primaryVehicleOffered: true, noticesOffered: true, statementOffered: true,
                                         accountOffered: true, receiptsOffered: true).flatMap(\.rows)
         XCTAssertEqual(Set(rows.map(\.title)).count, rows.count)
-        XCTAssertTrue(rows.allSatisfy { !$0.symbol.isEmpty })
     }
 }
 
@@ -74,7 +73,7 @@ extension SettingsTests {
         let rows = SettingsLogic.groups(notificationsOffered: true).first { $0.title == "About" }?.rows
         XCTAssertEqual(rows, [.privacy, .terms, .support, .acknowledgements])
         XCTAssertEqual(SettingsLogic.Row.support.title, "Support")
-        XCTAssertFalse(SettingsLogic.Row.support.symbol.isEmpty)
+        XCTAssertEqual(SettingsLogic.Row.support.icon, .support)
     }
 
     func testTheAccountsCircleShowsTheFirstLetterOfTheSignInName() {

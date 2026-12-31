@@ -96,7 +96,7 @@ struct OffpeakEditor: View {
                         Text(tz).themeText(.value, color: Theme.textPrimary).lineLimit(typeSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
                     }
                     if typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    AppIconView(.forward, size: 13, relativeTo: .caption2).foregroundStyle(Theme.textTertiary)
                 }
                 .frame(minHeight: 44)
             }
@@ -233,7 +233,7 @@ struct TimeZonePickerView: View {
                 HStack {
                     Text(z).themeText(.value, color: Theme.textPrimary)
                     Spacer()
-                    if z == selection { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                    if z == selection { AppIconView(.selected).foregroundStyle(Theme.accent).accessibilityElement().accessibilityLabel("Selected") }
                 }
             }
             .listRowBackground(Theme.card)

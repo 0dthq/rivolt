@@ -1506,6 +1506,8 @@ jobs:
         run: bash .github/ci/ios-main-green.test.sh
       - name: iOS runs stay at five Macs
         run: bash .github/ci/ios-lanes.test.sh
+      - name: Every iPhone UI test class runs in one of the jobs
+        run: python3 -I scripts/test_ios_split.py
 
       - name: A PR's iPhone run tests today's main
         run: bash .github/ci/ios-merge-main.test.sh
