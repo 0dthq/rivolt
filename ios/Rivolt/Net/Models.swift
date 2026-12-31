@@ -8,6 +8,8 @@ struct AuthUser: Decodable, Equatable {
     let userId: String?
     /// The account's display units, when the server has the setting.
     var units: AccountUnits? = nil
+    /// The server asks for Apple's ad attribution token, once, for a new account (`AdSource`).
+    var adSourceWanted: Bool? = nil
     /// The plan fields of `GET /api/auth/me` (Sprint 14, item 1). Absent only when the server's entitlement lookup failed: show nothing,
     /// gate nothing. Fixtures: me.json (billing off) and me_plan_*.json.
     var plan: String? = nil

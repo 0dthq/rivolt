@@ -201,6 +201,8 @@ var notOwnerSide = map[string]string{
 	// Accounts, sign-in, sessions and admin.
 	"db.AcceptTerms":                          "user action (terms)",
 	"db.CreateUser":                           "sign-up",
+	"db.ClaimAdSource":                        "user action (first sign-in on the phone: asked once)",
+	"db.SaveAdSource":                         "Apple's answer to that same request, written by whichever replica took it",
 	"db.EnsureUserVerified":                   "sign-in",
 	"db.SetDisabled":                          "admin action",
 	"db.SetRole":                              "admin action",
