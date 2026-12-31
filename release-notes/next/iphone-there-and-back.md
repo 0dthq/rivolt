@@ -1,0 +1,1 @@
+- iPhone: a trip with a way there and a way back shows them as two lines with arrows, on the trip map and the shared card.

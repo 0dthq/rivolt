@@ -217,7 +217,7 @@ private struct CircularView: View {
     var body: some View {
         let words = WidgetWords(s: snapshot)
         VStack(spacing: 0) {
-            Image(systemName: "bolt.fill").font(.caption2)
+            AppIconView(.charging, size: 13, relativeTo: .caption2, on: true)
             Text(words.noPrice ? "–" : words.total)
                 .font(Theme.sans(ThemeTokens.typeValue, .semibold))
                 .monospacedDigit()
@@ -239,7 +239,7 @@ private struct RectangularView: View {
         let words = WidgetWords(s: snapshot)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 3) {
-                Image(systemName: "bolt.fill").font(.caption2)
+                AppIconView(.charging, size: 13, relativeTo: .caption2, on: true)
                 Text(words.lockTitle).font(Theme.sans(ThemeTokens.typeValue, .semibold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -261,7 +261,7 @@ private struct InlineView: View {
 
     var body: some View {
         let words = WidgetWords(s: snapshot)
-        Label("\(words.lockTitle)\(snapshot.isStale(at: at) ? " (old)" : "")", systemImage: "bolt.fill")
+        Label { Text("\(words.lockTitle)\(snapshot.isStale(at: at) ? " (old)" : "")") } icon: { AppIconView(.charging, size: 17, on: true) }
             .accessibilityLabel(words.spoken(at: at))
     }
 }
@@ -273,8 +273,7 @@ private struct PlaceholderView: View {
     var body: some View {
         // The round lock-screen widget is too small for words: the icon, with the words for VoiceOver.
         if family == .accessoryCircular {
-            Image(systemName: "bolt.car")
-                .font(.title2)
+            AppIconView(.vehicleCharging, size: 26, relativeTo: .title2)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityLabel(text)
@@ -287,7 +286,7 @@ private struct PlaceholderView: View {
         Label {
             Text(text)
         } icon: {
-            Image(systemName: "bolt.car").foregroundStyle(family == .accessoryInline ? Theme.textSecondary : Theme.brandMark)
+            AppIconView(.vehicleCharging, size: 18, relativeTo: .subheadline).foregroundStyle(family == .accessoryInline ? Theme.textSecondary : Theme.brandMark)
         }
             .font(family == .accessoryInline ? .body : Theme.sans(ThemeTokens.typeSubline, .medium))
             .foregroundStyle(Theme.textSecondary)

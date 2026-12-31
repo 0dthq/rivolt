@@ -2,7 +2,7 @@
 # Steps of .github/workflows/ios.yml that are too long to read inline. Run from the repository root, in a job (RUNNER_TEMP set).
 #
 #   scripts/ios-ci.sh resolve SCHEME                 Swift packages, three tries
-#   scripts/ios-ci.sh ui-tests UDID [SELECT...]      the ui-tests shard: build, test, then the failed tests once more on a fresh simulator
+#   scripts/ios-ci.sh ui-tests UDID [SELECT...]      the ui-tests shard (--shard NAME: the classes scripts/ios_split.py gives it): build, test, then the failed tests once more on a fresh simulator
 #   scripts/ios-ci.sh ui-summary SHARD               counts, failures and flakes of the run above (log, step summary, summary.json)
 #
 # Why the second run (Nov 27 to Dec 11, 2026: 19 of 48 iOS runs red, almost all UI shards): a test that hangs is killed at its 4-minute
@@ -47,18 +47,30 @@ test_run() {
 
 ui_tests() {
   local udid=$1; shift
+  # After the unit tests in the same job (ios.yml's build-test) the UI tests start on a clean simulator, as in the other jobs.
+  if [ "${UNIT:-}" = true ]; then
+    xcrun simctl shutdown "$udid" 2>/dev/null || true
+    xcrun simctl erase "$udid" || return 1
+  fi
+  if [ "${1:-}" = --shard ]; then
+    local shard_select
+    shard_select=$(python3 -I scripts/ios_split.py select "$2") || return 1
+    # shellcheck disable=SC2086  # one word per argument: class names have no spaces
+    set -- $shard_select
+  fi
   local common=(-project ios/Rivolt.xcodeproj -scheme RivoltUITests -destination "id=$udid" -derivedDataPath "$tmp/dd"
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
   local run=(-test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240
     -retry-tests-on-failure -test-iterations 2)
 
-  # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
-  # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
-  xcrun simctl boot "$udid" >/dev/null 2>&1 &
   # The log says nothing between here and the first test (the build is -quiet): each line below names what a phase took.
   local t=$SECONDS
   resolve RivoltUITests || return 1
   echo "phase: packages $((SECONDS - t)) s"; t=$SECONDS
+  # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
+  # Not before the packages: beside a first boot, resolving them took 5 to 6 minutes instead of half a minute (run 52815213025, Dec 30).
+  # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
+  xcrun simctl boot "$udid" >/dev/null 2>&1 &
   xcodebuild build-for-testing "${common[@]}" -quiet || return 1
   echo "phase: build $((SECONDS - t)) s"; t=$SECONDS
   boot "$udid" || return 1

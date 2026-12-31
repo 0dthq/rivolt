@@ -71,30 +71,26 @@ func simNavFrames(seg sampleSeg, p simPlan, at time.Time) []*NavFrame {
 		return []*NavFrame{{Info: &NavInfo{}}} // no stops: the trip is over, and every later tick says only that
 	}
 	fr := seg.frameAt(i)
-	turnAt := seg.frameAt(turn).At.Add(shift)
-	endAt := seg.frameAt(n - 1).At.Add(shift)
-
-	name, to, arrive := p.errandName, errand, turnAt
-	way := []samplePoint{p.origin, errand}
-	if i > turn {
-		name, to, arrive = p.originName, p.origin, endAt
-		way = []samplePoint{errand, p.origin}
-	}
-	path, mi := sampleRoad(way)
+	// One trip home with the errand as a stop on the way.
+	there, miThere := sampleRoad([]samplePoint{p.origin, errand})
+	back, miBack := sampleRoad([]samplePoint{errand, p.origin})
 	if p.road != nil {
 		// An away start's road is a stored prefix, out and back the same way.
-		path = p.road
-		if i > turn {
-			path = make([]samplePoint, len(p.road))
-			for j, pt := range p.road {
-				path[len(p.road)-1-j] = pt
-			}
+		there = p.road
+		back = make([]samplePoint, len(p.road))
+		for j, pt := range p.road {
+			back[len(p.road)-1-j] = pt
 		}
-		mi = pathMiles(path)
+		miThere, miBack = pathMiles(there), pathMiles(back)
 	}
-	metres := mi * metresPerMile
-	info := &NavInfo{Name: name, Lat: to.Lat, Lon: to.Lon, Stops: 1, LegMetres: []float64{metres}, Route: encodePolyline6(path)}
+	legs := []float64{miThere * metresPerMile, miBack * metresPerMile}
+	path := append(append([]samplePoint{}, there...), back...)
+	info := &NavInfo{Name: p.originName, Lat: p.origin.Lat, Lon: p.origin.Lon, Stops: 2, StopNames: []string{p.errandName, p.originName}, LegMetres: legs, Route: encodePolyline6(path)}
+	next, to := 0, errand
+	if i > turn {
+		next, to = 1, p.origin
+	}
 	left := haversineMeters(fr.Lat, fr.Lon, to.Lat, to.Lon) * sampleRoadRatio
-	out := []*NavFrame{{Info: info}, {Progress: &NavProgress{ETA: arrive, LegMetres: math.Min(left, metres), HasLegDist: true}}}
+	out := []*NavFrame{{Info: info}, {Progress: &NavProgress{ETA: seg.frameAt(n - 1).At.Add(shift), NextStop: next, LegMetres: math.Min(left, legs[next]), HasLegDist: true}}}
 	return out
 }

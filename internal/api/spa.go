@@ -95,7 +95,7 @@ func spaHandler(fsys fs.FS, assetMiss func()) http.Handler {
 			// A short link for the share card and the emails, so the store link can change
 			// without a release. 404 until RIVOLT_IOS_APP_URL is set; the target is always an
 			// Apple host (iosapp.Clean), never a request value.
-			link := iosapp.URL()
+			link := iosapp.Campaign(iosapp.URL(), "short")
 			if link == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 				http.NotFound(w, r)
 				return

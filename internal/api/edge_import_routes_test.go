@@ -23,6 +23,8 @@ var notImports = map[string]string{
 	"/api/settings/home-location/restore": "one small JSON write, replayable",
 	"/api/trips/saved/{id}/restore":       "one small JSON write; sent again, it answers 409 changed and writes nothing",
 	"/api/admin/archive/restore":          "admin host only, never through the edge Worker",
+	"/api/charges/confirm-all":            "at most 200 ids; sent again, the charges are no longer open and nothing is written",
+	"/api/charges/confirm-all/undo":       "one batch id; sent again, there is nothing left to undo",
 }
 
 func covers(prefix, path string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }

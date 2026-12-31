@@ -17,6 +17,7 @@ const o = { model: "R1T", unit: "mi" as const, parts: PRIVATE_CARD, cost: { text
 describe("buildTripCard", () => {
   it("shows planned and actual time and arrival charge, rounded, for a confirmed plan only", () => {
     const m = buildTripCard(T, o);
+    expect(m.footer[0]).toBe("Recorded with Rivolt · rivolt.dev/app"); // every shared picture says where the app is
     expect(m.lines).toEqual([
       { title: "DAY 1 · Sat, Oct 3", right: "250 mi", sub: "", subRight: "" },
       { title: "Time", right: "5 h 10 min", sub: "Planned", subRight: "4 h 40 min" },

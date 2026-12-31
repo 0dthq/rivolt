@@ -412,7 +412,7 @@ struct NowCard: View {
                 if (charging || driving) && isLive { PulseDot(pulsing: charging && pulseOn) }
                 Text("Live").font(Theme.sans(ThemeTokens.typeSubline, .medium, relativeTo: .footnote)).foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.textSecondary)
+                AppIconView(.forward, size: 14, relativeTo: .caption).foregroundStyle(Theme.textSecondary)
             }
             // Drawn 30 pt tall so it does not outweigh the chip beside it; the touch area stays 44 pt.
             .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 30)
@@ -542,7 +542,7 @@ struct NowCard: View {
                 Text(temperaturesLine(outside: outside) ?? " ").themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 if outside, summary.outsideTempC != nil {
                     Button { outsideInfo.toggle() } label: {
-                        Image(systemName: "info.circle").font(.body).foregroundStyle(Theme.textTertiary).frame(width: 44, height: 44)
+                        AppIconView(.info, size: 20).foregroundStyle(Theme.textTertiary).frame(width: 44, height: 44)
                     }
                     .padding(.vertical, -12)
                     .accessibilityLabel("About the outside temperature")

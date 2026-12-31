@@ -2,6 +2,7 @@
 // stays until the list is left, so nothing slides under the finger; going to a charge and back is not leaving it.
 import { useEffect, useState } from "react";
 import { Link, useNavigationType } from "react-router-dom";
+import { ConfirmAll } from "./ConfirmAll";
 import { type Charge } from "../lib/api";
 import { isOpenNetworkState } from "../lib/autoNetwork";
 import { detailPath } from "../lib/demo";
@@ -30,6 +31,7 @@ export function ToConfirmList({ charges }: { charges: Charge[] }) {
   }
   return (
     <div className="space-y-4" data-testid="to-confirm-list">
+      <ConfirmAll charges={rows} />
       {[...months].map(([period, list]) => (
         <section key={period} aria-label={monthLabel(period)}>
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-500">{monthLabel(period)}</h3>

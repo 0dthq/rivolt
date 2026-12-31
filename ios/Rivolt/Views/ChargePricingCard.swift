@@ -130,7 +130,7 @@ struct ChargePricingContent: View {
         let cur = ChargePricingForm.currency(r.currency)
         let unmatched = state == "needs_confirmation" && !(r.pricePerKwh > 0) && !(r.cost > 0)
         if state == "confirmed" {
-            Label("Confirmed: \(r.network ?? "network")" + (r.pricePerKwh > 0 ? " · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh" : ""), systemImage: "checkmark.circle")
+            Label { Text("Confirmed: \(r.network ?? "network")" + (r.pricePerKwh > 0 ? " · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh" : "")) } icon: { AppIconView(.done, size: 20) }
                 .themeText(.subline, color: Theme.textBody)
                 .accessibilityIdentifier("network-confirmed")
         } else {
@@ -188,11 +188,11 @@ struct ChargePricingContent: View {
         case .idle, .saving:
             EmptyView()
         case .saved(let readBack):
-            Label(readBack ? "Saved. Money and Activity show the new price." : "Saved, but the new price couldn't be read back. Pull to refresh Activity to see it.", systemImage: "checkmark.circle")
+            Label { Text(readBack ? "Saved. Money and Activity show the new price." : "Saved, but the new price couldn't be read back. Pull to refresh Activity to see it.") } icon: { AppIconView(.done, size: 20) }
                 .themeText(.subline, color: Theme.textBody)
                 .accessibilityIdentifier("pricing-saved")
         case .failed(let e):
-            Label(e.message, systemImage: "exclamationmark.triangle").themeText(.subline, color: Theme.estimate)
+            Label { Text(e.message) } icon: { AppIconView(.warning, size: 18, relativeTo: .subheadline) }.themeText(.subline, color: Theme.estimate)
                 .accessibilityIdentifier("pricing-error")
         }
     }

@@ -58,7 +58,7 @@ final class MoneyLinksUITests: XCTestCase {
         let tab = app.buttons["Money"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
         tab.tap()
-        let add = app.buttons["Add price →"].firstMatch
+        let add = app.buttons["Add price"].firstMatch
         XCTAssertTrue(scroll(app, to: add), "a receipt with no price asks for one")
         add.tap()
         let back = app.buttons["charge.back"].firstMatch

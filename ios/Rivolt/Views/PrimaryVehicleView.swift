@@ -22,7 +22,7 @@ struct PrimaryVehicleView: View {
                             HStack {
                                 Text(v.name).themeText(.value, color: Theme.textPrimary)
                                 Spacer()
-                                if v.id == primary { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("Selected") }
+                                if v.id == primary { AppIconView(.selected).foregroundStyle(Theme.accent).accessibilityElement().accessibilityLabel("Selected") }
                             }
                             .padding(3 * Theme.unit)
                             .frame(maxWidth: .infinity)

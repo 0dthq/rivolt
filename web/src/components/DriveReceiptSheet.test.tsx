@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Drive } from "../lib/api";
 
 const postcard = vi.hoisted(() => vi.fn());
+const legs = vi.hoisted(() => vi.fn());
 const paint = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../lib/config", () => ({ ensureConfig: vi.fn().mockResolvedValue({ features: {} }) }));
-vi.mock("../lib/api", () => ({ backend: { drivePostcard: postcard, listOwnedVehicles: vi.fn().mockResolvedValue({ vehicles: [] }) } }));
+vi.mock("../lib/api", async (orig) => ({ ApiError: (await orig<typeof import("../lib/api")>()).ApiError, backend: { drivePostcard: postcard, drivePostcardLegs: legs, listOwnedVehicles: vi.fn().mockResolvedValue({ vehicles: [] }) } }));
 vi.mock("../lib/demo", () => ({ inDemo: () => false }));
 vi.mock("../lib/pictureFonts", () => ({ usePictureFonts: () => true, loadPictureFonts: vi.fn(), PREVIEW_CANVAS: {} }));
 vi.mock("../lib/receiptCard", () => ({ MAP_BOX: { w: 1, h: 1 }, paintReceipt: paint, receiptBlob: vi.fn() }));
@@ -36,6 +37,7 @@ const canSave = () => !(screen.getByRole("button", { name: "Save image" }) as HT
 afterEach(() => {
   cleanup();
   postcard.mockReset();
+  legs.mockReset();
   paint.mockClear();
   window.localStorage.clear();
 });
@@ -134,4 +136,26 @@ it.each([
   open({ ...drive, ...next } as Drive);
   await new Promise((r) => setTimeout(r, 0));
   expect(says()).not.toContain("start and end time");
+});
+
+// A merged round trip: the server cuts the legs as one and says which leg each segment is from.
+const leg = (ID: string, EndLat: number, EndLon: number) => ({ ID, StartedAt: drive.StartedAt, EndedAt: drive.EndedAt, DistanceMi: 5, EndLat, EndLon, parkedMinAfter: null });
+const roundTrip = { ...drive, StartLat: 30, StartLon: -97, round_trip_legs: 3, round_trip_leg_list: [leg("d1", 30.2, -97), leg("d2", 30.5, -97), leg("d3", 30, -97)] } as Drive;
+const painted = () => (paint.mock.calls.at(-1) as unknown as [unknown, { map: string[] | null; ways?: { each: string[]; there: string; back: string } }])[1];
+const cutLegs = (...of: number[]) => ({ version: 1, route: { segments: of.map((n, i) => `seg-${n}-${i}`) }, of });
+
+it("a merged round trip is mapped in one request, there to the farthest stop and back from it", async () => {
+  legs.mockResolvedValue(cutLegs(0, 1, 1, 2));
+  open(roundTrip, { map: true });
+  await waitFor(() => expect(painted().map).toHaveLength(4));
+  expect(painted().ways).toEqual({ each: ["out", "out", "out", "back"], there: "There", back: "Back" });
+  expect(legs.mock.calls.map((c) => c[0])).toEqual([["d1", "d2", "d3"]]);
+  expect(postcard).not.toHaveBeenCalled();
+});
+
+it("legs that couldn't be loaded leave no map", async () => {
+  legs.mockRejectedValue(new Error("offline"));
+  open(roundTrip, { map: true });
+  await screen.findByTestId("trip-card-missing");
+  expect(painted().map).toBeNull();
 });
