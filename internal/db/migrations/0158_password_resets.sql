@@ -1,4 +1,4 @@
--- 0157_password_resets.sql: the links of "Forgot password?".
+-- 0158_password_resets.sql: the links of "Forgot password?".
 --
 --   password_resets  at most one row per account, so a newer link replaces the older one. Holds the hash of the token, never the
 --                    token. Rows go with the account, and a day after they expire (internal/passwordreset).
