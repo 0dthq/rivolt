@@ -39,7 +39,7 @@ extension MoneyShareCard {
         f.calendar = calendar
         let duration = tripDuration(minutes: minutes)
         let title = "\(Int((d.distanceMi * k).rounded()).formatted()) \(dist)" + (minutes > 0 ? " · \(duration)" : "")
-        return MoneyShareCard(eyebrow: "Trip", title: title, subtitle: d.startedAt.formatted(f), stats: stats, notes: [], routeSegments: routeSegments)
+        return MoneyShareCard(eyebrow: (d.roundTripLegs ?? 1) > 1 ? "Round trip" : "Drive", title: title, subtitle: d.startedAt.formatted(f), stats: stats, notes: [], routeSegments: routeSegments)
     }
 
     /// Why a drive has no map to add, by what the server answered (409 no route, 422 too short); nil when the read just failed.

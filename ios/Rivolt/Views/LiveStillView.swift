@@ -239,7 +239,8 @@ struct LiveTruckView: View {
             if !f.wheels.isEmpty {
                 if let wheels = shape.wheels { underWheels(f.wheels, wheels: wheels, view: view) } else { tireRows(f.wheels) }
             }
-            if let shut = f.shut { closures(shut, allShut: f.allShut) }
+            // Centred under the picture, as the web's; in the card without one it starts where the rows do.
+            if let shut = f.shut { closures(shut, allShut: f.allShut).multilineTextAlignment(.center) }
         }
         .frame(maxWidth: small ? 320 : 440)
         .frame(maxWidth: .infinity)
@@ -340,7 +341,6 @@ struct LiveTruckView: View {
 
     private func closures(_ line: String, allShut: Bool) -> some View {
         Text(line).themeText(.value, color: allShut ? Theme.accent : Theme.textBody)
-            .multilineTextAlignment(.center)
             .accessibilityIdentifier("live-closures")
     }
 
@@ -355,7 +355,7 @@ struct LiveTruckView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let shut = f.shut { closures(shut, allShut: f.allShut).frame(maxWidth: .infinity) }
+            if let shut = f.shut { closures(shut, allShut: f.allShut).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-truck-rows")

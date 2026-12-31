@@ -64,13 +64,14 @@ final class TripMilestoneShareTests: XCTestCase {
         XCTAssertGreaterThan(d.endedAt.timeIntervalSince(d.startedAt), 3480 + 60, "the wall clock holds the parked gaps")
         let c = MoneyShareCard.trip(d, includeCost: false, calendar: chicago(), metric: false)
         XCTAssertTrue(c.title.hasSuffix("· 58 min"), c.title)
+        XCTAssertEqual(c.eyebrow, "Round trip")
         XCTAssertEqual(ActivityLogic.shortDuration(ActivityLogic.duration(d) ?? 0), "58m")
     }
 
     func testTheTripCardHoldsTheDayTheDistanceAndTheDurationOnly() throws {
         let d = try drive()
         let c = MoneyShareCard.trip(d, includeCost: false, calendar: chicago(), metric: false)
-        XCTAssertEqual(c.eyebrow, "Trip")
+        XCTAssertEqual(c.eyebrow, "Drive", "the website's word for one drive")
         XCTAssertEqual(c.title, "19 mi · 1 h 5 min")
         // The day, never the time of day.
         XCTAssertEqual(c.subtitle, "Sunday, September 20")
