@@ -1,0 +1,1 @@
+- Live is now a page for your drive: the map leads, with the battery on arrival, the climb, efficiency along the way and the cost so far. The Live button shows only while driving.

@@ -4,6 +4,7 @@ import { backend } from "../lib/api";
 import { Card, PageHeader, Spinner } from "../components/ui";
 import { LivePanel } from "../components/LivePanel";
 import { useImpersonationTarget } from "../lib/impersonation";
+import { useDesignPreview } from "../lib/config";
 import { Icon, arrowToIcon, backIcon } from "../icons";
 
 export default function LivePage() {
@@ -16,6 +17,7 @@ export default function LivePage() {
     staleTime: 30_000,
   });
   const impersonating = useImpersonationTarget();
+  const liveV2 = useDesignPreview("live_v2");
 
   return (
     <div className="space-y-6">
@@ -28,7 +30,7 @@ export default function LivePage() {
       </Link>
       <PageHeader
         title="Live"
-        subtitle="Streaming vehicle state from Rivian"
+        subtitle={liveV2 ? undefined : "Streaming vehicle state from Rivian"}
       />
       {impersonating ? (
         <Card title="Live view unavailable while impersonating">

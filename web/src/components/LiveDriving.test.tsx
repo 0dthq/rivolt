@@ -1,0 +1,85 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveDrivingView } from "./LiveDriving";
+import { LivePanel } from "./LivePanel";
+import { backend, type Vehicle, type VehicleState } from "../lib/api";
+
+vi.mock("../lib/config", async (orig) => ({ ...(await orig<typeof import("../lib/config")>()), useDesignPreview: (k: string) => k === "live_v2" }));
+vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { frameAhead?: boolean }) => <div data-testid="map" data-ahead={String(p.frameAhead)} /> }));
+
+const truck = { id: "v1", name: "Truck", model: "R2", image_url: "" } as Vehicle;
+const state = (over: Partial<VehicleState> = {}) =>
+  ({ at: "2026-11-13T12:00:00Z", vehicle_id: "v1", gear: "D", latitude: 40, longitude: -100, battery_level_pct: 60, distance_to_empty: 300, pack_temp_avg_c: 0, charger_state: "", charger_status: "", charger_power_kw: 0, speed_kph: 80, ...over }) as VehicleState;
+const drive = { started_at: "2026-11-13T11:00:00Z", distance_mi: 40, soc_used_pct: 16, energy_used_kwh: 14, elapsed_sec: 3600 };
+
+function show(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/live"]}>
+        <Routes>
+          <Route path="/" element={<div>Now page</div>} />
+          <Route path="/live" element={ui} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(cleanup);
+beforeEach(() => {
+  vi.restoreAllMocks();
+  // The bar chart measures itself; jsdom has no ResizeObserver.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(backend, "liveDrive").mockResolvedValue(drive as never);
+  vi.spyOn(backend, "samples").mockResolvedValue([]);
+  vi.spyOn(backend, "liveDestination").mockResolvedValue(null);
+});
+
+describe("LiveDrivingView", () => {
+  it("shows the arrival and the next stop of a trip, framed on the way ahead near the end", async () => {
+    vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 20, next_stop: { name: "Charger", miles: 8.2 }, arrival: { low_pct: 53, high_pct: 53 } });
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect((await screen.findByTestId("live-arrival")).textContent).toBe("About 53% on arrival, estimate");
+    expect(screen.getByTestId("live-next-stop").textContent).toBe("Next stop: Charger, 8.2 mi");
+    expect((await screen.findByTestId("map")).dataset.ahead).toBe("true");
+  });
+  it("says nothing about a destination it does not have", async () => {
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect(await screen.findByTestId("map")).toBeTruthy();
+    expect(screen.queryByTestId("live-arrival")).toBeNull();
+    expect(screen.queryByTestId("live-next-stop")).toBeNull();
+  });
+  it("says a far arrival as a range, and the server's cost and pieces", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, estimated_cost: 3.5, estimated_currency: "USD", efficiency: { mi: { size: 5, values: [2.5, null, 1.7] } } } as never);
+    vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 90, arrival: { low_pct: 12, high_pct: 28 } });
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect((await screen.findByTestId("live-arrival")).textContent).toBe("About 12 to 28% on arrival, estimate");
+    expect(await screen.findByText("$3.50")).toBeTruthy();
+    expect(screen.getByText("Efficiency every 5 miles, mi/kWh")).toBeTruthy();
+  });
+  it("says it is waiting when a drive has nothing to show yet", () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue(null);
+    show(<LiveDrivingView vehicle={truck} state={state({ latitude: 0, longitude: 0 })} />);
+    expect(screen.getByTestId("live-waiting")).toBeTruthy();
+  });
+});
+
+describe("LivePanel with live_v2", () => {
+  it("goes to Now when no truck is driving", async () => {
+    vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
+    vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ gear: "P", speed_kph: 0 }));
+    show(<LivePanel />);
+    expect(await screen.findByText("Now page")).toBeTruthy();
+  });
+  it("stays while a truck is driving", async () => {
+    vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
+    vi.spyOn(backend, "vehicleState").mockResolvedValue(state());
+    show(<LivePanel />);
+    expect(await screen.findByText("driving")).toBeTruthy();
+    expect(screen.queryByText("Now page")).toBeNull();
+  });
+});

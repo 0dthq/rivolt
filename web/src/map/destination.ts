@@ -21,8 +21,8 @@ export function setDestinationRoute(map: MLMap, route: LatLng[], flavor: "dark" 
     // The widths, glow and casing of the planner's line (setDriveRoute), in its colour.
     const color = RAMPS[flavor].speed[1];
     const round = { "line-cap": "round", "line-join": "round" } as const;
-    map.addLayer({ id: LAYERS[0], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": color, "line-width": 14, "line-blur": 9, "line-opacity": flavor === "dark" ? 0.5 : 0.3 } }, beforeId);
-    map.addLayer({ id: LAYERS[1], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": CASING[flavor], "line-width": 8, "line-opacity": 0.92 } }, beforeId);
-    map.addLayer({ id: LAYERS[2], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": color, "line-width": 4.6 } }, beforeId);
+    map.addLayer({ id: LAYERS[0], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": color, "line-width": 14, "line-blur": 9, "line-opacity": 0.12 } }, beforeId);
+    map.addLayer({ id: LAYERS[1], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": CASING[flavor], "line-width": 8, "line-opacity": 0.6 } }, beforeId);
+    map.addLayer({ id: LAYERS[2], type: "line", source: DESTINATION_SOURCE, layout: round, paint: { "line-color": color, "line-width": 4.6, "line-opacity": 0.4 } }, beforeId);
   }
 }

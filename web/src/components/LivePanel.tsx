@@ -2,8 +2,8 @@ import { fieldHidden, fieldLabel } from "../lib/fieldSupport";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, isEnergyEstimated } from "../lib/energyEstimated";
 import { detailPath } from "../lib/demo";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useQueries, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import { Link, Navigate } from "react-router-dom";
 import { ApiError, backend, isReconnecting, type Charge, type Drive, type LiveDrive, type LiveSession, type Vehicle, type VehicleState } from "../lib/api";
 import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { Card, ErrorBox, Spinner } from "./ui";
@@ -14,7 +14,7 @@ import { formatTemperature, usePreferences } from "../lib/preferences";
 import { useDesignPreview } from "../lib/config";
 import { chargePulseState, PulseBolt, withGlow } from "./ChargePulse";
 import { PlugPicture } from "./PlugPicture";
-import { LiveChargeGraph } from "./LiveChargeGraph";
+import { LiveDrivingView } from "./LiveDriving";
 import { LiveDriveTrail } from "./LiveDriveTrail";
 import { formatDriveMode } from "../lib/driveMode";
 import { useChargingSettings, useHomeLocation, useVehicleNow } from "../lib/useNowInputs";
@@ -59,6 +59,35 @@ function liveRefetchInterval(s: VehicleState | undefined): number {
   return 15_000;
 }
 
+// One truck's state, as the card and the page's own "is anything driving" both read it.
+function stateQuery(vehicleId: string): UseQueryOptions<VehicleState> {
+  return {
+    queryKey: ["rivian", "state", vehicleId],
+    queryFn: () => backend.vehicleState(vehicleId),
+    // Adaptive cadence — the backend's WebSocket subscription
+    // already pushes deltas every 1–5s while the car is driving,
+    // but a static refetch interval would either burn upstream
+    // budget when parked or feel laggy in motion. We pick the
+    // interval based on the *previous* response so a stationary
+    // poll that catches the user pulling out of the driveway
+    // upgrades to fast cadence on the next tick. Returning a
+    // function from refetchInterval is React Query's documented
+    // hook for this; it re-evaluates after every successful
+    // fetch.
+    //
+    //   Driving (speed > 0 or D/R gear)     → 2s
+    //   Charging (DC fast or AC tracked)    → 5s
+    //   Awake but parked                    → 15s
+    //   Asleep / power_state="standby"      → 60s
+    //
+    // staleTime: 1s deduplicates concurrent reads from multiple
+    // tabs / a focus-refetch landing on top of the interval tick.
+    refetchInterval: (query) => liveRefetchInterval(query.state.data),
+    staleTime: 1_000,
+    retry: 1,
+  };
+}
+
 // LivePanel polls the connected Rivian client (live or mock) and
 // renders one card per vehicle with the current state. Hidden entirely
 // when /api/vehicles returns an empty list — Rivolt still works fine
@@ -71,6 +100,14 @@ export function LivePanel() {
     queryFn: () => backend.vehicles(),
     staleTime: 5 * 60_000,
   });
+
+  // Design "live_v2": Live is only for a drive. When every truck has answered and none is driving (the drive ended, or an old link), go to
+  // Now. A truck that has not answered keeps the page: nothing is claimed about it.
+  const liveV2 = useDesignPreview("live_v2");
+  const states = useQueries({
+    queries: (liveV2 ? (vehicles.data ?? []) : []).map((v) => stateQuery(v.id)),
+  });
+  if (liveV2 && states.length > 0 && states.every((q) => q.data && !isDriving(q.data))) return <Navigate to="/" replace />;
 
   if (vehicles.isLoading) return null;
   if (vehicles.isError) {
@@ -117,33 +154,10 @@ export function LivePanel() {
 }
 
 function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
-  const state = useQuery<VehicleState>({
-    queryKey: ["rivian", "state", vehicle.id],
-    queryFn: () => backend.vehicleState(vehicle.id),
-    // Adaptive cadence — the backend's WebSocket subscription
-    // already pushes deltas every 1–5s while the car is driving,
-    // but a static refetch interval would either burn upstream
-    // budget when parked or feel laggy in motion. We pick the
-    // interval based on the *previous* response so a stationary
-    // poll that catches the user pulling out of the driveway
-    // upgrades to fast cadence on the next tick. Returning a
-    // function from refetchInterval is React Query's documented
-    // hook for this; it re-evaluates after every successful
-    // fetch.
-    //
-    //   Driving (speed > 0 or D/R gear)     → 2s
-    //   Charging (DC fast or AC tracked)    → 5s
-    //   Awake but parked                    → 15s
-    //   Asleep / power_state="standby"      → 60s
-    //
-    // staleTime: 1s deduplicates concurrent reads from multiple
-    // tabs / a focus-refetch landing on top of the interval tick.
-    refetchInterval: (query) => liveRefetchInterval(query.state.data),
-    staleTime: 1_000,
-    retry: 1,
-  });
+  const state = useQuery(stateQuery(vehicle.id));
   const { temperatureUnit: tempUnit } = usePreferences();
   const light = useIsLight();
+  const liveV2 = useDesignPreview("live_v2");
 
   const name = vehicle.name || vehicle.model || vehicle.id;
   const s = state.data;
@@ -160,6 +174,28 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
   // picture stays, since it shows the open doors, frunk and tailgate. Until the first state arrives nothing is requested either.
   const showPicture = !state.isLoading && !(s && (isCharging(s) || isDriving(s)));
   const heroUrl = showPicture ? pickLiveImage(vehicle.images, s, light, vehicle.image_url, badUrls) : "";
+
+  // Design "live_v2": the Live page is for a drive. A truck that is not driving has its figures on Now (LivePanel leaves for it when none is).
+  if (liveV2 && s && !isDriving(s)) return null;
+  if (liveV2 && s) {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-neutral-200">{name}</h2>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-neutral-500">Updated {new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+            <span className="rounded-full bg-blue-500/15 px-2 py-0.5 text-[11px] text-blue-300">driving</span>
+          </div>
+        </div>
+        {reconnecting && (
+          <p role="status" className="text-xs text-neutral-400">
+            Reconnecting to your vehicle. These are the last known values.
+          </p>
+        )}
+        <LiveDrivingView vehicle={vehicle} state={s} />
+      </div>
+    );
+  }
 
   return (
     <Card
@@ -611,8 +647,6 @@ function ChargingDetail({
   stats.sort((a, b) => LIVE_ORDER.indexOf(a.k) - LIVE_ORDER.indexOf(b.k));
   const allEst = allEstimated(stats);
   const haveCost = stats.some((x) => x.k === "Cost so far");
-  // Design "live_v2": the charge so far as a graph, only while energy is actually flowing (not plugged in and waiting).
-  const liveV2 = useDesignPreview("live_v2");
   // Design "charge_pulse": a pulse while power flows, a still plug badge while plugged in and waiting.
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, cs === "charging_ready" || cs === "charging_complete");
 
@@ -712,7 +746,6 @@ function ChargingDetail({
           Live-session fetch failed: {String(sess.error)}
         </p>
       ) : null}
-      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} /> : null}
     </div>
   );
 }
@@ -887,8 +920,6 @@ function DrivingDetail({
     retry: 1,
   });
   const d = q.data;
-  // Design "live_v2": the drive so far on a map; "live_destination" also gives the no-drive-yet card a map.
-  const liveV2 = useDesignPreview("live_v2");
   // The destination map follows /api/live-destination: it appears when the server has a trip for this account, with or without live_v2.
   const [mapShown, setMapShown] = useState(false);
   // Current speed comes straight from vehicleState — the session
@@ -958,7 +989,7 @@ function DrivingDetail({
           Live-drive fetch failed: {String(q.error)}
         </p>
       ) : null}
-      <LiveDriveTrail vehicleId={vehicle.id} startedAt={d.started_at} lat={state.latitude} lon={state.longitude} requireDest={!liveV2} />
+      <LiveDriveTrail vehicleId={vehicle.id} startedAt={d.started_at} lat={state.latitude} lon={state.longitude} requireDest />
     </div>
   );
 }

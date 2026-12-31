@@ -634,8 +634,11 @@ export function BarChart({
   axisFor = niceAxis,
   className,
   barGap = 2,
+  xEdges,
 }: {
   data: { label: string; value: number; x?: number }[];
+  // Labels at the bars' edges (one more than the bars, "" for none) instead of under bars.
+  xEdges?: string[];
   // Accessible name for the chart (what it plots).
   ariaLabel?: string;
   height?: number;
@@ -752,7 +755,22 @@ export function BarChart({
       })}
       {/* sparse x labels: first, last, middle unless told which — edges
           anchored so they can't overflow the chart bounds. */}
-      {data.length > 0 &&
+      {xEdges &&
+        (() => {
+          const at = xEdges.flatMap((text, i) => (text ? [{ i, text }] : []));
+          const x = (i: number) => padL + i * (innerW / data.length);
+          const anchorOf = (i: number): "start" | "middle" | "end" => (i === 0 ? "start" : i === data.length ? "end" : "middle");
+          const fit = fitAxisLabels(at.map(({ i, text }) => ({ x: x(i) * aspect.fx, w: axisLabelWidth(text), anchor: anchorOf(i) })));
+          return fit.map((k) => (
+            <g key={`xe${at[k].i}`} transform={textTF(x(at[k].i), height - 6)}>
+              <text textAnchor={anchorOf(at[k].i)} className="fill-neutral-400" fontSize={CHART_AXIS_PX}>
+                {at[k].text}
+              </text>
+            </g>
+          ));
+        })()}
+      {!xEdges &&
+        data.length > 0 &&
         (() => {
           const idx = (xLabelAt ?? [0, Math.floor(data.length / 2), data.length - 1]).filter((v, i, a) => v >= 0 && v < data.length && a.indexOf(v) === i);
           const anchorOf = (i: number): "start" | "middle" | "end" => (i === 0 ? "start" : i === data.length - 1 ? "end" : "middle");
