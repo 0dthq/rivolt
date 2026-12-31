@@ -259,9 +259,22 @@ export function usePlanner() {
     const save = () => {
       if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: plannedByItselfRef.current ? "tell" : "again" } : {}) });
     };
-    window.addEventListener(DRAFT_EVENT, save);
+    // The page stays usable until the server answers the reload. A plan asked in that wait is cut off with the page, and can fail
+    // before it goes, so the form is saved again as the page goes, saying a plan is wanted.
+    const beforeReload = () => {
+      reloadingRef.current = true;
+      save();
+    };
+    const gone = () => {
+      if (!reloadingRef.current) return;
+      if (askedSinceRef.current) planUpRef.current = true;
+      save();
+    };
+    window.addEventListener(DRAFT_EVENT, beforeReload);
+    window.addEventListener("pagehide", gone);
     return () => {
-      window.removeEventListener(DRAFT_EVENT, save);
+      window.removeEventListener(DRAFT_EVENT, beforeReload);
+      window.removeEventListener("pagehide", gone);
       // Left for Settings, by whichever link: connecting a truck is there. The address is already the new one when the planner goes.
       const who = qcEarly.getQueryData<{ user_id?: string }>(["auth", "me"])?.user_id;
       if (!demo && who && draftRef.current && window.location.pathname === "/settings") keepPlannerDraft(draftRef.current, who);
@@ -269,6 +282,8 @@ export function usePlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once; both are fixed for the life of the planner
   }, []);
   const planUpRef = useRef(false);
+  const reloadingRef = useRef(false);
+  const askedSinceRef = useRef(false);
   // The plan was made again after a reload and the person has not asked for one since: the next reload says so instead of asking once more.
   // The planner keeps this itself; asset-guard's count of reloads starts over after two minutes.
   const plannedByItselfRef = useRef(false);
@@ -504,6 +519,7 @@ export function usePlanner() {
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
     onMutate: useNewest(() => {
       preloadTripMap();
+      if (reloadingRef.current) askedSinceRef.current = true;
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
@@ -615,6 +631,7 @@ export function usePlanner() {
   const multidayMutation = useMutation({
     onMutate: useNewest(() => {
       preloadTripMap();
+      if (reloadingRef.current) askedSinceRef.current = true;
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
     }),

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // A tab that asset-guard reloads (a JS chunk went missing in a deploy) keeps what was typed in the planner: the form is saved on
@@ -111,3 +112,53 @@ test("failures too far apart for asset-guard to count still plan again only once
   expect(asked).toEqual({ plans: 2, loads: 2 });
   await ctx.close();
 });
+
+// The old page stays usable until the server answers the reload, after asset-guard has had the form saved. A Plan pressed in that
+// wait is cut off with the page, so the new page asks for it; with nothing pressed, nothing plans by itself.
+for (const pressed of [true, false]) {
+  test(`${pressed ? "a Plan pressed while the reload waits is planned by the new page, once" : "nothing pressed while the reload waits: nothing plans by itself"} · phone`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+    const page = await ctx.newPage();
+    await stubApi(page);
+    const inputs = { ...INPUTS, extra_stops: [pt("Des Moines", 41.59, -93.62)], overnight_flags: [true] };
+    await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-b", name: "Two days", inputs, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+    const day = (i: number) => ({ index: i, plan: DEMO_PLAN, depart_at: "2026-10-20T13:00:00Z", arrive_at: "2026-10-20T20:00:00Z", start: { latitude: 41, longitude: -87 }, end: { latitude: 41, longitude: -93 }, departure_soc: 90, arrival_soc: 24, destination_reached: true, soc_below_limit: false, costs: DEMO_PLAN.costs });
+    let newPage = false; // the old page's own request, where the engine still sends one, is not counted
+    let plans = 0;
+    await page.route("**/api/trips/plan-multiday", (r) => {
+      if (newPage) plans++;
+      return r.fulfill(j({ days: [day(1), day(2)], total: { distance_meters: 900_000, drive_duration_sec: 30_000, charging_duration_sec: 3_000 } }));
+    });
+    await page.goto("/trips/plan");
+    await page.getByRole("tab", { name: "Saved" }).click();
+    await page.getByRole("button", { name: /Two days/ }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
+    await expect(page.getByRole("button", { name: "Plan 2-day trip" })).toBeEnabled();
+
+    // The server is slow to answer the reload. Playwright's own press would wait for the next page, so the old one presses itself.
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    await page.route("**/trips/plan", async (r) => {
+      await held;
+      newPage = true;
+      await r.fallback();
+    });
+    page.on("console", (m) => { if (m.text() === "old page done") answer(); });
+    await page.evaluate((press) => {
+      window.addEventListener("rivolt:before-reload", () => setTimeout(() => {
+        if (press) [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Plan 2-day trip")?.click();
+        setTimeout(() => console.log("old page done"), 200);
+      }));
+      window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+    }, pressed);
+    await page.waitForEvent("load");
+
+    // With a plan on screen the phone folds the form away; without one the form is what shows that it came back.
+    if (pressed) await expect(page.locator("[data-day-card]")).toHaveCount(2);
+    else await expect(page.locator("[data-plan-bar]")).toContainText("Des Moines");
+    await quiet(page);
+    expect(plans).toBe(pressed ? 1 : 0);
+    await expect(page.locator("[data-day-card]")).toHaveCount(pressed ? 2 : 0);
+    await ctx.close();
+  });
+}
