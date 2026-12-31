@@ -102,8 +102,21 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(Onboarding.steps[1].contains("code"), "the Rivian one-time code step is named")
     }
 
+    /// What appears at once is said before Connect; the trial only to an account that gets one with its first truck.
+    func testTheConnectStepSaysWhatAppearsAndWhoGetsTheTrial() {
+        XCTAssertTrue(Onboarding.rightAway.contains("right away"))
+        XCTAssertEqual(Onboarding.trialLine(for: .trial(endsOn: nil, endsDay: nil)), "30 days free, no card.")
+        for plan in [PlanState.off, .free, .pro(source: "grant", periodEnd: nil), .trial(endsOn: Date(), endsDay: "2027-01-30"), .paused(endedOn: nil),
+                     .lapsed(endedOn: nil, source: nil), .cancelled(source: "stripe", until: nil), .paymentFailed(source: "stripe", until: nil),
+                     .grace(endsDay: "2027-02-06", from: "trial")] {
+            XCTAssertNil(Onboarding.trialLine(for: plan), "\(plan)")
+        }
+    }
+
     func testTheWordsAreFreeOfBannedOnes() {
-        let words = ([Onboarding.title, Onboarding.explanation, Onboarding.sampleCaption, Onboarding.lead, Onboarding.connect, Onboarding.demo, Onboarding.demoCaption]
+        let words = ([Onboarding.title, Onboarding.explanation, Onboarding.sampleCaption, Onboarding.lead, Onboarding.connect, Onboarding.demo, Onboarding.demoCaption,
+                      Onboarding.rightAway, Onboarding.trial, FirstScreen.title, FirstScreen.demo, FirstScreen.demoCaption, FirstScreen.start, FirstScreen.startCaption(host: "rivolt.dev"),
+                      FirstScreen.ownServer, FirstScreen.ownServerCaption, FirstScreen.independent]
                      + Onboarding.reassurance + Onboarding.steps).joined(separator: " ")
         for banned in ["OK", "Normal", "safe", "secure", "towing", "metered", "exact", "measured", "nofficial"] {
             XCTAssertFalse(words.contains(banned), banned)
@@ -113,7 +126,7 @@ final class OnboardingTests: XCTestCase {
     func testRenderTheConnectScreen() throws {
         Theme.registerFonts()
         for scheme in [ColorScheme.light, .dark] {
-            let view = NoTruckContent(onConnect: {}, onCheck: {}, onSample: {})
+            let view = NoTruckContent(onConnect: {}, trial: Onboarding.trial, onCheck: {}, onSample: {}, onPro: {})
                 .frame(width: 393).background(Theme.background).environment(\.colorScheme, scheme)
             let r = ImageRenderer(content: view)
             r.scale = 2

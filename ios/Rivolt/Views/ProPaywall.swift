@@ -210,6 +210,7 @@ enum ProCopy {
     static let pending = "Waiting for approval. Pro turns on once the purchase goes through."
     static let nothingToRestore = "There is nothing to restore on this Apple ID."
     static let notConfirmed = "We couldn't confirm the purchase just now. If you were charged, tap Restore purchases in a minute."
+    static let otherAccount = "Your Apple ID's Rivolt Pro subscription is linked to another Rivolt account. Sign in to that account to use it, or write to support@rivolt.dev."
 
     /// What a failed or unfinished purchase says. A cancel says nothing (the person chose it).
     static func purchaseMessage(_ error: Error) -> String? {
@@ -218,6 +219,7 @@ enum ProCopy {
         case StoreError.pending: return pending
         case StoreError.nothingToRestore: return nothingToRestore
         case StoreError.notConfirmed, StoreError.unverified: return notConfirmed
+        case StoreError.otherAccount: return otherAccount
         default: return unavailable
         }
     }

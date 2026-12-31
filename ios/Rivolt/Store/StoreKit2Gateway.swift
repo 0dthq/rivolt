@@ -27,7 +27,7 @@ struct StoreKit2Gateway: StoreGateway {
         switch try await real.purchase(options: [.appAccountToken(appAccountToken)]) {
         case .success(let verification):
             let transaction = try Self.verified(verification)
-            return .purchased(StoreTransaction(signed: verification.jwsRepresentation, finish: { await transaction.finish() }))
+            return .purchased(StoreTransaction(signed: verification.jwsRepresentation, account: transaction.appAccountToken, finish: { await transaction.finish() }))
         case .userCancelled: return .cancelled
         case .pending: return .pending
         @unknown default: return .pending
@@ -36,10 +36,14 @@ struct StoreKit2Gateway: StoreGateway {
 
     func restorable() async throws -> [StoreTransaction] {
         try await AppStore.sync()
+        return await entitled()
+    }
+
+    func entitled() async -> [StoreTransaction] {
         var out: [StoreTransaction] = []
         for await entitlement in Transaction.currentEntitlements {
             guard case .verified(let transaction) = entitlement else { continue }
-            out.append(StoreTransaction(signed: entitlement.jwsRepresentation, finish: { await transaction.finish() }))
+            out.append(StoreTransaction(signed: entitlement.jwsRepresentation, account: transaction.appAccountToken, finish: { await transaction.finish() }))
         }
         return out
     }
@@ -50,8 +54,8 @@ struct StoreKit2Gateway: StoreGateway {
         Task.detached {
             for await update in Transaction.updates {
                 guard case .verified(let transaction) = update else { continue }
-                let t = StoreTransaction(signed: update.jwsRepresentation, finish: { await transaction.finish() })
-                // Confirm does server-then-finish; one that the server refuses stays unfinished and comes again.
+                let t = StoreTransaction(signed: update.jwsRepresentation, account: transaction.appAccountToken, finish: { await transaction.finish() })
+                // Confirm does server-then-finish; one that the server refuses, or another account's, stays unfinished and comes again.
                 try? await purchasing.confirmUpdate(t)
             }
         }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The server address the user types under "Other server". Only an https
+/// The server address the user types under "Use your own server". Only an https
 /// origin is accepted (scheme + host + optional port, no path, query or
 /// credentials), so the app can't be pointed at a page inside some other site
 /// and every token stays keyed to one origin.
