@@ -30,6 +30,7 @@ describe("fillFromOtherWay", () => {
 
   it.each([
     ["the way back passes 200 m from an end", { ...back, track: back.track.map(([la, lo]) => [la + 200 / 111_195, lo] as LatLng) }],
+    ["the way back takes a street 60 m over and rejoins past both ends", { ...back, track: [at(8, 2000), at(8, 1800), at(68, 1800), at(68, 200), at(8, 200), at(8, 0)], idx: [0, 1, 2, 3, 4, 5], bare: [false, false, false, false, false, false] }],
     ["the way back goes the same direction", { ...back, track: [...back.track].reverse() }],
     ["the way back has its own hole there", { ...back, gaps: [{ from: at(8, 1500), to: at(8, 1200) }] }],
     ["the way back goes a long way round", { ...back, track: [at(8, 2000), at(8, 1500), at(2000, 1000), at(8, 500), at(8, 0)], idx: [0, 1, 2, 3, 4], bare: [false, false, false, false, false] }],
