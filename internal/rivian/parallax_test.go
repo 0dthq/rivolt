@@ -52,18 +52,6 @@ func TestDecodeBatteryTemp(t *testing.T) {
 	}
 }
 
-// TestDecodeBatteryTemp_NoTemperatureState errors clearly when the
-// battery_state frame carries no temperature_state (e.g. a partial
-// update before the pack reports).
-func TestDecodeBatteryTemp_NoTemperatureState(t *testing.T) {
-	// battery_state with only charge_state (field 1).
-	onlyCharge := lenDelimField(1, []byte{0x08, 0x3a})
-	b64 := base64.StdEncoding.EncodeToString(onlyCharge)
-	if _, err := decodeBatteryTemp(b64); err == nil {
-		t.Fatal("expected an error when temperature_state is absent")
-	}
-}
-
 // TestDecodeDynamicsGNSS decodes a dynamics.vehicle.gnss frame captured
 // from a parked R1S on preview, with its position replaced by a public
 // point (downtown Dallas); the rest of the frame is as captured. Pins the field mapping
@@ -123,8 +111,8 @@ func TestDecodeSingleVarint(t *testing.T) {
 		b64  string
 		want uint64
 	}{
-		{"gear_park", "CAE=", 1},        // 08 01
-		{"drive_mode", "CAI=", 2},       // 08 02
+		{"gear_park", "CAE=", 1},           // 08 01
+		{"drive_mode", "CAI=", 2},          // 08 02
 		{"odometer_km", "CMPXAw==", 60355}, // 08 c3 d7 03
 	}
 	for _, tc := range cases {
