@@ -169,7 +169,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
     const driving = isDriving(s) && !isCharging(s);
     const lostMs = driving ? driveLostSinceMs(s.at, [s.location_fix_at], Date.now()) : null;
     const lost = lostMs != null ? seenWhen(lostMs, Date.now()) : null;
-    const pill = lost ? "last seen driving" : driving ? "driving" : isCharging(s) ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
+    const pill = lost ? "offline" : driving ? "driving" : isCharging(s) ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -198,7 +198,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             {String(state.error)}. These are the last known values.
           </p>
         )}
-        {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
+        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
           {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${lost ?? new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
         </p>

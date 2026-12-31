@@ -75,8 +75,8 @@ describe("Share drive on a drive", () => {
   });
 
   it.each([
-    ["too_short", "This drive is too short for a map: its start and end are hidden, and little would be left, so the image leaves it out."],
-    ["no_route", "This drive has no route to draw, so the image leaves the map out."],
+    ["too_short", "This drive is too short for a map. The start and end are hidden, and too little is left."],
+    ["no_route", "This drive has no route to draw."],
   ])("says why a drive has no map, not that loading failed (%s)", async (code, line) => {
     postcard.mockRejectedValue(Object.assign(new Error(code), { body: { code } }));
     render(ui(drive));

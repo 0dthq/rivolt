@@ -7,7 +7,7 @@ import { clock } from "../lib/nowState";
 import { smoothGaussianTime } from "../lib/smooth";
 import type { LiveDestination } from "../lib/liveDestination";
 import { formatDriveMode } from "../lib/driveMode";
-import { forVehicle } from "../lib/vehicleSamples";
+import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { LIVE_GRAPH_REFRESH_MS } from "./LiveChargeGraph";
 import { GraphHead, HALO_TEXT, HaloDot, Legend, QuietLine, SoftDefs, SoftFill, SoftLine, freeSpot, softPath, textScale, thin, useBox, useSoftId, useSoftInk, type Box, type Pt } from "./NowGraphKit";
 
@@ -41,9 +41,9 @@ function evenly(pts: Pt[]): Pt[] {
 }
 
 // The drive's series from its samples; null while there is not enough of a drive to draw.
-export function driveSeries(rows: Sample[], startedMs: number): DriveSeries | null {
+export function driveSeries(rows: Sample[], startedMs: number, untilMs: number | null = null): DriveSeries | null {
   const at = (p: Sample) => new Date(p.At).getTime();
-  const mine = rows.filter((p) => at(p) >= startedMs - 5_000);
+  const mine = upToLastSeen(rows, untilMs).filter((p) => at(p) >= startedMs - 5_000);
   const raw = mine.map((p) => ({ x: at(p), y: Math.max(p.SpeedMph || 0, 0) }));
   // The window grows with the drive (a thirtieth of it, 12 s to a minute), so a long drive is drawn as its shape and not as every reading's jitter.
   const span = raw.length > 1 ? raw[raw.length - 1].x - raw[0].x : 0;
@@ -61,7 +61,7 @@ export function useDriveSeries(vehicleId: string, enabled: boolean, startedMs: n
 }
 
 // The same, and whether the read is still on its way (the card keeps its height until it has answered).
-export function useDriveSeriesState(vehicleId: string, enabled: boolean, startedMs: number): { series: DriveSeries | null; pending: boolean; failed: boolean } {
+export function useDriveSeriesState(vehicleId: string, enabled: boolean, startedMs: number, untilMs: number | null = null): { series: DriveSeries | null; pending: boolean; failed: boolean } {
   const on = enabled && Number.isFinite(startedMs);
   const q = useQuery<Sample[]>({
     queryKey: ["samples", "now-drive", vehicleId, startedMs],
@@ -73,7 +73,7 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
     refetchIntervalInBackground: false,
     staleTime: 1_000,
   });
-  const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs) : null), [on, q.data, startedMs]);
+  const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs, untilMs) : null), [on, q.data, startedMs, untilMs]);
   return { series, pending: on && q.isPending && q.errorUpdateCount === 0, failed: on && q.errorUpdateCount > 0 && q.data === undefined };
 }
 

@@ -9,8 +9,8 @@ import { ReceiptSheet } from "./ReceiptSheet";
 import { ShareChoices, useShareParts } from "./ShareChoices";
 
 const NO_MAP: Record<string, string> = {
-  no_route: "This drive has no route to draw, so the image leaves the map out.",
-  too_short: "This drive is too short for a map: its start and end are hidden, and little would be left, so the image leaves it out.",
+  no_route: "This drive has no route to draw.",
+  too_short: "This drive is too short for a map. The start and end are hidden, and too little is left.",
 };
 
 // Share one drive as a receipt. Private shows the day, distance, time, efficiency and charge levels; places, the map and the cost are switches.

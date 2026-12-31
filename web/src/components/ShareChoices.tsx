@@ -55,7 +55,7 @@ export function ShareChoices({ parts, has, missing, failed = false, why, what = 
         ))}
       </div>
       {missing && (
-        <p role="status" className="text-xs text-amber-300" data-testid="trip-card-missing">
+        <p role="status" className={`text-xs ${why ? "text-neutral-400" : "text-amber-300"}`} data-testid="trip-card-missing">
           {why ?? (failed ? `The ${missing} couldn't be loaded, so the image leaves ${them} out.` : `This ${what} has no ${missing} that can be shared, so the image leaves ${them} out.`)}
         </p>
       )}

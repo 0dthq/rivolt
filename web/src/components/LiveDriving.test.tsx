@@ -126,6 +126,7 @@ describe("LivePanel with live_v2", () => {
     const when = fix.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     expect((await screen.findByTestId("live-last-seen")).textContent).toContain(when);
     expect(screen.queryByText("driving")).toBeNull();
+    expect(screen.getByText("offline")).toBeTruthy();
     expect(screen.getByTestId("live-footer").textContent).toContain(`Updated ${when}`);
   });
   it("stays while a truck is driving", async () => {
