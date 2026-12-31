@@ -86,6 +86,7 @@ enum TripCardLogic {
             totals: totals,
             cost: parts.cost ? cost.text.map { .init(label: "\(cost.complete ? "Charging cost" : "Priced charges")\(estimate)", value: $0) } : nil,
             big: (said(parts.exact ? dist(t.trip.miles) : t.days.reduce(0) { $0 + dist($1.miles) }), "\(t.days.count) \(t.days.count == 1 ? "day" : "days")"),
-            footer: footer)
+            footer: footer,
+            mapNames: parts.places)
     }
 }

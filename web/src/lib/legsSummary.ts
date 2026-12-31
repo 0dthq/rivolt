@@ -13,3 +13,14 @@ export function legsSummary(legs: { parkedMinAfter?: number | null }[]): string 
   if (parked.length > 3) return `${head} · parked ${parked.length} times`;
   return `${head} · parked ${parked.map(parkedText).join(", ")}`;
 }
+
+// stopLabels is the drive map's parking labels: stops at one place (both at home) are one dot with one label.
+export function stopLabels(stops: { lat: number; lon: number; min: number }[]): { lat: number; lon: number; label: string }[] {
+  const places: { lat: number; lon: number; mins: number[] }[] = [];
+  for (const { lat, lon, min } of stops) {
+    const here = places.find((p) => Math.hypot((lat - p.lat) * 111_195, (lon - p.lon) * 111_195 * Math.cos((lat * Math.PI) / 180)) < 150);
+    if (here) here.mins.push(min);
+    else places.push({ lat, lon, mins: [min] });
+  }
+  return places.map(({ lat, lon, mins }) => ({ lat, lon, label: mins.length > 3 ? `Parked ${mins.length} times` : `Parked ${mins.map(parkedText).join(", ")}` }));
+}

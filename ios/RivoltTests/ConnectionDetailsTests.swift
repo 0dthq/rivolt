@@ -61,6 +61,17 @@ final class ConnectionDetailsTests: XCTestCase {
         XCTAssertEqual(ConnectionDetails.span(30), "30 s")
     }
 
+    /// A drive has no age that reads offline (`LostContact` alone decides), and the screen still has to draw.
+    func testADrivingTrucksScreenDraws() {
+        Theme.registerFonts()
+        let d = ConnectionDiagnostics()
+        d.update(summary: summary(frameAgo: 10, gear: "D"), freshness: NowFreshness())
+        let view = ConnectionDetailsContent(diagnostics: d, serverURL: URL(string: "https://rivolt.dev")!, clock: t0).frame(width: 390)
+        XCTAssertNotNil(ImageRenderer(content: view.fixedSize(horizontal: false, vertical: true)).uiImage)
+        XCTAssertEqual(ConnectionDetails.offlineAfter(summary(frameAgo: 10, gear: "D").limits.offline), "10 min with no new position")
+        XCTAssertEqual(ConnectionDetails.offlineAfter(900), "15 min")
+    }
+
     func testAgoIsReadable() {
         XCTAssertEqual(ConnectionDetails.ago(t0, clock: t0.addingTimeInterval(12)), "12 s ago")
         XCTAssertEqual(ConnectionDetails.ago(t0, clock: t0.addingTimeInterval(190)), "3 min ago")

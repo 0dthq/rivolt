@@ -134,6 +134,8 @@ const meets = (a: Leg, b: Leg) => (a.ends && b.ends ? metres(a.ends[1], b.ends[0
 // apart (a cut-off stretch is never joined). A leg that is neither way keeps its own line.
 export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.round): Px[][] {
   const out = legs.map((l) => l.pts);
+  // Several outings (there, back, there, back): each turn is closed below, so the lanes ease in only at the trip's own start and end.
+  const several = legs.filter((l, i) => i > 0 && l.way && legs[i - 1].way && l.way !== legs[i - 1].way).length > 1;
   for (const way of ["out", "back"] as const) {
     const chains: number[][] = [];
     legs.forEach((l, i) => {
@@ -161,6 +163,9 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
     let before = 0;
     centres.forEach((p, c) => {
       const s = lengthsOf(p);
+      // Never more than half a short first or last outing: its turn has to stay two lanes.
+      const length = s[s.length - 1];
+      const easeIn = chains[c].includes(0) ? Math.min(taper, length / 2) : 0, easeOut = chains[c].includes(legs.length - 1) ? Math.min(taper, length / 2) : 0;
       const normal = (k: number): Px => { const d = dist(p[k], p[k + 1]) || 1; return [-(p[k + 1][1] - p[k][1]) / d, (p[k + 1][0] - p[k][0]) / d]; };
       const moved = p.map((q, k) => {
         // The normal over a few px each side, so a wiggle in the road does not fold the lane.
@@ -169,7 +174,8 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
         const m = Math.hypot(x, y);
         if (m < 0.4) [x, y] = b; else { x /= m; y /= m; }
         const miter = Math.min(1.5, 1 / Math.max(0.3, x * b[0] + y * b[1]));
-        const at = before + s[k], t = Math.max(0, Math.min(1, at / taper, (total - at) / taper));
+        const at = before + s[k];
+        const t = Math.max(0, Math.min(1, ...(several ? [easeIn ? s[k] / easeIn : 1, easeOut ? (length - s[k]) / easeOut : 1] : [at / taper, (total - at) / taper])));
         const o = offset * miter * t * t * (3 - 2 * t);
         return [q[0] + x * o, q[1] + y * o] as Px;
       });
@@ -181,6 +187,13 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
       });
       before += s[s.length - 1];
     });
+  }
+  // Where a drive turns back its two lanes lie a few px apart: the way there runs across into the way back, so no turn is left open.
+  for (let i = 1; offset && i < legs.length; i++) {
+    const a = legs[i - 1], b = legs[i];
+    if (!a.way || !b.way || a.way === b.way || a.pts.length < 2 || b.pts.length < 2) continue;
+    const turn = a.ends && b.ends ? metres(a.ends[1], b.ends[0]) < 1 : dist(a.pts[a.pts.length - 1], b.pts[0]) < 1;
+    if (turn && dist(out[i - 1][out[i - 1].length - 1], out[i][0]) > 0.5) out[i - 1] = [...out[i - 1], out[i][0]];
   }
   return out;
 }

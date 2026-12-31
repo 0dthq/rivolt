@@ -42,6 +42,8 @@ struct NowLiveView: View {
     private var chargeStart: Date? { still != nil && LiveStillLogic.showsSession(kind: summary.kind, streaming: streaming) ? snapshot?.charge?.startedAt : nil }
 
     private var offline: Bool { summary.presence == .offline }
+    /// Set while a drive's truck is out of signal: when it was last seen.
+    private var lostAt: Date? { summary.lastSeenDriving }
     /// Streaming only while the truck is in touch: a stale or offline truck shows what it last said, never a live charge or drive.
     private var streaming: Bool { summary.presence == .live && summary.freshness != .paused && summary.freshness != .needsReconnect }
 
@@ -55,7 +57,7 @@ struct NowLiveView: View {
                         Text("Live").themeText(.title)
                         if newState == nil {
                             Text(streaming ? "Streaming vehicle state from Rivian" : NowCard.footer(for: summary, clock: .now)).themeText(.subline, color: Theme.textSecondary)
-                        } else if !streaming {
+                        } else if !streaming, lostAt == nil {
                             Text(NowCard.footer(for: summary, clock: .now)).themeText(.subline, color: Theme.textSecondary)
                         }
                     }
@@ -105,15 +107,21 @@ struct NowLiveView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(vehicle.name).themeText(.value)
             Spacer(minLength: 0)
-            pill("driving", color: Theme.drive)
+            pill(lostAt == nil ? "driving" : "offline", color: lostAt == nil ? Theme.drive : Theme.textSecondary)
         }
         .accessibilityElement(children: .combine)
-        LiveDrivingView(vehicle: vehicle, state: state, liveDrive: liveDrive, destination: destination.flatMap { $0.hasFix ? $0 : nil })
+        if let lostAt {
+            Text("Last seen driving at \(LostContact.when(lostAt, now: .now)). These are the last values the truck sent.")
+                .themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("live-last-seen")
+        }
+        LiveDrivingView(vehicle: vehicle, state: state, liveDrive: liveDrive, destination: destination.flatMap { $0.hasFix ? $0 : nil }, lostAt: lostAt)
         footer(state)
     }
 
     private func footer(_ state: VehicleState) -> some View {
-        Text(LiveStillLogic.footer(vehicle, at: state.at)).themeText(.caption, color: Theme.textTertiary)
+        let lost = driving == nil ? nil : lostAt
+        return Text(LiveStillLogic.footer(vehicle, at: lost ?? state.at, time: { lost == nil ? $0.formatted(date: .omitted, time: .shortened) : LostContact.when($0, now: .now) })).themeText(.caption, color: Theme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("live-footer")
     }

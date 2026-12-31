@@ -32,6 +32,15 @@ enum LiveStillLogic {
     /// The web's words for on; any other word is not on.
     static func isOn(_ s: String?) -> Bool { ["true", "on", "active", "1"].contains((s ?? "").lowercased().trimmingCharacters(in: .whitespaces)) }
 
+    /// The alarm, by the words the truck is known to send; any other says nothing.
+    static func alarm(_ s: String?) -> String? {
+        switch (s ?? "").lowercased() {
+        case "true", "on", "active", "1": return "Sounding"
+        case "false", "off", "inactive", "0": return "Off"
+        default: return nil
+        }
+    }
+
     /// The charging session shows only while the truck is in touch: a stale or offline one last seen charging reads as parked.
     static func showsSession(kind: NowSnapshot.State, streaming: Bool) -> Bool { kind == .charging && streaming }
 
@@ -159,7 +168,7 @@ enum LiveStillLogic {
         // Only the words known to be bad: any other word the truck sends is no warning.
         if let twelve = twelveVolt(s.twelveVoltBatteryHealth), twelve == "Low" || twelve == "Critical" { out.append("12V battery: \(twelve.lowercased())") }
         if let wiper = title(s.wiperFluidState)?.lowercased(), wiper.contains("low") || wiper.contains("empty") { out.append("Wiper fluid: \(wiper)") }
-        if isOn(s.alarmSoundStatus) { out.append("Alarm on") }
+        if alarm(s.alarmSoundStatus) == "Sounding" { out.append("Alarm sounding") }
         return out
     }
 
@@ -198,7 +207,6 @@ enum LiveStillLogic {
             ("Plug", charging || (s.chargerStatus ?? "").isEmpty ? nil : isPluggedIn(s) ? "Connected" : "Not connected"),
             // While it charges the port is open as a matter of course, above a line saying everything is closed.
             ("Charge port", charging || (s.chargePortState ?? "").isEmpty ? nil : s.chargePortState?.lowercased() == "open" ? "open" : "closed"),
-            ("Remote charging", boolish(s.remoteChargingAvailable)),
             // With nothing plugged in the charger's last word ("Complete") is about a charger the truck has left.
             ("Charger", charging || (!(s.chargerStatus ?? "").isEmpty && !isPluggedIn(s)) ? nil : positive(s.chargerPowerKw).map { "\(NumberText.fixed($0, 1)) kW" } ?? s.chargerState.map(chargerState)),
             (level("charge_time_remaining") == "estimate" ? "Time to full (estimate)" : "Time to full",
@@ -227,7 +235,7 @@ enum LiveStillLogic {
             ("Update status", step?.line ?? title(s.otaStatus)),
             ("Installing", installing),
             ("Gear Guard", s.gearGuardLocked?.lowercased() == "locked" || isOn(s.gearGuardLocked) ? "Armed" : nil),
-            ("Alarm", boolish(s.alarmSoundStatus)),
+            ("Alarm", alarm(s.alarmSoundStatus)),
             ("Power", power),
             ("Drive mode", (s.driveMode ?? "").isEmpty ? nil : NowSlotModel.driveModeWords(s.driveMode ?? "")),
             ("Heading", heading(s.headingDeg)),

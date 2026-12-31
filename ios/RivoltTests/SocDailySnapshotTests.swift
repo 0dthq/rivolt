@@ -121,10 +121,60 @@ final class SocDailySnapshotTests: XCTestCase {
         XCTAssertEqual(SocDaily.extremeNames((high: d, low: later), calendar: utc), .separate(high: "37% · Oct 1", low: "20% · Oct 4"))
     }
 
-    func testTheLimitNameMovesOffAnExtremeNameAtItsLevel() {
-        XCTAssertEqual(SocDaily.limitName(limitPct: 80, tight: false, extremeLevels: [97, 3]), .afterEnd)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 80, tight: true, extremeLevels: [97, 3]), .aboveEnd)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 35, tight: true, extremeLevels: [37, 32]), .rightEdge)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 35, tight: false, extremeLevels: []), .afterEnd)
+    /// The longest break inside the flat end-of-day line, in points: the row with the most of the line's green, between its first and last pixel.
+    private func longestBreakInTheLine(_ content: some View) throws -> CGFloat {
+        Theme.registerFonts()
+        let renderer = ImageRenderer(content: content.environment(\.colorScheme, .light).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
+        renderer.scale = 3
+        let image = try XCTUnwrap(renderer.cgImage)
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var best: [Int] = []
+        for y in 0..<h {
+            let row: [Int] = (0..<w).filter { x in
+                let i = (y * w + x) * 4
+                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+                return g > r + 90 && g > b + 25
+            }
+            if row.count > best.count { best = row }
+        }
+        XCTAssertGreaterThan(best.count, w / 3, "the flat line was found")
+        var longest = 0
+        for (a, b) in zip(best, best.dropFirst()) { longest = max(longest, b - a - 1) }
+        return CGFloat(longest) / 3
+    }
+
+    /// A month whose end-of-day line runs flat at `level`, with a high and a low day.
+    private func flatMonth(level: Double, lowDay: Int) -> [SocDaily.Day] {
+        (0..<29).map { i in
+            SocDaily.Day(day: oct1.addingTimeInterval(Double(i) * 86_400), low: i == lowDay ? 11 : level, high: i == 4 ? 100 : level, end: level, charged: false)
+        }
+    }
+
+    func testTheLimitKeepsThePlotFree() throws {
+        let pm = PeriodMonth(containing: oct1, calendar: utc)
+        let limit = ChartMath.LimitStep(start: oct1, end: oct1.addingTimeInterval(19 * 86_400), pct: 80)
+        let gap = try longestBreakInTheLine(SocDailyChart(days: flatMonth(level: 81, lowDay: 1), limit: limit, month: pm, calendar: utc)
+            .frame(width: 330).background(Theme.card))
+        XCTAssertLessThan(gap, 2, "no words over the line")
+    }
+
+    func testAGreyPercentageTheLimitWouldTouchIsLeftOut() {
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: nil), [50, 100])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 80), [50, 100])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 100), [50])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 95), [50])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 55), [100])
+    }
+
+    func testTheLineRunsUpToTheLowestNamesLetters() throws {
+        let pm = PeriodMonth(containing: oct1, calendar: utc)
+        let gap = try longestBreakInTheLine(SocDailyChart(days: flatMonth(level: 17, lowDay: 21), limit: nil, month: pm, calendar: utc)
+            .frame(width: 330).background(Theme.card))
+        XCTAssertGreaterThan(gap, 0, "the outline parts the line from the letters")
+        XCTAssertLessThan(gap, 35, "and only around a word: a box over the whole name is over twice this")
     }
 }

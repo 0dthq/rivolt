@@ -155,7 +155,7 @@ struct NowCard: View {
     /// The driving graph's numbers; the ring's value is the change's end.
     private var driveModel: NowDriveGraphModel? {
         guard let series = driveSeries, let start = series.startedAt else { return nil }
-        return NowDriveGraphModel.make(samples: series.samples, startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric, asOf: isLive ? nil : asOf)
+        return NowDriveGraphModel.make(samples: LostContact.upToLastSeen(series.samples, until: summary.lastSeenDriving), startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric, asOf: isLive ? nil : asOf)
     }
 
     private var heroV2: some View {
@@ -448,7 +448,9 @@ struct NowCard: View {
 
     /// The chip already says the state and since when, so the footer shows only when the picture is old or the link is down.
     var freshnessNote: String? {
-        ageOnChip ? nil : (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
+        // A lost drive's chip already says when.
+        let lostSaid = tidy && summary.lastSeenDriving != nil && summary.freshness != .needsReconnect && summary.freshness != .paused
+        return ageOnChip || lostSaid ? nil : (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
     }
 
     /// Added and Cost so far remain while charging; Power and Time left repeat the chip.

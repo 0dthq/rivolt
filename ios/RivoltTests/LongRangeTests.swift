@@ -29,4 +29,16 @@ final class LongRangeTests: XCTestCase {
         XCTAssertLessThan(ChartMath.milesPerDayRuns, 10)
         XCTAssertLessThan(DisplayUnits.distanceReads, 200)
     }
+
+    /// Activity builds the rows on screen, not every row of the period.
+    func testALongActivityListBuildsOnlyWhatIsOnScreen() throws {
+        let r = try Fixture.decode(ActivityResponse.self, "activity")
+        let item = try XCTUnwrap(ActivityLogic.days(r, filter: .all, calendar: calendar).first?.items.first)
+        let today = calendar.startOfDay(for: .now)
+        let days = (0..<1000).map { ActivityDay(day: calendar.date(byAdding: .day, value: -$0, to: today) ?? today, items: [item]) }
+        ActivityFeedRow.built = 0
+        draw(ScrollView { ActivityDayList(days: days, currency: "USD", calendar: calendar) { _ in } })
+        XCTAssertGreaterThan(ActivityFeedRow.built, 0, "the list was not drawn")
+        XCTAssertLessThan(ActivityFeedRow.built, 100)
+    }
 }

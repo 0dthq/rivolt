@@ -78,11 +78,11 @@ final class NowDriveGraphUITests: XCTestCase {
         XCTAssertTrue(chipText(app).hasPrefix("Last seen "), chipText(app))
     }
 
-    /// Offline for longer than the reading's own limit: the drive's figures stay on the card.
-    func testAnOfflineTruckKeepsTheDrivesFigures() {
+    /// No new position for more than ten minutes: the card says when the drive was last seen, and its figures stay.
+    func testADriveOutOfTouchReadsLastSeenAndKeepsItsFigures() {
         let app = launch(age: 700)
         XCTAssertTrue(card(app, says: "Distance").waitForExistence(timeout: 30))
-        XCTAssertEqual(chipText(app), "Offline")
+        XCTAssertTrue(chipText(app).hasPrefix("Last seen driving · "), chipText(app))
     }
 
     /// Leaving the app and coming back keeps the drive's graph while the new read is out.
