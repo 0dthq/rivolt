@@ -80,8 +80,7 @@ describe("batterySpan", () => {
   });
   it("shows only what is known", () => {
     expect(batterySpan(80.4, 74)).toBe("80% to 74%");
-    expect(batterySpan(30, 80, "→")).toBe("30→80%");
     expect(batterySpan(0, 55)).toBe("to 55%");
-    expect(batterySpan(80, 0, "→")).toBe("from 80%");
+    expect(batterySpan(80, 0)).toBe("from 80%");
   });
 });

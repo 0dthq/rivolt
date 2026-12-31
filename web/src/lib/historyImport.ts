@@ -191,8 +191,8 @@ export function importFailure(err: unknown): ImportFailure {
 export const undoUnknown = "This removes everything that import added. Notes or tags you added to them go too.";
 
 // Battery at start and end as far as they are known: a missing one is stored as 0 and says nothing.
-export function batterySpan(start: number, end: number, between = " to "): string {
+export function batterySpan(start: number, end: number): string {
   const pct = (v: number) => `${Math.round(v)}%`;
-  if (start && end) return `${between === "→" ? Math.round(start) : pct(start)}${between}${pct(end)}`;
+  if (start && end) return `${pct(start)} to ${pct(end)}`;
   return start ? `from ${pct(start)}` : end ? `to ${pct(end)}` : "";
 }
