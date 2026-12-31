@@ -94,8 +94,8 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(e.contains("sign in with your Rivian email and password"), "the old line pointed at the login itself")
     }
 
-    /// The guided step carries the App Store Trust screenshot's words, the one-time code, and the demo truck.
-    func testTheGuidedStepSaysWhatTheTrustShotSays() {
+    /// The guided step says what the app can't do, names the one-time code, and offers the demo truck.
+    func testTheGuidedStepSaysTheAppOnlyReads() {
         XCTAssertEqual(Onboarding.reassurance.joined(separator: " "), "The app only reads. It can't unlock or control your truck. Your Rivian password isn't stored.")
         XCTAssertEqual(Onboarding.demo, "Try the demo truck first")
         XCTAssertEqual(Onboarding.steps.count, 3)

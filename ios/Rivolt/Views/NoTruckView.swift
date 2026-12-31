@@ -16,7 +16,7 @@ enum Onboarding {
     static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. The app only reads your truck's data: it can't unlock or control your truck."
     static let sampleCaption = "No Rivian yet, or just curious? The sample truck shows what Rivolt does, with made-up data."
 
-    // The guided step: what Rivolt does with the connection (the App Store "Trust" screenshot's words), then the three steps.
+    // The guided step: what Rivolt does with the connection, then the three steps.
     static let lead = "Rivolt records the drives, charges and costs of your own Rivian. To start, connect the Rivian account your truck is on."
     static let reassurance = ["The app only reads.", "It can't unlock or control your truck.", "Your Rivian password isn't stored."]
     static let steps = [
