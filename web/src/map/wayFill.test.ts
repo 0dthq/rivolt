@@ -33,6 +33,9 @@ describe("fillFromOtherWay", () => {
     const recorded = (seconds: number) => [[{ lat: at(0, 500)[0], lon: at(0, 500)[1], t: 0 }, { lat: at(0, 1500)[0], lon: at(0, 1500)[1], t: seconds }]];
     expect(fillFromOtherWay([out, back], recorded(60))[0].gaps).toEqual([]);
     expect(fillFromOtherWay([out, back], recorded(10))[0]).toBe(out);
+    const [from, to] = recorded(10)[0];
+    const stray = { lat: at(5000, 1000)[0], lon: at(5000, 1000)[1], t: 5 };
+    expect(fillFromOtherWay([out, back], [[from, stray, to]])[0]).toBe(out);
   });
 
   it.each([

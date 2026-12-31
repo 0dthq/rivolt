@@ -1,7 +1,7 @@
 // A hole the router could not close on one way of a there-and-back drive, filled along the road the other way took: it passes both ends,
 // travelling the opposite direction, with that stretch recorded (not itself filled in), and no longer than could be driven in the seconds
 // this way took across the hole. The iPhone's drive map is to take the same rule.
-import { haversine, MAX_SANE_SPEED_MPS, pathLengthM } from "../lib/trace";
+import { cleanTrace, haversine, MAX_SANE_SPEED_MPS, pathLengthM } from "../lib/trace";
 import type { LatLng } from "./route";
 import { FILL_SLACK_M, MAX_FILL_RATIO, secondsAcross, type SnapPoint } from "./snap";
 
@@ -55,7 +55,8 @@ export function fillFromOtherWay<W extends Way>(legs: W[], recorded: SnapPoint[]
   return legs.map((leg, n) => leg.gaps.reduce((done, gap) => {
     const i = done.track.findIndex((q, k) => same(q, gap.from) && !!done.track[k + 1] && same(done.track[k + 1], gap.to));
     if (i < 0) return done;
-    const seconds = secondsAcross(recorded[n] ?? [], gap.from, gap.to);
+    // Cleaned as the matcher cleans them: one stray fix inside the hole must not hide how long it took.
+    const seconds = secondsAcross(cleanTrace(recorded[n] ?? []), gap.from, gap.to);
     for (const [m, other] of legs.entries()) {
       const road = m !== n ? along(other, gap, seconds) : null;
       if (!road) continue;
