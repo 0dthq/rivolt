@@ -1,4 +1,5 @@
 import CoreLocation
+import MapLibre
 import UIKit
 import XCTest
 @testable import Rivolt
@@ -112,6 +113,75 @@ final class RouteLanesTests: XCTestCase {
         for lane in laid.pieces.map({ $0.map(screen) }) {
             XCTAssertFalse(PinPills.touches(lane, keep.insetBy(dx: 3, dy: 3)), "\(drawn) is on a lane")
         }
+    }
+
+    /// The router's stretch is listed after the recorded ones; it is driven between two of them.
+    func testAFilledStretchMidWayStaysInItsLane() throws {
+        let all = road("out", back: false).coords
+        func run(_ pts: ArraySlice<C>, _ way: String, filled: Bool = false) -> RouteSnap.Run {
+            RouteSnap.Run(coords: Array(pts), speeds: Array(repeating: 30, count: pts.count), filled: filled, way: way)
+        }
+        let runs = [run(all[0...12], "out"), run(all[26...39], "out"), run(all[12...26], "out", filled: true), road("back", back: true)]
+        var d = RouteSnap.Drawing(pieces: [], routedGaps: [Array(all[12...26])], gaps: [], start: all.first, end: all.first, hasSpeed: true, runs: runs)
+        d.laned = true
+        let laid = RouteLanes.lay(d, zoom: 15)
+        XCTAssertLessThan(points(try XCTUnwrap(laid.runs[0].last), try XCTUnwrap(laid.runs[2].first), zoom: 15), 1, "into the filled stretch")
+        XCTAssertLessThan(points(try XCTUnwrap(laid.runs[2].last), try XCTUnwrap(laid.runs[1].first), zoom: 15), 1, "out of it")
+    }
+
+    /// Stairs north and east: every head lies along the straight it sits on.
+    func testArrowsSitOnStraightStretchesOnly() {
+        var at = (lat: 32.0, lon: -96.8), stairs = [C(lat: 32.0, lon: -96.8)]
+        for step in 0..<10 {
+            for _ in 0..<10 {
+                if step % 2 == 0 { at.lat += 0.00012 } else { at.lon += 0.00014 }
+                stairs.append(C(lat: at.lat, lon: at.lon))
+            }
+        }
+        let runs = [RouteSnap.Run(coords: stairs, speeds: Array(repeating: 30, count: stairs.count), way: "out"),
+                    RouteSnap.Run(coords: stairs.reversed(), speeds: Array(repeating: 30, count: stairs.count), way: "back")]
+        var d = RouteSnap.Drawing(pieces: [], routedGaps: [], gaps: [], start: stairs.first, end: stairs.first, hasSpeed: true, runs: runs)
+        d.laned = true
+        let arrows = RouteLanes.lay(d, zoom: 15).arrows
+        XCTAssertFalse(arrows.isEmpty)
+        for a in arrows {
+            // The stairs run north (-90), east (0), south (90) and west (180): a head on a straight points one of those ways.
+            let off = abs(a.turn.remainder(dividingBy: 90))
+            XCTAssertLessThan(off, 8, "\(a.turn)")
+        }
+    }
+
+    func testTheTimePillKeepsOffTheParkedLabel() {
+        var pins = RouteMapView.Pins(size: CGSize(width: 369, height: 250), start: CGPoint(x: 180, y: 120), end: CGPoint(x: 180, y: 120))
+        // The label stands to the right of the pin, the side the pill takes first.
+        let label = CGRect(x: 192, y: 112, width: 90, height: 18)
+        pins.labels = [label]
+        let items = PinPillsOverlay.items(size: pins.size, start: pins.start, end: pins.end, startTime: "8:00 AM", endTime: "8:48 AM", legend: false,
+                                          obstacles: pins.kept([]))
+        XCTAssertFalse(items.isEmpty)
+        for item in items { XCTAssertFalse(item.spot.rect.intersects(label), "\(item.spot.rect)") }
+    }
+
+    /// The outline is one layer under all the lanes: drawn over the stretch before, it cuts the colour where two meet.
+    @MainActor
+    func testEveryOutlineLiesUnderEveryLane() throws {
+        var d = trip(laned: true)
+        d.runs = [d.runs[0], d.runs[1]].enumerated().map { i, r in
+            RouteSnap.Run(coords: r.coords, speeds: r.coords.indices.map { Double(10 + $0 + i) }, way: r.way)
+        }
+        let style = ##"{"version":8,"sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"#ffffff"}}]}"##
+        let coordinator = RouteMapView.Coordinator(drawing: d, onHealth: { _ in })
+        let map = MLNMapView.displayOnly(styleJSON: style, watch: coordinator)
+        map.overrideUserInterfaceStyle = .light
+        let deadline = Date().addingTimeInterval(5)
+        while map.style == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        map.frame = CGRect(x: 0, y: 0, width: 369, height: 250)
+        map.layoutIfNeeded()
+        let ids = try XCTUnwrap(map.style).layers.map(\.identifier)
+        let casings = ids.indices.filter { ids[$0].contains("-run-casing-") }
+        let lines = ids.indices.filter { ids[$0].contains("-run-") && !ids[$0].contains("casing") }
+        XCTAssertEqual(casings.count, 2, "\(ids)")
+        XCTAssertLessThan(try XCTUnwrap(casings.max()), try XCTUnwrap(lines.min()), "\(ids)")
     }
 
     func testASingleDriveIsDrawnWhereItWasRecorded() {

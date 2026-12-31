@@ -232,7 +232,7 @@ private struct RouteDecor: ViewModifier {
                                     end: pins.end.flatMap { clipPins && !bounds.contains($0) ? nil : $0 },
                                     startTime: times.start, endTime: times.end,
                                     legend: false,
-                                    obstacles: obstacles.map { $0 + pins.arrows.map { CGRect(x: $0.x - 7, y: $0.y - 7, width: 14, height: 14) } },
+                                    obstacles: obstacles.map(pins.kept),
                                     startLine: pins.startLine, endLine: pins.endLine)
                 }
             }
@@ -475,6 +475,13 @@ struct RouteMapView: UIViewRepresentable {
         var endLine: [CGPoint] = []
         /// Where the lanes' arrows are drawn: a pill never lies on one.
         var arrows: [CGPoint] = []
+        /// Where a round trip's "Parked" labels are drawn: a pill never lies on one.
+        var labels: [CGRect] = []
+
+        /// What the pills keep off: what was measured on the map, the arrows and the labels.
+        func kept(_ measured: [CGRect]) -> [CGRect] {
+            measured + arrows.map { CGRect(x: $0.x - 7, y: $0.y - 7, width: 14, height: 14) } + labels
+        }
     }
     /// A map to explore (pinch, pan, double-tap zoom; never rotate or tilt), as on the full-screen screen.
     var interactive = false
@@ -651,7 +658,7 @@ struct RouteMapView: UIViewRepresentable {
                 }),
                 "pieces": MLNShapeCollectionFeature(shapes: pieces),
                 "preview": MLNShapeCollectionFeature(shapes: (d.preview.map { $0.count >= 2 ? [line($0)] : [] } ?? [])),
-                "routed": MLNShapeCollectionFeature(shapes: d.routedGaps.map { line($0) }),
+                "routed": MLNShapeCollectionFeature(shapes: (d.laned ? zip(d.runs, laid.runs).filter { $0.0.filled }.map(\.1) : d.routedGaps).map { line($0) }),
                 "gaps": MLNShapeCollectionFeature(shapes: d.gaps.map { line([$0.from, $0.to]) }),
                 "pins": MLNShapeCollectionFeature(shapes: pins),
             ]
@@ -712,6 +719,9 @@ struct RouteMapView: UIViewRepresentable {
             if gradientOn {
                 addGradientRuns(drawing, map: map, style: style)
             } else {
+                if drawing.laned && map.traitCollection.userInterfaceStyle != .dark {
+                    style.addLayer(lineLayer("casing", "pieces", color: .white, width: WayLanes.map.casing, opacity: 1))
+                }
                 for b in [nil] + RouteSnap.Speed.allCases.map(Optional.some) {
                     let l = lineLayer("speed\(b?.rawValue ?? -1)", "pieces", color: RouteMapView.color(b), width: drawing.laned ? WayLanes.map.line : 3, opacity: 0.95)
                     l.predicate = NSPredicate(format: "b == %d", b?.rawValue ?? -1)
@@ -836,6 +846,7 @@ struct RouteMapView: UIViewRepresentable {
             guard let range = d.range(for: metric) else { return }
             let traits = map.traitCollection
             let below = style.layer(withIdentifier: "\(RouteMapView.sourceID)-pin-start")
+            var lowest: MLNStyleLayer?
             for (i, run) in d.runs.enumerated() {
                 var coords = (laid.runs.indices.contains(i) ? laid.runs[i] : run.coords).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
                 let line = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
@@ -863,7 +874,7 @@ struct RouteMapView: UIViewRepresentable {
                     casing.lineWidth = NSExpression(forConstantValue: WayLanes.map.casing)
                     casing.lineCap = NSExpression(forConstantValue: "round")
                     casing.lineJoin = NSExpression(forConstantValue: "round")
-                    layers.append(casing)
+                    if let lowest { style.insertLayer(casing, below: lowest) } else { layers.append(casing) }
                 }
                 // The glow: the same gradient, wider and fainter, under the line (not under a stretch the router guessed).
                 if let g = look.glow {
@@ -874,6 +885,8 @@ struct RouteMapView: UIViewRepresentable {
                 style_(layer, width: look.width, opacity: look.opacity)
                 layers.append(layer)
                 for l in layers { if let below { style.insertLayer(l, below: below) } else { style.addLayer(l) } }
+                // The first run's own outline is the lowest of them all; the others go under it.
+                if lowest == nil { lowest = layers.first }
             }
         }
 
@@ -1183,7 +1196,8 @@ struct RouteMapView: UIViewRepresentable {
                             // A round trip's two times keep off the whole route, both ways of it; a single drive's off the stretch at its own pin.
                             startLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(first),
                             endLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(Array(last)),
-                            arrows: laid.arrows.compactMap { point($0.at) } + (drawing.laned ? drawing.legTags.compactMap { point($0.coord) } : []))
+                            arrows: laid.arrows.compactMap { point($0.at) } + (drawing.laned ? drawing.legTags.compactMap { point($0.coord) } : []),
+                            labels: zip(drawing.legTags, laid.tagBoxes).compactMap { tag, box in point(tag.coord).map { box.offsetBy(dx: $0.x, dy: $0.y) } })
             DispatchQueue.main.async { onPins(pins) }
         }
 

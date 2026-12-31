@@ -29,13 +29,13 @@ enum WayLanes {
     }
 
     private static func dist(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(b.x - a.x, b.y - a.y) }
-    private static func lengths(_ p: [CGPoint]) -> [CGFloat] {
+    static func lengths(_ p: [CGPoint]) -> [CGFloat] {
         var s: [CGFloat] = [0]
         for i in p.indices.dropFirst() { s.append(s[i - 1] + dist(p[i - 1], p[i])) }
         return s
     }
 
-    private static func fromChord(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+    static func fromChord(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
         let dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
         let t = l2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
         return dist(p, CGPoint(x: a.x + t * dx, y: a.y + t * dy))
