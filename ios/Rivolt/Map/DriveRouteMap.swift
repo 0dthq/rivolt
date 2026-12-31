@@ -42,12 +42,23 @@ struct DriveRouteMap: View {
         // The map, and under it the legend card (the switch, the range, the two times): the map stays clean and the route gets its whole height.
         VStack(spacing: 8) {
             mapCard
+            if limitedGPS {
+                Label { Text("Limited GPS data") } icon: { AppIconView(.warning, size: 16, relativeTo: .subheadline) }
+                    .themeText(.subline, color: Theme.estimate)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHint("GPS dropouts, stale fixes, or signal loss during this drive. Parts of the route are filled in from roads and may not match the actual path.")
+            }
             if let drawing {
                 RouteLegendCard(drawing: drawing, ready: routeDrawn && health == .ok, metric: metric, metrics: drawing.availableMetrics,
                                 selection: Binding(get: { metric }, set: { picked = $0 }), times: pillTimes)
             }
         }
         .task(id: phase) { await load() }
+    }
+
+    private var limitedGPS: Bool {
+        guard case .loaded(let d, let samples?) = phase, let from = d.startedAt, let to = d.endedAt else { return false }
+        return LimitedGPS.shows(samples: samples, from: from, to: to, filledShare: drawing?.filledShare ?? 0, thresholds: state.gpsThresholds)
     }
 
     private var mapCard: some View {

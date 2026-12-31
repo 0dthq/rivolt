@@ -549,6 +549,9 @@ final class AppState {
     /// field, and when the call fails.
     private(set) var designPreview: Set<String> = []
 
+    /// The server's limits for "Limited GPS data" (`/api/config` gps), the web's defaults until it has said.
+    private(set) var gpsThresholds = MapsConfig.GPSThresholds()
+
     /// Making, changing and deleting own road trips (as the web: both keys, and never in the demo, which is read only).
     var ownTripsOn: Bool { designPreview.isSuperset(of: ["whole_trip", "own_trips"]) && !isDemo }
 
@@ -562,6 +565,7 @@ final class AppState {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             if let cfg = try? await client.mapsConfig() {
                 designPreview = Set(cfg.features?.designPreview ?? [])
+                gpsThresholds = cfg.gps ?? MapsConfig.GPSThresholds()
                 return
             }
         }

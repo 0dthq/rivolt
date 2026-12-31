@@ -175,6 +175,47 @@ final class WayFillTests: XCTestCase {
         XCTAssertEqual(fast?.gaps.count, 1, "too long for the time recorded")
     }
 
+    // MARK: Limited GPS data (the web's note over its route map, same condition)
+
+    func testTheLimitedGPSNoteShowsForAFilledStretchOrPoorFixesAndNotOtherwise() async throws {
+        let start = JSON.parseDate("2026-01-01T10:00:00Z")!, end = start.addingTimeInterval(300)
+        // 60 samples 5 s and about 90 m apart; `age` seconds is how old the fix was (nil: none sent).
+        func samples(_ age: (Int) -> Double?, lat: (Int) -> Double = { Double($0) * 0.0008 }) -> [DriveSample] {
+            (0..<60).map { i in
+                let t = start.addingTimeInterval(Double(i) * 5)
+                return DriveSample(at: t, lat: 1 + lat(i), lon: 1, speedMph: 40, shiftState: "D", locationFixAt: age(i).map { t.addingTimeInterval(-$0) })
+            }
+        }
+        let defaults = MapsConfig.GPSThresholds()
+        func shows(_ s: [DriveSample], _ share: Double = 0, _ limits: MapsConfig.GPSThresholds = MapsConfig.GPSThresholds()) -> Bool {
+            LimitedGPS.shows(samples: s, from: start, to: end, filledShare: share, thresholds: limits)
+        }
+        let good = samples { _ in 1 }
+        XCTAssertFalse(shows(good))
+        XCTAssertFalse(shows(good, 0.04))
+        XCTAssertTrue(shows(good, 0.05), "a twentieth of the route filled in")
+        XCTAssertFalse(shows(samples { $0 < 24 ? nil : 1 }), "24 of 60 without a fix time is not over 0.4")
+        XCTAssertTrue(shows(samples { $0 < 25 ? nil : 1 }))
+        XCTAssertFalse(shows(samples { $0 < 18 ? 400 : 1 }), "18 of 60 old is not over 0.3")
+        XCTAssertTrue(shows(samples { $0 < 19 ? 400 : 1 }))
+        // Two steps of over half a mile in 5 s; one is a stray.
+        XCTAssertFalse(shows(samples({ _ in 1 }, lat: { $0 < 30 ? Double($0) * 0.0008 : 0.02 + Double($0) * 0.0008 })))
+        XCTAssertTrue(shows(samples({ _ in 1 }, lat: { $0 == 30 ? 0.05 : Double($0) * 0.0008 })))
+        XCTAssertFalse(shows([], 0))
+        // The server's thresholds are used when it sends them.
+        let cfg = try JSON.decoder().decode(MapsConfig.self, from: Data(#"{"gps":{"missing_pct":0.9,"stale_sec":600,"jump_count":5}}"#.utf8))
+        XCTAssertFalse(shows(samples { _ in 400 }, 0, try XCTUnwrap(cfg.gps)))
+        XCTAssertTrue(shows(samples { _ in 400 }, 0, defaults))
+        // The share is the recorded trace's holes, weighed by each half's length.
+        let fair = await RouteSnap.snap(holed(120), source: HoleRouter(north: 100))
+        XCTAssertEqual(try XCTUnwrap(fair).filledShare, 0.5, accuracy: 0.01)
+        var whole = drawing([line([(0, 0), (0, 2000)])])
+        whole.pieces = [RouteSnap.Piece(coords: [at(0, 0), at(0, 2000)], speed: nil)]
+        var half = whole
+        half.filledShare = 0.2
+        XCTAssertEqual(try XCTUnwrap(RouteSnap.merge([whole, half])).filledShare, 0.1, accuracy: 0.001)
+    }
+
     // MARK: The start pin
 
     func testAPinOnTheFirstRecordedPlaceDoesNotTakeItsTime() throws {

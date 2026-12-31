@@ -301,6 +301,8 @@ enum RouteSnap {
         var gaps: [Gap]
         var start: Coord?
         var end: Coord?
+        /// How much of the recorded trace stands for no recorded position (the web's `filledShare`); 0 before matching.
+        var filledShare = 0.0
         /// A round trip: its legs are drawn as lanes with arrows (`RouteLanes`).
         var laned = false
         /// One line with arrows, on its road: a loop with no road driven both ways.
@@ -427,9 +429,27 @@ enum RouteSnap {
     /// A round trip's legs drawn as one: every leg's line and colours, the first leg's start and the last leg's end.
     static func merge(_ legs: [Drawing]) -> Drawing? {
         guard let first = legs.first, let last = legs.last else { return nil }
+        // Each leg's share counts by its length, as the web weighs them.
+        let lengths = legs.map { d in
+            d.pieces.reduce(0) { $0 + pathLengthM($1.coords) } + d.routedGaps.reduce(0) { $0 + pathLengthM($1) }
+                + d.gaps.reduce(0) { $0 + pathLengthM([$1.from, $1.to]) }
+        }
+        let all = lengths.reduce(0, +)
+        let share = all > 0 ? zip(lengths, legs).reduce(0) { $0 + $1.0 * $1.1.filledShare } / all : 0
         return Drawing(pieces: legs.flatMap(\.pieces), routedGaps: legs.flatMap(\.routedGaps), gaps: legs.flatMap(\.gaps),
-                       start: first.start, end: last.end ?? last.pieces.last?.coords.last, hasSpeed: legs.contains { $0.hasSpeed },
-                       runs: legs.flatMap(\.runs))
+                       start: first.start, end: last.end ?? last.pieces.last?.coords.last, filledShare: share,
+                       hasSpeed: legs.contains { $0.hasSpeed }, runs: legs.flatMap(\.runs))
+    }
+
+    /// How much of the recorded trace's length lies in holes: steps of `gapDistM` or more between two positions (the web's holeShare).
+    static func holeShare(_ points: [Point]) -> Double {
+        var holes = 0.0, total = 0.0
+        for (a, b) in zip(points, points.dropFirst()) {
+            let m = haversine(a, b)
+            total += m
+            if m >= gapDistM { holes += m }
+        }
+        return total > 0 ? holes / total : 0
     }
 
     /// "13 min" or "1 h 5 min": how long the truck sat at a round trip's stop.
@@ -565,7 +585,7 @@ extension RouteSnap {
             allRuns.insert(f.element.run, at: f.element.at)
         }
         return Drawing(pieces: pieces, routedGaps: routed, gaps: remaining, start: path.start, end: path.end,
-                       hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
+                       filledShare: holeShare(cleaned), hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
     }
 
     /// An end of a matched line this far from the recorded point it stands for is left as it is.

@@ -26,6 +26,14 @@ struct MapsConfig: Decodable, Equatable {
     }
     var tiles: Tiles?
     var features: Features?
+    var gps: GPSThresholds?
+
+    /// The limits for the drive page's "Limited GPS data" note; the web's own defaults where the server sends none.
+    struct GPSThresholds: Decodable, Equatable {
+        var missingPct = 0.4
+        var staleSec = 300.0
+        var jumpCount = 2
+    }
 
     /// Preview-only designs the server shows (`features.design_preview`, a list of keys). Absent, or anything but strings, means none.
     struct Features: Decodable, Equatable {

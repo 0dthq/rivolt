@@ -1,1 +1,2 @@
 - iPhone drive maps: a there-and-back drive with a stretch of lost signal now follows the road the other way took, tight turns no longer leave a short stub on a lane, and arrows stay off stretches that were not recorded.
+- iPhone drive maps: a stretch filled in from roads is drawn like the rest of the route, one that could not be filled is drawn faded in its lane on a round trip, and the drive page says "Limited GPS data" under the map, as the website does.
