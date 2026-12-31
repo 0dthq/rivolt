@@ -262,7 +262,7 @@ func sumTrip(evs []tripEvent, cfg Config) (t Trip, farKM float64) {
 			}
 		}
 	}
-	var milesWithEnergy float64
+	var milesWithEnergy, unsure float64
 	for i, e := range evs {
 		if i == 0 {
 			t.StartedAt = e.start.UTC()
@@ -296,6 +296,9 @@ func sumTrip(evs []tripEvent, cfg Config) (t Trip, farKM float64) {
 			case v.spendOK:
 				t.Cost += *c.Cost
 				t.CostSourceMix[v.source] += *c.Cost
+				if isEstimate(*c, v.source) {
+					unsure += *c.Cost
+				}
 			case hasEnergy(*c) && !hasFlag(v.flags, FlagCurrencyMismatch):
 				t.UnpricedSessions++ // unknown or estimate pending
 			}
@@ -320,7 +323,7 @@ func sumTrip(evs []tripEvent, cfg Config) (t Trip, farKM float64) {
 		t.CostSourceMix[k] = round4(v)
 	}
 	if t.Cost > 0 {
-		share := round4((t.CostSourceMix[SourceNetworkEstimate] + t.CostSourceMix[SourceObservedEstimate]) / t.Cost)
+		share := round4(unsure / t.Cost)
 		t.EstimatedShare = &share
 	}
 	if t.KWhUsed > 0 && milesWithEnergy > 0 {

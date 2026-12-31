@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import {
   formatMoney,
   grammarFor,
+  isConfirmedNetwork,
   needsPrice,
   sourceLabel,
   type ChargeKind,
@@ -256,6 +257,14 @@ function kindChip(r: Receipt): { label: string; dot: string; chip: string } {
 // ReceiptRow is one plug-in session. Fragments and top-ups fold into
 // it (expandable). Price actions link to the existing charge detail
 // page, which carries the pricing editor (PATCH /api/charges/{id}/pricing).
+// typedOrConfirmed: every price on the row was typed in or confirmed, so the
+// month does not count it as estimated either.
+function typedOrConfirmed(r: Receipt): boolean {
+  const ok = (x: { cost_source?: string; network_state?: string | null }) =>
+    x.cost_source === "user" || ((x.cost_source === "network_estimate" || x.cost_source === "observed_estimate") && x.network_state === "confirmed");
+  return ok(r) || (r.sessions.length > 0 && r.sessions.every(ok));
+}
+
 export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const { distanceUnit } = usePreferences();
   const homeEstimated = useContext(HomeRateEstimatedContext);
@@ -373,16 +382,18 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               // With the Confirm button or the green mark below, a grey word would say it twice. A typical public price keeps
               // its line: the panel does not say it is not the person's rate.
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
-                {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
+                {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && !(g === "recorded" && (isConfirmedNetwork(rl) || typedOrConfirmed(r))) && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
                 )}
-                {sourceLabel(rl, currency)}
+                {/* With the green mark below, the line leaves "Confirmed" to it. */}
+                {panels.length > 0 ? sourceLabel(rl, currency).replace(/^Confirmed · t/, "T") : sourceLabel(rl, currency)}
                 {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
+            {/* On a confirmed price setting a rate is an option, not something left to do: it reads like Modify. */}
             {rateAction && (
-              <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
-                {rateAction} <Icon svg={arrowToIcon} />
+              <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className={isConfirmedNetwork(rl) && !needsRate ? "text-neutral-400 underline underline-offset-2 hover:text-neutral-100" : "font-medium text-amber-300 hover:text-amber-200"}>
+                {rateAction} {!(isConfirmedNetwork(rl) && !needsRate) && <Icon svg={arrowToIcon} />}
               </Link>
             )}
             {/* The link stays until the Confirm button is there: the charges may still be loading, or not come. */}

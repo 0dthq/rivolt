@@ -881,7 +881,7 @@ func pairStops(p Plan, fast []sessionView, currency string, start *startDiff) ([
 			net = stopLabel(s)
 		}
 		if pr > 0 && math.Abs(ar-pr)/pr > 0.05 {
-			est := v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate
+			est := isEstimate(v.c, v.source)
 			r := PlanReason{Code: "rate_differed", Amount: ptrRound2((ar - pr) * akwh), Network: net, PlanNetwork: s.Network,
 				Stop: stopLabel(s), Rate: ptrRound2(ar), PlanRate: ptrRound2(pr), Estimated: est}
 			if est {
@@ -991,7 +991,11 @@ func costMetric(p Plan, cfg Config, fast []sessionView, reasons []PlanReason) Pl
 		switch {
 		case v.spendOK:
 			known += *v.c.Cost
-			sources[v.source] += *v.c.Cost
+			src := v.source
+			if (src == SourceNetworkEstimate || src == SourceObservedEstimate) && !isEstimate(v.c, src) {
+				src = SourceUser // confirmed: theirs now, not an estimate
+			}
+			sources[src] += *v.c.Cost
 		case hasEnergy(v.c):
 			unpriced++
 		}

@@ -299,6 +299,11 @@ type Range struct {
 	End   time.Time `json:"end"`
 }
 
+// isEstimate: a price from a network's or a typical rate that the user has not confirmed.
+func isEstimate(c Charge, source string) bool {
+	return (source == SourceNetworkEstimate || source == SourceObservedEstimate) && c.NetworkState != dcfcrates.StateConfirmed
+}
+
 // Spend is money paid for energy.
 type Spend struct {
 	Total                    float64            `json:"total"`
@@ -328,6 +333,9 @@ type Spend struct {
 	// off, Total is our own cost per session as before.
 	BilledTotal    *float64 `json:"billed_total,omitempty"`
 	EstimatedTotal *float64 `json:"estimated_total,omitempty"`
+	// ConfirmedTotal / -Sessions are the typed and the confirmed network and typical prices inside EstimatedTotal: not billed, and not estimates.
+	ConfirmedTotal    *float64 `json:"confirmed_total,omitempty"`
+	ConfirmedSessions int      `json:"confirmed_sessions,omitempty"`
 }
 
 // Energy is energy added by charging.
@@ -465,6 +473,21 @@ type ReceiptSession struct {
 	BilledCurrency *string  `json:"billed_currency,omitempty"`
 	BilledVendor   *string  `json:"billed_vendor,omitempty"`
 	BilledCharger  *string  `json:"billed_charger,omitempty"`
+}
+
+// Confirmed reports whether every session of the receipt priced from a network's or a typical rate has been confirmed.
+func (r Receipt) Confirmed() bool {
+	n := 0
+	for _, s := range r.Sessions {
+		if s.NoPrice || (s.CostSource != SourceNetworkEstimate && s.CostSource != SourceObservedEstimate) {
+			continue
+		}
+		if s.NetworkState == nil || *s.NetworkState != dcfcrates.StateConfirmed {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // DataQuality carries the counts behind the Money tab's quality notes.
@@ -1134,8 +1157,9 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 
 	// Charges: totals.
 	var unpricedEstimate float64
-	var billedTotal, estimatedTotal float64
+	var billedTotal, estimatedTotal, unsureTotal float64 // unsureTotal: the cost in estimated_share
 	var billedSessions, estimatedSessions int
+	var confirmedTotal float64
 	for _, c := range effCharges {
 		if !inMonth(c.StartedAt) {
 			continue
@@ -1164,7 +1188,10 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 			out.Spend.Total += cost
 			out.Spend.BySource[v.source] += cost
 			out.Spend.PricedSessions++
-			if v.source == SourceObservedEstimate {
+			if isEstimate(c, v.source) {
+				unsureTotal += cost
+			}
+			if v.source == SourceObservedEstimate && isEstimate(c, v.source) {
 				out.Spend.ObservedEstimateCost += cost
 				out.Spend.ObservedEstimateSessions++
 			}
@@ -1193,6 +1220,10 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 				estimatedSessions++
 				if v.spendOK {
 					estimatedTotal += *c.Cost
+					if v.source == SourceUser || ((v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate) && !isEstimate(c, v.source)) {
+						confirmedTotal += *c.Cost
+						out.Spend.ConfirmedSessions++
+					}
 				}
 			}
 		}
@@ -1221,13 +1252,17 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 		out.Spend.Total = round4(bt + et)
 		out.Spend.BilledTotal, out.Spend.EstimatedTotal = &bt, &et
 		out.BilledSessions, out.EstimatedSessions = &billedSessions, &estimatedSessions
+		if out.Spend.ConfirmedSessions > 0 {
+			ct := round4(confirmedTotal)
+			out.Spend.ConfirmedTotal = &ct
+		}
 	}
 	if in.Config.HomeRate > 0 {
 		est := round4(unpricedEstimate)
 		out.Spend.UnpricedHomeRateEstimate = &est
 	}
 	if out.Spend.Total > 0 {
-		share := round4((out.Spend.BySource[SourceNetworkEstimate] + out.Spend.BySource[SourceObservedEstimate]) / out.Spend.Total)
+		share := round4(unsureTotal / out.Spend.Total)
 		out.Spend.EstimatedShare = &share
 	}
 	out.Spend.ObservedEstimateCost = round4(out.Spend.ObservedEstimateCost)
