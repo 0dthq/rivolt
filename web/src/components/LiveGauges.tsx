@@ -174,7 +174,7 @@ export function SplitRing({ session }: { session: LiveSession }) {
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-lg font-semibold tabular-nums text-neutral-100">{total.toFixed(1)}</span>
-            <span className="text-[10px] text-neutral-400">kWh from charger</span>
+            <span className="text-[10px] text-neutral-400">kWh total</span>
           </div>
         </div>
         <ul className="space-y-1 text-xs tabular-nums text-neutral-300">
