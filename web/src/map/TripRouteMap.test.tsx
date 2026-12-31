@@ -5,6 +5,8 @@ const loadMapLibre = vi.fn();
 vi.mock("./loader", () => ({ loadMapLibre: () => loadMapLibre() }));
 const webgl = vi.fn();
 vi.mock("./webgl", () => ({ webglAvailable: () => webgl() }));
+// jsdom has no canvas to draw the direction arrows on.
+vi.mock("./ways", async (actual) => ({ ...(await actual<typeof import("./ways")>()), addArrow: () => {} }));
 vi.mock("../lib/config", () => ({
   ensureConfig: () => Promise.resolve(),
   tilesPMTilesURL: () => "/api/maps/tiles/us.pmtiles",
@@ -107,6 +109,12 @@ class RemovableMap extends FakeMap {
   }
   remove() { super.remove(); this.styleless = true; this.sources.clear(); this.layers.clear(); }
 }
+// One screen pixel per 1e-4 degree, for the two lanes, which are laid in screen pixels.
+class ProjectedMap extends FakeMap {
+  project(...at: unknown[]) { const [lon, lat] = at[0] as [number, number]; return { x: lon * 1e4, y: -lat * 1e4 }; }
+  unproject([x, y]: [number, number]) { return { lng: x / 1e4, lat: -y / 1e4 }; }
+  moveLayer() {}
+}
 class FakeMarker {
   static all: { element: HTMLElement }[] = [];
   constructor(public opts: { element: HTMLElement }) { FakeMarker.all.push(opts); }
@@ -167,6 +175,21 @@ describe("TripRouteMap", () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("draws a round trip that comes back on its own road as two lanes with arrows, again after a zoom", async () => {
+    cleanup();
+    loadMapLibre.mockResolvedValue({ Map: ProjectedMap, Marker: FakeMarker, Popup: FakePopup, NavigationControl: FakeControl, AttributionControl: FakeControl });
+    const north: [number, number][] = Array.from({ length: 21 }, (_, i) => [10 + i * 0.001, 10]);
+    const round = { Waypoints: [wp(10, 10, "A"), wp(10.02, 10, "Stop"), wp(10, 10, "A")], route_polyline: encodeLine([...north, ...[...north].reverse().slice(1)]) } as unknown as TripRoute;
+    render(<TripRouteMap route={round} />);
+    await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-way-line-1")).toBe(true));
+    expect(FakeMap.last!.layers.has("rivolt-way-arrows")).toBe(true);
+    const lane = vi.fn();
+    FakeMap.last!.sources.get("rivolt-way-1")!.setData = lane;
+    FakeMap.last!.fire("zoomend");
+    expect(lane).toHaveBeenCalled();
+    cleanup(); // its map would go on asking for chargers through the next test
   });
 
   it("asks for the layers and filters the Trip planner settings chose, and not before they are in", async () => {

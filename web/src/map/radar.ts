@@ -11,7 +11,7 @@ export const RADAR_OPACITY = 0.6;
 // RADAR_REFRESH_MS: the feed updates about every 2 minutes; 3 minutes is well inside the 2-5 minute ask and the server caches per frame.
 export const RADAR_REFRESH_MS = 3 * 60 * 1000;
 // Layers the radar must stay under: the route line and its glow/casing.
-const ROUTE_LAYER_PREFIXES = ["rivolt-track", "rivolt-drive", "rivolt-route"];
+const ROUTE_LAYER_PREFIXES = ["rivolt-track", "rivolt-drive", "rivolt-route", "rivolt-way"];
 
 export type RadarFrame = { frameUnix: number };
 

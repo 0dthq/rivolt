@@ -1,0 +1,1 @@
+- A drive that turns back on its own road now shows as two lanes with direction arrows on the Live map, and a planned round trip does the same on Plan.

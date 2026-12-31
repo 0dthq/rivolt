@@ -1,6 +1,6 @@
 import type { Map as MLMap } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
-import { layWayRoute, type WayLeg } from "./wayRoute";
+import { inLanes, layWayRoute, setTurnRoute, turnRouteBottom, type WayLeg } from "./wayRoute";
 import { distTo, type Px } from "./ways";
 
 vi.mock("./ways", async (actual) => ({ ...(await actual<typeof import("./ways")>()), addArrow: () => {} }));
@@ -17,6 +17,8 @@ function fakeMap() {
     getLayer: (id: string) => (layers.has(id) ? {} : undefined),
     addLayer: (l: { id: string }) => layers.add(l.id),
     setPaintProperty: () => {},
+    removeLayer: (id: string) => layers.delete(id),
+    moveLayer: () => {},
   };
   return { map: map as unknown as MLMap, sources, layers };
 }
@@ -60,5 +62,32 @@ describe("layWayRoute", () => {
     const arrows = (sources.get("rivolt-way-arrows")!.data as F).features.map((f) => px(f.geometry.coordinates));
     expect(arrows.length).toBeGreaterThan(1);
     expect(arrows.filter((a) => distTo(a, faded) < 8)).toEqual([]);
+  });
+});
+
+describe("setTurnRoute", () => {
+  // Made-up road: 2 km north and most of the way back, a point every 100 m or so.
+  const north: [number, number][] = Array.from({ length: 21 }, (_, i) => [32 + i * 0.0009, -96]);
+  const andBack: [number, number][] = [...north, ...[...north].reverse().slice(1, 15)];
+  const draw = (map: MLMap, track: [number, number][]) => setTurnRoute(map, track, "#123456", [], "dark", undefined, true);
+
+  it("draws one line until the track turns back, then two lanes with arrows, and one line again for a new track", () => {
+    const { map, sources, layers } = fakeMap();
+    draw(map, north);
+    expect(inLanes(map)).toBe(false);
+    expect([...layers]).toContain("rivolt-track-glow");
+    expect(turnRouteBottom(map)).toBe("rivolt-track-glow");
+
+    draw(map, andBack);
+    expect(inLanes(map)).toBe(true);
+    expect([...layers]).not.toContain("rivolt-track-glow");
+    expect([...layers]).toEqual(expect.arrayContaining(["rivolt-track-main", "rivolt-way-line-1", "rivolt-way-arrows"]));
+    expect((sources.get("rivolt-way-arrows")!.data as { features: unknown[] }).features.length).toBeGreaterThan(0);
+    expect(turnRouteBottom(map)).toBe("rivolt-way-casing-0");
+
+    draw(map, [...north]);
+    expect(inLanes(map)).toBe(false);
+    expect([...layers].filter((id) => id.startsWith("rivolt-way"))).toEqual([]);
+    expect([...layers]).toEqual(expect.arrayContaining(["rivolt-track-glow", "rivolt-track-casing", "rivolt-track-main"]));
   });
 });

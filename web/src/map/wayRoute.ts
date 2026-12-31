@@ -2,7 +2,8 @@
 // the map's own gradient, with arrows saying which way each runs. Lanes are laid in screen pixels, so layWayRoute runs again after every zoom.
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import { addArrow, distTo, lanes, LOOK, placeArrows, toLngLat, toPx, type Ends, type Px, type Way } from "./ways";
-import { clearRanges, colorAtProgress, gapProgress, gradientExpr, type LatLng } from "./route";
+import { loopSplit } from "./loopSplit";
+import { clearDriveRoute, clearRanges, colorAtProgress, gapProgress, gradientExpr, setDriveRoute, type LatLng } from "./route";
 
 export type WayLeg = {
   way: Way;
@@ -96,4 +97,32 @@ export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor:
   if (!map.getLayer(FILLS)) map.addLayer({ id: FILLS, type: "line", source: FILLS, layout: round, paint: { "line-width": LOOK.line, "line-color": ["get", "color"], "line-opacity": 0.35 } }, beforeId);
   if (!map.getLayer(ARROWS)) map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["get", "image"], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
   return moved;
+}
+
+const WAY_CASING = "rivolt-way-casing-0";
+const turns = new WeakMap<LatLng[], number | null>();
+
+/** Whether setTurnRoute has the line in two lanes now; they are laid in screen pixels, so it is called again after a zoom. */
+export const inLanes = (map: MLMap) => !!map.getLayer(WAY_CASING);
+
+/** The lowest layer of setTurnRoute's line, for what goes under it. */
+export const turnRouteBottom = (map: MLMap) => ["rivolt-track-glow", WAY_CASING].find((id) => map.getLayer(id));
+
+/**
+ * A one-colour route, Live's trail and Plan's line: where it turns back on its own road, the way there and the way back are two lanes with
+ * arrows (loopSplit.ts); else it is one line. `open` is a drive still under way.
+ */
+export function setTurnRoute(map: MLMap, track: LatLng[], color: string, avoid: LatLng[], flavor: "dark" | "light", beforeId?: string, open = false): void {
+  let turn = turns.get(track);
+  if (turn === undefined) turns.set(track, (turn = loopSplit(track.map(([lat, lon]) => ({ lat, lon })), open)?.turn ?? null));
+  const stops = [0, color, 1, color];
+  if (turn === null) {
+    if (inLanes(map)) for (const id of [ARROWS, FILLS, lineId(1), "rivolt-way-casing-1", lineId(0), WAY_CASING]) if (map.getLayer(id)) map.removeLayer(id);
+    setDriveRoute(map, { track, stops }, flavor, beforeId);
+    return;
+  }
+  clearDriveRoute(map);
+  layWayRoute(map, [{ way: "out", track: track.slice(0, turn + 1), stops, gaps: [] }, { way: "back", track: track.slice(turn), stops, gaps: [] }], avoid, flavor, beforeId);
+  // Under the labels like the line itself, so Plan's place pills are not covered by arrows.
+  if (beforeId) map.moveLayer(ARROWS, beforeId);
 }

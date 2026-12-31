@@ -188,6 +188,12 @@ export const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["li
 
 // setDriveRoute puts the drive's route on the map, creating its sources and layers on first use and replacing the data and gradient after. Safe to
 // call again after a style change. The layers go below `beforeId` (the basemap's first label) so place names stay readable over the line.
+/** Takes setDriveRoute's line off the map (the two-lane layers, which share its main layer's id, stay). */
+export function clearDriveRoute(map: MLMap): void {
+  if (!map.getLayer(DRIVE_LAYERS[0])) return;
+  for (const id of [...DRIVE_LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+}
+
 export function setDriveRoute(map: MLMap, r: DriveRoute, flavor: "dark" | "light", beforeId?: string): void {
   const trackData = {
     type: "FeatureCollection" as const,
