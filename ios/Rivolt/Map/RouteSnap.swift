@@ -295,7 +295,7 @@ enum RouteSnap {
 
     struct Drawing: Equatable {
         var pieces: [Piece]
-        /// Road-routed fills across an unmatched stretch: solid, neutral.
+        /// Filled holes, along a road from the router or the one the other way took: drawn as the recorded line is.
         var routedGaps: [[Coord]]
         /// Stretches nobody could fill: dashed, neutral.
         var gaps: [Gap]
@@ -494,7 +494,8 @@ extension APIClient: RouteSnapSource {}
 extension RouteSnap {
     /// Snaps `path` to roads as the web does: each clean segment through trace_route (walk_or_snap), short ones drawn
     /// as recorded, the ends wrapped with gaps when the match stops short, and every gap filled through route where
-    /// it can be. Nil when nothing could be snapped (the caller keeps the recorded line).
+    /// it can be. A segment the matcher fails on stays as recorded, with the holes around it declared. Nil when the trace is too short to
+    /// draw (or the task was cancelled).
     static func snap(_ path: Path, source: some RouteSnapSource) async -> Drawing? {
         let recorded = path.points
         let cleaned = clean(recorded)
@@ -557,7 +558,8 @@ extension RouteSnap {
                 slots.append((allRuns.count, 0))
             }
         }
-        guard snappedAny else { return nil }
+        // Nothing matched and no hole to declare: the recorded line the caller already draws says it all.
+        guard snappedAny || !gaps.isEmpty else { return nil }
         segmentStart.append(allRuns.count)
         for (j, n) in splitBefore.enumerated() { slots[j].at = segmentStart[n] }
         var fills: [(at: Int, rank: Int, run: Run)] = []

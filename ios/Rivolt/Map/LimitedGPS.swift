@@ -7,6 +7,14 @@ enum LimitedGPS {
     /// More than this share of old fixes flags the drive.
     static let staleFixShare = 0.3
 
+    /// The times the sample checks cover: the whole trip, not only the first leg of a round trip.
+    static func span(drive: DriveRoute, legs: [DriveDetailModel.Leg]) -> (from: Date, to: Date)? {
+        let first = legs.first.map { $0.route.startedAt ?? $0.leg.startedAt } ?? drive.startedAt
+        let last = legs.last.map { $0.route.endedAt ?? $0.leg.endedAt } ?? drive.endedAt
+        guard let from = first, let to = last else { return nil }
+        return (from, to)
+    }
+
     static func shows(samples: [DriveSample], from: Date, to: Date, filledShare: Double, thresholds: MapsConfig.GPSThresholds) -> Bool {
         if filledShare >= filledNoteShare { return true }
         // The drive's samples as the web takes them: up to a minute past the end, stopping at the first parked one there.

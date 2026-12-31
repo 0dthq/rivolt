@@ -33,6 +33,18 @@ struct MapsConfig: Decodable, Equatable {
         var missingPct = 0.4
         var staleSec = 300.0
         var jumpCount = 2
+
+        init() {}
+
+        /// Key by key, as the web: a limit the server does not send keeps its default, and never fails the rest of the config.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            missingPct = (try? c.decode(Double.self, forKey: .missingPct)) ?? missingPct
+            staleSec = (try? c.decode(Double.self, forKey: .staleSec)) ?? staleSec
+            jumpCount = (try? c.decode(Int.self, forKey: .jumpCount)) ?? jumpCount
+        }
+
+        private enum CodingKeys: String, CodingKey { case missingPct, staleSec, jumpCount }
     }
 
     /// Preview-only designs the server shows (`features.design_preview`, a list of keys). Absent, or anything but strings, means none.

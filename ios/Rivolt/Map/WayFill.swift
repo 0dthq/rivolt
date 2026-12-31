@@ -101,34 +101,43 @@ extension RouteSnap {
         return best?.road
     }
 
-    /// The filled run, coloured from the speeds (and the other modes' values) either side of the hole.
-    private static func borrowed(_ road: [Coord], after a: Run, before z: Run) -> Run {
-        func end(_ r: Run, _ i: Int?) -> Point {
-            func value(_ m: RouteGradient.Metric) -> Double? { i.flatMap { i in r.extras[m].flatMap { $0.indices.contains(i) ? $0[i] : nil } } }
-            return Point(lat: 0, lon: 0, eff: value(.efficiency), elev: value(.elevation))
+    /// The filled run, coloured from the speeds (and the other modes' values) either side of the hole, or from the one side there is.
+    private static func borrowed(_ road: [Coord], after a: Run?, before z: Run?) -> Run {
+        func end(_ r: Run?, last: Bool) -> Point? {
+            guard let r, let i = last ? r.coords.indices.last : r.coords.indices.first else { return nil }
+            func value(_ m: RouteGradient.Metric) -> Double? { r.extras[m].flatMap { $0.indices.contains(i) ? $0[i] : nil } }
+            return Point(lat: 0, lon: 0, s: r.speeds.indices.contains(i) ? r.speeds[i] : nil, eff: value(.efficiency), elev: value(.elevation))
         }
-        var run = filledRun(road, from: a.speeds.last ?? nil, to: z.speeds.first ?? nil,
-                            extras: (end(a, a.coords.indices.last), end(z, z.coords.indices.first)))
+        let from = end(a, last: true) ?? end(z, last: false), to = end(z, last: false) ?? from
+        var run = filledRun(road, from: from?.s, to: to?.s, extras: (from, to))
             ?? Run(coords: road, speeds: road.map { _ in nil }, filled: true)
-        run.way = a.way
+        run.way = a?.way ?? z?.way ?? ""
         return run
     }
 
-    /// `recorded`: each leg's own positions with their times, as matched. Only a hole between two of a leg's lines is filled.
+    /// Where among a leg's runs the fill of `gap` belongs, so they stay in the order driven: between the two it joins, or beside the one there
+    /// is (a hole next to a pin or a lone fix has a line on one side only).
+    private static func place(of gap: Gap, in runs: [Run]) -> Int? {
+        let ends = runs.map { metres($0.coords[$0.coords.count - 1], gap.from) }, starts = runs.map { metres($0.coords[0], gap.to) }
+        let both = (0..<max(0, runs.count - 1)).filter { ends[$0] <= tailToleranceM && starts[$0 + 1] <= tailToleranceM }
+        if let k = both.min(by: { ends[$0] + starts[$0 + 1] < ends[$1] + starts[$1 + 1] }) { return k + 1 }
+        if let k = ends.indices.min(by: { ends[$0] < ends[$1] }), ends[k] <= tailToleranceM { return k + 1 }
+        if let k = starts.indices.min(by: { starts[$0] < starts[$1] }), starts[k] <= tailToleranceM { return k }
+        return nil
+    }
+
+    /// `recorded`: each leg's own positions with their times, as matched.
     static func fillFromOtherWay(_ legs: [Drawing], recorded: [[Point]]) -> [Drawing] {
         let tracks = legs.map(Track.init)
         return legs.enumerated().map { n, leg in
             var done = leg
             for gap in leg.gaps {
-                func miss(_ k: Int) -> (from: Double, to: Double) {
-                    (metres(done.runs[k].coords[done.runs[k].coords.count - 1], gap.from), metres(done.runs[k + 1].coords[0], gap.to))
-                }
-                let joins = (0..<max(0, done.runs.count - 1)).filter { miss($0).from <= tailToleranceM && miss($0).to <= tailToleranceM }
-                guard let k = joins.min(by: { miss($0).from + miss($0).to < miss($1).from + miss($1).to }) else { continue }
+                guard let k = place(of: gap, in: done.runs) else { continue }
                 let seconds = secondsAcross(recorded.indices.contains(n) ? recorded[n] : [], from: gap.from, to: gap.to)
                 for (m, other) in tracks.enumerated() where m != n {
                     guard let road = road(across: gap, on: other, seconds: seconds) else { continue }
-                    done.runs.insert(borrowed(road, after: done.runs[k], before: done.runs[k + 1]), at: k + 1)
+                    let run = borrowed(road, after: k > 0 ? done.runs[k - 1] : nil, before: k < done.runs.count ? done.runs[k] : nil)
+                    done.runs.insert(run, at: k)
                     done.routedGaps.append(road)
                     done.gaps.removeAll { $0 == gap }
                     break

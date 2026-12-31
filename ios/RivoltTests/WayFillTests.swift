@@ -25,7 +25,7 @@ final class WayFillTests: XCTestCase {
         RouteSnap.fillFromOtherWay([out, back], recorded: [recorded, []])[0]
     }
 
-    private func rec(_ north: Double, _ east: Double, _ t: Double) -> P { P(lat: at(north, east).lat, lon: at(north, east).lon, t: t) }
+    private func rec(_ north: Double, _ east: Double, _ t: Double) -> P { P(lat: at(north, east).lat, lon: at(north, east).lon, t: t, s: 30) }
 
     func testAHoleTakesTheRoadTheOtherWayTook() {
         let got = filled(drawing([line(backRoad)]))
@@ -216,6 +216,72 @@ final class WayFillTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(RouteSnap.merge([whole, half])).filledShare, 0.1, accuracy: 0.001)
     }
 
+    // MARK: What the reviewer of #3350 found
+
+    /// 500 m recorded, 1 km with nothing, 500 m recorded; `home` runs it the other way, a lane over.
+    private var holedThere: RouteSnap.Path { path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (0...5).map { rec(0, 1500 + Double($0) * 100, 170 + Double($0) * 10) }) }
+    private var holedHome: RouteSnap.Path { path((0...5).map { rec(8, 2000 - Double($0) * 100, 1000 + Double($0) * 10) } + (0...5).map { rec(8, 500 - Double($0) * 100, 1170 + Double($0) * 10) }) }
+
+    func testAWayTheMatcherFailedOnKeepsItsHoleOpen() async throws {
+        let there = await RouteSnap.snap(holedThere, source: HoleRouter(north: 3000))
+        let failed = await RouteSnap.snap(holedHome, source: NoMatcher())
+        let home = try XCTUnwrap(failed, "the recorded line, with its hole declared")
+        XCTAssertEqual(home.gaps.count, 1)
+        XCTAssertEqual(home.filledShare, 0.5, accuracy: 0.01)
+        let both = RouteSnap.fillFromOtherWay([try XCTUnwrap(there), home], recorded: [holedThere.points, holedHome.points])
+        XCTAssertEqual(both.flatMap(\.gaps).count, 2, "neither way recorded that stretch")
+    }
+
+    private func wholeBack() -> RouteSnap.Path { path((0...20).map { rec(8, 2000 - Double($0) * 100, 1000 + Double($0) * 10) }) }
+
+    private func open(_ way: RouteSnap.Path) async throws -> (before: Int, after: Int) {
+        let a = await RouteSnap.snap(way, source: HoleRouter(north: 3000)), b = await RouteSnap.snap(wholeBack(), source: HoleRouter(north: 3000))
+        let got = RouteSnap.fillFromOtherWay([try XCTUnwrap(a), try XCTUnwrap(b)], recorded: [way.points, wholeBack().points])
+        return (try XCTUnwrap(a).gaps.count, got[0].gaps.count)
+    }
+
+    func testAHoleWithOneLoneFixInItFillsFromTheOtherWay() async throws {
+        let got = try await open(path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + [rec(0, 1100, 110)]
+            + (0...5).map { rec(0, 1700 + Double($0) * 100, 170 + Double($0) * 10) }))
+        XCTAssertEqual(got.before, 2)
+        XCTAssertEqual(got.after, 0)
+    }
+
+    func testAHoleBetweenAPinAndTheRecordingFillsFromTheOtherWay() async throws {
+        var start = rec(0, 0, -60), end = rec(0, 2000, 160)
+        start.pin = true
+        end.pin = true
+        let first = try await open(path([start] + (0...10).map { rec(0, 1000 + Double($0) * 100, Double($0) * 10) }))
+        XCTAssertEqual(first.before, 1)
+        XCTAssertEqual(first.after, 0)
+        let last = try await open(path((0...10).map { rec(0, Double($0) * 100, Double($0) * 10) } + [end]))
+        XCTAssertEqual(last.before, 1)
+        XCTAssertEqual(last.after, 0)
+    }
+
+    func testARoundTripsGPSNoteReadsEveryLeg() throws {
+        func route(_ from: String, _ to: String) throws -> DriveRoute {
+            try JSON.decoder().decode(DriveRoute.self, from: Data(#"{"ID":"d","StartedAt":"\#(from)","EndedAt":"\#(to)","StartLat":1,"StartLon":1,"EndLat":1,"EndLon":1}"#.utf8))
+        }
+        func leg(_ from: String, _ to: String) throws -> DriveDetailModel.Leg {
+            let l = ActivityLeg(id: from, startedAt: JSON.parseDate(from)!, endedAt: JSON.parseDate(to)!, distanceMi: 1, parkedMinAfter: nil)
+            return DriveDetailModel.Leg(leg: l, route: try route(from, to), samples: nil)
+        }
+        let legs = [try leg("2026-01-01T10:00:00Z", "2026-01-01T10:10:00Z"), try leg("2026-01-01T11:00:00Z", "2026-01-01T11:10:00Z")]
+        let span = try XCTUnwrap(LimitedGPS.span(drive: legs[0].route, legs: legs))
+        XCTAssertEqual(span.from, JSON.parseDate("2026-01-01T10:00:00Z"))
+        XCTAssertEqual(span.to, JSON.parseDate("2026-01-01T11:10:00Z"))
+        XCTAssertEqual(LimitedGPS.span(drive: legs[1].route, legs: [])?.from, JSON.parseDate("2026-01-01T11:00:00Z"))
+    }
+
+    func testALimitTheServerDoesNotSendKeepsTheWebsDefault() throws {
+        let cfg = try JSON.decoder().decode(MapsConfig.self, from: Data(#"{"features":{"design_preview":["gap_dim"]},"gps":{"missing_pct":0.9}}"#.utf8))
+        XCTAssertEqual(cfg.gps?.missingPct, 0.9)
+        XCTAssertEqual(cfg.gps?.staleSec, 300)
+        XCTAssertEqual(cfg.gps?.jumpCount, 2)
+        XCTAssertEqual(cfg.features?.designPreview, ["gap_dim"])
+    }
+
     // MARK: The start pin
 
     func testAPinOnTheFirstRecordedPlaceDoesNotTakeItsTime() throws {
@@ -242,6 +308,13 @@ private struct HoleRouter: RouteSnapSource {
         let mid = C(lat: a.lat + north / 111_195, lon: (a.lon + b.lon) / 2)
         return ValhallaRouteResponse(trip: .init(legs: [.init(shape: encode6([C(lat: a.lat, lon: a.lon), mid, C(lat: b.lat, lon: b.lon)]))]))
     }
+}
+
+/// Both services down.
+private struct NoMatcher: RouteSnapSource {
+    struct Down: Error {}
+    func valhallaTrace(_ body: ValhallaTraceRequest) async throws -> ValhallaTraceResponse { throw Down() }
+    func valhallaRoute(_ body: ValhallaRouteRequest) async throws -> ValhallaRouteResponse { throw Down() }
 }
 
 private func encode6(_ pts: [C]) -> String {

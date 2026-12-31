@@ -2,7 +2,7 @@ import MapLibre
 import SwiftUI
 
 /// One drive's route on the map, as the web draws it: the recorded trace snapped to roads through our own Valhalla,
-/// coloured by speed (mph buckets) over a faint glow, routed gaps solid and unknown ones dashed, with start and end
+/// coloured by speed (mph buckets) over a faint glow, filled holes drawn as the recorded line and open ones dashed (faded in their lane on a round trip), with start and end
 /// pins and a speed legend, over our basemap. The recorded line shows at once and is replaced when the snapped one
 /// arrives; without samples it's the stored route, without that the ends. The drive and its samples come from the
 /// screen (DriveDetailModel, shared with the timeline), held in memory while it is open. No location services.
@@ -57,8 +57,8 @@ struct DriveRouteMap: View {
     }
 
     private var limitedGPS: Bool {
-        guard case .loaded(let d, let samples?) = phase, let from = d.startedAt, let to = d.endedAt else { return false }
-        return LimitedGPS.shows(samples: samples, from: from, to: to, filledShare: drawing?.filledShare ?? 0, thresholds: state.gpsThresholds)
+        guard case .loaded(let d, let samples?) = phase, let span = LimitedGPS.span(drive: d, legs: legs) else { return false }
+        return LimitedGPS.shows(samples: samples, from: span.from, to: span.to, filledShare: drawing?.filledShare ?? 0, thresholds: state.gpsThresholds)
     }
 
     private var mapCard: some View {
@@ -174,12 +174,16 @@ struct DriveRouteMap: View {
         var current = parts.map(RouteSnap.raw)
         let recorded = parts.map(\.points)
         drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
+        var snappedAny = false
         for (i, part) in parts.enumerated() {
             guard let snapped = await RouteSnap.snap(part, source: client) else { continue }
             if Task.isCancelled { return }
             current[i] = snapped
-            drawing = RouteSnap.loopDrawing(RouteSnap.fillFromOtherWay(current, recorded: recorded), of: path, halves: parts)
+            snappedAny = true
+            drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
         }
+        // A way lends its road only once both are matched: until then a way's line says nothing about what it did not record.
+        if snappedAny { drawing = RouteSnap.loopDrawing(RouteSnap.fillFromOtherWay(current, recorded: recorded), of: path, halves: parts) }
     }
 
     /// A round trip: each leg's own line (its samples, snapped), joined, with a "Parked N min" label where the truck stopped.
@@ -935,7 +939,7 @@ struct RouteMapView: UIViewRepresentable {
                     casing.lineJoin = NSExpression(forConstantValue: "round")
                     if let lowest { style.insertLayer(casing, below: lowest) } else { layers.append(casing) }
                 }
-                // The glow: the same gradient, wider and fainter, under the line (not under a stretch the router guessed).
+                // The glow: the same gradient, wider and fainter, under the line.
                 if let g = look.glow {
                     let glow = MLNLineStyleLayer(identifier: "\(RouteMapView.sourceID)-run-glow-\(i)", source: source)
                     style_(glow, width: g.width, opacity: g.opacity)
