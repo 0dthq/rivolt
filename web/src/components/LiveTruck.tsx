@@ -180,7 +180,7 @@ export function LiveTruck({ model, state: s, charging, small = false }: { model:
         </div>
       )}
       <div className="mt-2 text-center">
-        {allShut ? <ClosureNote state={s} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>}
+        {allShut ? <ClosureNote state={s} model={model} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>}
       </div>
     </div>
   );

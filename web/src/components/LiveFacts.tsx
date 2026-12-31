@@ -69,8 +69,8 @@ export function ChargerWarning({ warning, className = "" }: { warning: { id: str
 }
 
 // The status line first: quiet green when everything is shut, amber when something is open or unlocked.
-export function ClosureNote({ state }: { state: VehicleState }) {
-  const line = closureLine(state);
+export function ClosureNote({ state, model }: { state: VehicleState; model?: string | null }) {
+  const line = closureLine(state, model);
   if (!line) return null;
   return (
     <p data-testid="live-closures" className={`text-lg font-semibold ${line === ALL_SHUT ? "text-emerald-200" : "text-amber-300"}`}>

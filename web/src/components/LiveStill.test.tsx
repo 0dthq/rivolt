@@ -95,6 +95,12 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate, tailgate closed · Locked");
   });
 
+  it("says all closed on an R1S whatever it sends for a tonneau", () => {
+    show({ closures_unreported: [], locked: true, closures_complete: true, tonneau_closed: false, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
+    expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
+    expect(screen.queryByTestId("live-problems")).toBeNull();
+  });
+
   it("keeps the frunk's name clear of the charging bolt", () => {
     show({ closures_unreported: [], locked: true, frunk_closed: false }, <p>session</p>);
     const name = screen.getByTestId("live-open-names").querySelector("text")!;
