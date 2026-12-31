@@ -64,10 +64,19 @@ describe("/signup?from=app", () => {
     expect(screen.queryByText("or with your email")).toBeNull();
     expect(screen.queryByRole("link", { name: "Try a sample truck" })).toBeNull();
     expect(loginLinks()).toBe(0);
-    // Someone who has an account already: back to the app's sign-in page, or, with no page before this one, the words.
-    expect(screen.getByText(/Already have an account\?.*Close this page and tap “Sign in” in the app/)).toBeTruthy();
-    cleanup();
+  });
+
+  it("someone with an account goes back to the app's sign-in page, and never to another page that linked here", async () => {
+    const referrer = vi.spyOn(document, "referrer", "get");
     vi.spyOn(window.history, "length", "get").mockReturnValue(2);
+    for (const other of ["", "https://evil.example/api/auth/app/start", `${window.location.origin}/`]) {
+      referrer.mockReturnValue(other);
+      await mount("/signup?from=app");
+      expect(await screen.findByText(/Already have an account\?.*Close this page and tap “Sign in” in the app/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
+      cleanup();
+    }
+    referrer.mockReturnValue(`${window.location.origin}/api/auth/app/start?code_challenge=x&code_challenge_method=S256`);
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     await mount("/signup?from=app");
     fireEvent.click(await screen.findByRole("button", { name: "Back to sign in" }));

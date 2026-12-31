@@ -382,7 +382,7 @@ type appProviderChoice struct {
 // appChoose is what the app's sign-in page shows.
 type appChoose struct {
 	Providers []appProviderChoice
-	// CreateHref opens the sign-up form for a new person; "" while sign-ups are closed or the form isn't served here.
+	// CreateHref opens the sign-up form for a new person; "" while sign-ups are closed, the form isn't served here or there is no Email sign-in.
 	CreateHref string
 	// Also names the providers above whose sign-in creates the account ("Apple, GitHub or Google"): all but Email, which only signs in.
 	Also string
@@ -393,17 +393,20 @@ type appChoose struct {
 func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
 	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps))}
 	var also []string
+	email := false
 	for _, p := range ps {
 		c.Providers = append(c.Providers, appProviderChoice{
 			Name: p.DisplayName,
 			Href: p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
 		})
-		if p.Name != "hydra" {
+		if p.Name == "hydra" {
+			email = true
+		} else {
 			also = append(also, p.DisplayName)
 		}
 	}
-	// The same condition as the /api/signup routes.
-	if d.SignupRequests != nil && !signupgate.Disabled() {
+	// The same condition as the /api/signup routes, and only with Email sign-in: without it an account made by email has no way back in.
+	if email && d.SignupRequests != nil && !signupgate.Disabled() {
 		c.CreateHref = "/signup?from=" + signupsource.FromApp
 		if n := len(also); n > 1 {
 			also = []string{strings.Join(also[:n-1], ", ") + " or " + also[n-1]}

@@ -50,9 +50,18 @@ function TermsBox({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean
 }
 
 // The page before /signup?from=app in the app's sheet is its sign-in page; its address needs the app's own challenge, so the way back is the
-// browser's. Opened on its own (no page before it), the words alone say what to do.
+// browser's. Only when that page is the one before: any other site can link here, and a Rivolt button must not lead back to it.
+function cameFromAppSignIn(): boolean {
+  try {
+    const u = new URL(document.referrer);
+    return u.origin === window.location.origin && u.pathname === "/api/auth/app/start";
+  } catch {
+    return false; // no referrer
+  }
+}
+
 function BackToSignIn() {
-  if (window.history.length < 2) return <>Close this page and tap “Sign in” in the app.</>;
+  if (!cameFromAppSignIn()) return <>Close this page and tap “Sign in” in the app.</>;
   return (
     <button type="button" onClick={() => window.history.back()} className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
       Back to sign in

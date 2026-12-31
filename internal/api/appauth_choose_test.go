@@ -96,6 +96,12 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 	if got := appChooseData(Deps{}, email).only(); got != "/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
 		t.Errorf("one provider, no sign-ups: %q", got)
 	}
+	if got := appChooseData(open, chooseProviders[1:2]).only(); got != "/api/auth/oidc/google/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
+		t.Errorf("only Google, sign-ups open: %q, want straight to Google", got)
+	}
+	if got := appChooseData(open, chooseProviders[:2]).CreateHref; got != "" {
+		t.Errorf("no Email sign-in: offers an account by email (%q) that could not sign in again", got)
+	}
 	if got := appChooseData(Deps{}, chooseProviders).only(); got != "" {
 		t.Errorf("three providers: skipped to %q", got)
 	}
