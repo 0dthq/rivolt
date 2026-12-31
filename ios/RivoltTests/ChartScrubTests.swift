@@ -46,6 +46,9 @@ final class ChartScrubTests: XCTestCase {
         XCTAssertTrue(ChartScrub.isSideways(CGPoint(x: 300, y: 100)))
         XCTAssertTrue(ChartScrub.isSideways(CGPoint(x: -300, y: 100)))
         XCTAssertFalse(ChartScrub.isSideways(CGPoint(x: 100, y: -300)))
+        // Either side of the diagonal, and on it.
+        XCTAssertTrue(ChartScrub.isSideways(CGPoint(x: -110, y: -100)))
+        XCTAssertFalse(ChartScrub.isSideways(CGPoint(x: -100, y: -110)))
         XCTAssertFalse(ChartScrub.isSideways(CGPoint(x: 100, y: 100)))
     }
 
