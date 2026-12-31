@@ -150,12 +150,16 @@ func (a *passwordResetAPI) mailWayIn(ctx context.Context, addr, from string) err
 	return a.Mail.Send(ctx, resetMail(a.BaseURL, addr, from, token))
 }
 
-func resetMail(baseURL, to, from, token string) email.Message {
-	link := baseURL + "/reset-password"
+// resetPage is the page that asks for the mail; with #token it sets the password.
+func resetPage(baseURL, from string) string {
 	if from == "app" { // the one word the pages know (signupLink)
-		link += "?from=app"
+		return baseURL + "/reset-password?from=app"
 	}
-	link += "#" + token
+	return baseURL + "/reset-password"
+}
+
+func resetMail(baseURL, to, from, token string) email.Message {
+	link := resetPage(baseURL, from) + "#" + token
 	const subject = "Reset your Rivolt password"
 	text := "Hi,\n\n" +
 		"Someone, probably you, asked to reset the password of your Rivolt account.\n\n" +

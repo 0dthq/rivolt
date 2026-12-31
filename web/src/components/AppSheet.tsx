@@ -1,5 +1,7 @@
-import { useId, useState, type InputHTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import Logo from "./Logo";
+import { Icon, doneIcon, ruleOpenIcon } from "../icons";
+import { passwordRules } from "../lib/signupForm";
 import { APP_EMAIL_SIGNIN, APP_EMAIL_SIGNUP, appNav, backToAppSignIn, rememberAppSheet, useLeaving } from "../lib/appSheet";
 import "../styles/app-sheet.css";
 
@@ -93,6 +95,49 @@ export function AppPassword({ label, value, onChange, error, autoComplete, shown
       {error && <p role="alert" id={`${id}-e`} className="as-bad">{error}</p>}
     </div>
   );
+}
+
+// A new password, twice, with its rules. onChange gets it once both fields hold the same good one, "" until then.
+export function AppNewPassword({ onChange }: { onChange: (password: string) => void }) {
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [shown, setShown] = useState(false);
+  const type = (p: string, a: string) => {
+    setPassword(p);
+    setAgain(a);
+    onChange(p === a && passwordRules.every((r) => r.test(p)) ? p : "");
+  };
+  return (
+    <>
+      <AppPassword label="Password" autoComplete="new-password" value={password} shown={shown} onShow={() => setShown(!shown)} onChange={(v) => type(v, again)} />
+      <ul className="as-rules">
+        {passwordRules.map((r) => {
+          const ok = r.test(password);
+          return (
+            <li key={r.id} data-ok={ok}>
+              <Icon svg={ok ? doneIcon : ruleOpenIcon} label={ok ? "Met:" : "Not met:"} />
+              {r.label}
+            </li>
+          );
+        })}
+      </ul>
+      <AppPassword label="Password again" autoComplete="new-password" value={again} shown={shown} onChange={(v) => type(password, v)}
+        error={again.length > 0 && !password.startsWith(again) ? "The two passwords don't match." : null} />
+    </>
+  );
+}
+
+// The next step's heading takes the focus, so a screen reader says where the person is now. Not on the first one.
+export function useStepFocus(step: string) {
+  const before = useRef(step);
+  useEffect(() => {
+    const first = before.current === "checking" || before.current === step;
+    before.current = step;
+    if (first) return;
+    const h = document.querySelector<HTMLElement>(".as h1");
+    h?.setAttribute("tabindex", "-1");
+    h?.focus();
+  }, [step]);
 }
 
 export function AppButton({ busy = false, busyText, children, disabled }: { busy?: boolean; busyText: string; children: ReactNode; disabled?: boolean }) {

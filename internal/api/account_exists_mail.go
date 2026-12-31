@@ -51,7 +51,7 @@ func accountExistsMail(baseURL, to, from string, way signInWay) email.Message {
 	how := start + " the way you did before."
 	switch way {
 	case signInPassword:
-		how = start + " with this email address and your password.\n\nForgot your password? Write to support@rivolt.dev and we'll help you back in."
+		how = start + " with this email address and your password.\n\nForgot your password? Set a new one:\n\n    " + resetPage(baseURL, from)
 	case signInProvider:
 		how = start + " the way you did before: with Google, GitHub or Apple. Your account has no password."
 	}

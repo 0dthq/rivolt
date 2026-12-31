@@ -119,6 +119,22 @@ describe("the email form across a restart or reload", () => {
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("hunter2");
   });
 
+  it("offers Forgot password? where the server can mail the link, and not in a sign-in that confirms an action", async () => {
+    const link = () => screen.queryByRole("link", { name: "Forgot password?" })?.getAttribute("href");
+    for (const [app, over, want] of [
+      ["", { password_reset: true }, "/reset-password"],
+      ["1", { password_reset: true }, "/reset-password?from=app"],
+      ["", {}, undefined],
+      ["", { password_reset: true, fresh: true }, undefined],
+    ] as const) {
+      window.sessionStorage.setItem("rivolt.signin.app", app);
+      form(over);
+      await screen.findByLabelText(/password/i);
+      expect(link()).toBe(want);
+      cleanup();
+    }
+  });
+
   it("opened from the app's email page it is that page's Sign in side, for Rivolt's own sign-in only", async () => {
     form();
     await screen.findByLabelText(/password/i);

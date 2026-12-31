@@ -222,8 +222,8 @@ func TestAccountExistsMailText(t *testing.T) {
 		want       []string
 		not        []string
 	}{
-		{"password, app", "app", signInPassword, []string{"Open the Rivolt app and sign in with this email address and your password.", "support@rivolt.dev"}, []string{"https://", "Google"}},
-		{"password, website", "", signInPassword, []string{"Sign in at https://rivolt.test/login with this email address and your password.", "support@rivolt.dev"}, []string{"Google"}},
+		{"password, app", "app", signInPassword, []string{"Open the Rivolt app and sign in with this email address and your password.", "https://rivolt.test/reset-password?from=app"}, []string{"/login", "Google"}},
+		{"password, website", "", signInPassword, []string{"Sign in at https://rivolt.test/login with this email address and your password.", "https://rivolt.test/reset-password\n"}, []string{"Google"}},
 		{"no password", "app", signInProvider, []string{"Open the Rivolt app and sign in the way you did before: with Google, GitHub or Apple.", "has no password"}, []string{"Forgot"}},
 		{"unknown", "", signInUnknown, []string{"Sign in at https://rivolt.test/login the way you did before."}, []string{"has no password", "Forgot"}},
 	} {

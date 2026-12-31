@@ -29,6 +29,7 @@ type LoginMeta = {
   login_hint?: string;
   passkeys: boolean;
   fresh: boolean;
+  passwordReset: boolean;
 };
 
 // Hydra "skip" responses bypass the form: a remembered prior login
@@ -78,6 +79,7 @@ export default function HydraLoginPage() {
           login_hint: m.login_hint,
           passkeys: m.passkeys === true,
           fresh: m.fresh === true,
+          passwordReset: m.password_reset === true && m.fresh !== true, // confirming an action: a reset would sign everything out
         });
         // The hint wins; otherwise what was typed before this form was restarted or reloaded (never the password).
         const remembered = readSigninEmail();
@@ -174,6 +176,9 @@ export default function HydraLoginPage() {
             <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
               onChange={(v) => { setPassword(v); setFormError(null); }} />
             <AppButton busy={submitting} busyText="Signing in…">Sign in</AppButton>
+            {meta.passwordReset && (
+              <p className="as-note"><a href="/reset-password?from=app" className="as-link">Forgot password?</a></p>
+            )}
             {passkeyOffered && (
               <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
             )}
@@ -267,6 +272,11 @@ export default function HydraLoginPage() {
               >
                 Use a passkey
               </button>
+            )}
+            {meta.passwordReset && (
+              <a href="/reset-password" className="self-center py-1 text-sm text-neutral-400 underline underline-offset-2 hover:text-neutral-200">
+                Forgot password?
+              </a>
             )}
           </form>
         )}

@@ -52,6 +52,7 @@ const LeaseCalculatorPage = lazy(() => import("./pages/LeaseCalculatorPage"));
 const ChargingCostPage = lazy(() => import("./pages/ChargingCostPage"));
 const HydraLoginPage = lazy(pageLoaders.hydraLogin);
 const SignupPage = lazy(pageLoaders.signup);
+const PasswordResetPage = lazy(pageLoaders.passwordReset);
 const OnboardingPage = lazy(pageLoaders.onboarding);
 const NotFoundPage = lazy(pageLoaders.notFound);
 const LandingPage = lazy(pageLoaders.landing);
@@ -158,6 +159,7 @@ export default function App() {
         no API calls before the user is identified.
       */}
       <Route path="auth/hydra/login" element={<HydraLoginPage />} />
+      <Route path="reset-password" element={<PasswordResetPage />} />
       <Route path="signup" element={<SignupPage />} />
       <Route path="signup/full" element={<SignupPage />} />
       <Route path="onboarding" element={<OnboardingPage />} />
