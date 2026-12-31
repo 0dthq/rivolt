@@ -33,7 +33,7 @@ test("live page, live_v2 on while charging: the graph and the pack temperature",
   await page.goto("/live");
   const graph = page.getByTestId("live-charge-graph");
   await expect(graph).toBeVisible();
-  await expect(page.getByTestId("live-pack-temp")).toContainText("Pack");
+  await expect(page.getByTestId("live-pack-temp")).toContainText("Battery temperature");
   await expect(page.getByTestId("live-pack-temp")).toContainText("°");
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });

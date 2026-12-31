@@ -299,6 +299,11 @@ export type LiveSession = {
   kilometers_charged_per_hour: number;
   range_added_km: number;
   total_charged_energy_kwh: number;
+  // Where the charger's energy went so far (the truck's own breakdown; absent or 0 without one).
+  pack_kwh?: number;
+  thermal_kwh?: number;
+  outlets_kwh?: number;
+  system_kwh?: number;
   soc_pct: number;
   current_price: string;
   current_currency: string;
@@ -317,6 +322,8 @@ export type LiveSession = {
 import type { ChargingSchedule } from "./chargingSchedule";
 
 export type VehicleState = {
+  // "present" while a trailer connector is in.
+  trailer_state?: string;
   at: string;
   vehicle_id: string;
   battery_level_pct: number;
@@ -341,6 +348,10 @@ export type VehicleState = {
   liftgate_closed: boolean;
   tailgate_closed: boolean;
   tonneau_closed: boolean;
+  // Every door, closure and lock this model has was reported.
+  closures_complete?: boolean;
+  // One bit per door, closure and lock that last said open or unlocked (internal/rivian/closures.go).
+  closures_open?: number;
   // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
   closures_unreported?: string[];
   cabin_temp_c: number;
@@ -852,7 +863,14 @@ export type LiveDrive = {
   energy_used_kwh: number;
   mi_per_kwh: number;
   pack_kwh: number;
+  // Worked out by the server, omitted when unknown: the cost at the home rate, and the drive in equal pieces.
+  estimated_cost?: number;
+  estimated_currency?: string;
+  efficiency?: { mi?: DrivePieces; km?: DrivePieces };
 };
+
+// size is a piece's length in the unit; values the distance per kWh of each, null where there is no reading.
+export type DrivePieces = { size: number; values: (number | null)[] };
 
 export type Sample = {
   VehicleID: string;

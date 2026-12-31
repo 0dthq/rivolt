@@ -1,50 +1,24 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type Sample } from "../lib/api";
 import { forVehicle } from "../lib/vehicleSamples";
 import { usePreferences } from "../lib/preferences";
-import { destinationLine, destinationRoute, type LiveDestination } from "../lib/liveDestination";
+import { destinationLine, destinationRoute } from "../lib/liveDestination";
+import { useLiveDestination } from "./useLiveDestination";
 
 const LiveDriveMap = lazy(() => import("../map/LiveDriveMap").then((m) => ({ default: m.LiveDriveMap })));
 
 // The drive in progress on a map (design_preview "live_v2"): the trail since the drive started, from the stored samples (no Rivian call), and
 // the truck at its latest fix. Refreshed every 20 s while the tab is visible (React Query pauses an interval in a hidden tab).
 export const LIVE_TRAIL_REFRESH_MS = 20_000;
-// The destination (design_preview "live_destination") is asked for on the live cadence, only while this drive is on screen and the tab is
-// visible (React Query pauses an interval in a hidden tab); the server allows 30 a minute.
-export const LIVE_DESTINATION_REFRESH_MS = 5_000;
-
-// Account and vehicle pairs whose destination answered 404 (the feature is off for the account): not asked again this session, wherever the
-// card is mounted. The user is part of the key, so another sign-in in the same tab asks again.
-const destinationOff = new Set<string>();
-
 // The destination follows the endpoint's own answer, not a design key: a 404 means off and renders nothing. With requireDest the map is only
 // drawn once a trip is known (the classic Live card has no map of its own). onShown tells the card around whether the map is on screen.
 // Without startedAt there is no open drive record yet (the first seconds of a drive, or a source that never opens one): the map shows the
 // truck's fix and the destination, with no trail.
 export function LiveDriveTrail({ vehicleId, startedAt, lat, lon, requireDest, onShown }: { vehicleId: string; startedAt?: string; lat?: number; lon?: number; requireDest?: boolean; onShown?: (shown: boolean) => void }) {
   const startedMs = startedAt ? new Date(startedAt).getTime() : NaN;
-  const offKey = `${useQueryClient().getQueryData<{ user_id?: string } | null>(["auth", "me"])?.user_id ?? ""}:${vehicleId}`;
-  const [failed, setFailed] = useState(0);
   const { distanceUnit } = usePreferences();
-  // 204 (no trip) clears it; the first 404 means the feature is off for this account, and the asking stops. Nothing is kept once it is
-  // off screen (gcTime 0) and the answer is never logged.
-  const destQuery = useQuery<LiveDestination | null | "off">({
-    queryKey: ["live-destination", vehicleId],
-    enabled: !destinationOff.has(offKey),
-    queryFn: () =>
-      backend.liveDestination(vehicleId).then(
-        (r) => { setFailed(0); if (r === "off") destinationOff.add(offKey); return r; },
-        (e) => { setFailed((n) => n + 1); throw e; },
-      ),
-    refetchInterval: (q) => (q.state.data === "off" ? false : LIVE_DESTINATION_REFRESH_MS),
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    retry: false,
-    gcTime: 0,
-  });
-  // A failed read (503) keeps the last answer on screen, but not for long: after three in a row the trip is dropped until a read lands.
-  const dest = destQuery.data && destQuery.data !== "off" && failed < 3 ? destQuery.data : null;
+  const dest = useLiveDestination(vehicleId);
   const shown = !requireDest || dest != null;
   // The trail is only fetched when the map will draw (the classic card with no trip draws nothing).
   const samples = useQuery<Sample[]>({
