@@ -226,8 +226,7 @@ private struct TickRow<Label: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 3 * Theme.unit) {
-                Image(systemName: mark == .on ? "checkmark.square.fill" : mark == .some ? "minus.square.fill" : "square")
-                    .font(Theme.sans(ThemeTokens.typeTitle, .regular, relativeTo: .title3))
+                AppIconView(mark == .on ? .checkboxOn : mark == .some ? .checkboxMixed : .checkboxOff, size: ThemeTokens.typeTitle * 1.2, relativeTo: .title3)
                     .foregroundStyle(mark == .off ? Theme.textSecondary : Theme.accent)
                     .opacity(isEnabled ? 1 : 0.4)
                 label

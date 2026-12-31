@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ios.yml runs at most five Macs, repo-wide: every macOS job waits in one of five concurrency groups ("lanes") that keep every waiting job
 # (`queue: max`). A lane named per run, or without the queue, would let GitHub cancel a waiting job or run more than five.
+# And a run is exactly five macOS jobs, one per lane, so no job of a run waits for another of the same run.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 yq -o=json '.' .github/workflows/ios.yml | python3 -I -c '
@@ -30,6 +31,7 @@ for g, members in sorted(lanes.items()):
     print(g.rsplit("-", 1)[-1], members)
     if "?" in g: bad.append(f"{g}: a matrix entry without a lane")
     if "run_id" in g: bad.append(f"{g}: a lane is shared by all runs, not named per run")
+    if len(members) != 1: bad.append(f"{g}: {members} wait for each other in one run; a job does more as steps, not as a second job")
 if len(lanes) != 5: bad.append(f"{len(lanes)} lanes, want 5")
 sys.exit("\n".join(bad) if bad else 0)
 '

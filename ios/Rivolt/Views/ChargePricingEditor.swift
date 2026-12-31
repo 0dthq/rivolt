@@ -72,7 +72,7 @@ struct ChargePricingEditor: View {
                 // The number pad has no return key. Up here, not in a bar over the keyboard: that bar covered Save price and took its taps.
                 if focus != nil {
                     ToolbarItem(placement: .primaryAction) {
-                        Button { focus = nil } label: { Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down") }
+                        Button { focus = nil } label: { Label { Text("Hide keyboard") } icon: { AppIconView(.hideKeyboard, size: 20) } }
                             .labelStyle(.iconOnly).tint(Theme.accent)
                             .accessibilityIdentifier("hide-keyboard")
                     }
@@ -243,7 +243,7 @@ struct ChargePricingEditor: View {
 
     @ViewBuilder private var status: some View {
         if case .failed(let e) = model.saveState {
-            Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
+            Label { Text(e.message) } icon: { AppIconView(.warning, size: 20) }.themeText(.value, color: Theme.estimate)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("pricing-error")
         }

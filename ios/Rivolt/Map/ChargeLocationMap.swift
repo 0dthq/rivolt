@@ -308,11 +308,9 @@ struct ChargeMapView: UIViewRepresentable {
                 UIColor(Theme.chargePinInk).setStroke()
                 path.lineWidth = 2
                 path.stroke()
-                let config = UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
-                if let bolt = UIImage(systemName: "bolt.fill", withConfiguration: config)?
-                    .withTintColor(UIColor(Theme.chargePinInk), renderingMode: .alwaysOriginal) {
-                    bolt.draw(at: CGPoint(x: (side - bolt.size.width) / 2, y: (side - bolt.size.height) / 2))
-                }
+                let mark: CGFloat = 14
+                AppIcon.chargerPin.uiImage(on: true, tint: UIColor(Theme.chargePinInk))?
+                    .draw(in: CGRect(x: (side - mark) / 2, y: (side - mark) / 2, width: mark, height: mark))
             }
         }
     }

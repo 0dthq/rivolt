@@ -48,13 +48,25 @@ class T(unittest.TestCase):
             with self.assertRaises(r.Unsupported):
                 r.subst("${{ %s }}" % bad, ctx)
 
+    def test_step_conditions(self):
+        env = {"UNIT": "true"}
+        alive = "${{ !cancelled() && steps.sim.outcome == 'success' && env.UNIT == 'true' }}"
+        self.assertTrue(r.wanted(alive, env, "an earlier step", True))     # a red step before does not stop it
+        self.assertFalse(r.wanted(alive, {"UNIT": "false"}, None, True))
+        self.assertFalse(r.wanted(alive, env, None, False))
+        self.assertTrue(r.wanted("env.UNIT == 'true'", env, None, True))
+        self.assertFalse(r.wanted("env.UNIT == 'true'", env, "an earlier step", True))
+        for bad in ("failure()", "success() || failure()", "github.ref == 'x'"):
+            with self.assertRaises(r.Unsupported):
+                r.wanted(bad, env, None, True)
+
     def test_real_workflow_check_names(self):
         import shutil
         if not shutil.which("yq"):
             self.skipTest("no yq")
         w = json.loads(subprocess.check_output(["yq", "-o=json", ".", os.path.join(ROOT, ".github/workflows/ios.yml")]))
         names = [c[0] for c in r.checks(w)]
-        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)"):
+        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (data)", "ui-tests (trips)", "ui-tests (rest)"):
             self.assertIn(n, names)
         self.assertNotIn("tools", names)
         self.assertNotIn("screenshots", names)
@@ -127,6 +139,13 @@ class T(unittest.TestCase):
                       [{"name": "x", "uses": "evil/action@v1"}]):
             with self.assertRaises(r.Unsupported):
                 self.go(wf(steps))
+
+    def test_the_status_counts_unit_and_ui_tests(self):
+        one = '{"passedTests":%d,"failedTests":%d,"skippedTests":0,"totalTestCount":%d}'
+        steps = [{"name": "unit", "run": "echo '%s' > \"$RUNNER_TEMP/unit-summary.json\"" % (one % (4, 1, 5))},
+                 {"name": "ui", "run": "echo '%s' > \"$RUNNER_TEMP/summary.json\"" % (one % (3, 0, 3))}]
+        _, res = self.go(wf(steps))
+        self.assertEqual((res["passedTests"], res["failedTests"], res["totalTestCount"]), (7, 1, 8))
 
     def test_build_cache_steps_are_skipped(self):
         marker = os.path.join(self.tmp, "ran")
@@ -208,9 +227,9 @@ elif a[:2] == ["simctl", "delete"]:
         return open(self.log).read().splitlines() if os.path.exists(self.log) else []
 
     def test_creates_a_new_device_of_the_same_type_and_runtime(self):
-        new, was = REAL_FRESH("11111111-1111-1111-1111-111111111111", "ui-tests (plan)", self.env)
+        new, was = REAL_FRESH("11111111-1111-1111-1111-111111111111", "ui-tests (data)", self.env)
         self.assertEqual((new, was), ("44444444-4444-4444-4444-444444444444", "iPhone 17"))
-        self.assertIn(f"simctl create rivolt-ci-local-{os.getpid()}-ui-tests-plan com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
+        self.assertIn(f"simctl create rivolt-ci-local-{os.getpid()}-ui-tests-data com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
                       "com.apple.CoreSimulator.SimRuntime.iOS-27-2", self.calls())
         self.assertTrue(REAL_DELETE(new, self.env))
         self.assertIn(f"simctl shutdown {new}", self.calls())
@@ -300,6 +319,30 @@ class RealWorkflow(unittest.TestCase):
     """Every step of every check of the real ios.yml is one this runner reproduces (the step commands themselves are not run). A workflow step it does not
     know would post local/<job>=error for every job, and queued jobs would lose the local run."""
 
+    def test_a_red_unit_step_does_not_stop_the_ui_tests(self):
+        if not shutil.which("yq"):
+            self.skipTest("yq is not installed")
+        wf_ = json.loads(subprocess.run(["yq", "-o=json", ".", os.path.join(ROOT, ".github", "workflows", "ios.yml")], capture_output=True, text=True, check=True).stdout)
+        tmp = tempfile.mkdtemp()
+        ran = []
+
+        def step(script, cwd, env, log, timeout):
+            ran.append(script)
+            with open(env["GITHUB_OUTPUT"], "a") as f:
+                f.write("udid=11111111-1111-1111-1111-111111111111\n")
+            return 65 if "xcodebuild test " in script else 0
+        saved = r.run_step, r.fresh_simulator
+        r.run_step, r.fresh_simulator = step, lambda udid, label, env: ("NEW", "iPhone 17")
+        self.addCleanup(lambda: (setattr(r, "run_step", saved[0]), setattr(r, "fresh_simulator", saved[1])))
+        _, _, job, entry = next(c for c in r.checks(wf_) if c[0] == "build-test")
+        out = os.path.join(tmp, "out")
+        open(out, "w").close()
+        env = {k: str(v) for k, v in job["env"].items()}
+        failed = r.run_steps(job, {"matrix": {}, "runner": {"temp": tmp}, "steps": {}}, {**env, "GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", "build-test", {}, [])
+        self.assertEqual(failed, "Unit tests and the Now card renders")
+        self.assertTrue(any("ios-ci.sh ui-tests" in s for s in ran), "the UI tests did not run")
+        self.assertTrue(any("ui-summary" in s for s in ran), "the UI summary did not run")
+
     def test_every_check_of_ios_yml_can_be_walked(self):
         if not shutil.which("yq"):
             self.skipTest("yq is not installed")
@@ -321,13 +364,15 @@ class RealWorkflow(unittest.TestCase):
             open(out, "w").close()
             ctx = {"matrix": entry or {}, "runner": {"temp": tmp}, "steps": {}}
             del ran[:]
-            failed = r.run_steps(job, ctx, {"GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", name, {}, [])
+            env = {k: r.subst(str(v), {"matrix": entry or {}}) for k, v in (job.get("env") or {}).items()}
+            failed = r.run_steps(job, ctx, {**env, "GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", name, {}, [])
             self.assertIsNone(failed, name)
-            if "ui-tests" in name:
-                self.assertTrue(any("ui-summary" in s for s in ran), name + ": the summary step did not run")
+            if name == "build-test" or name.startswith("ui-tests"):
+                self.assertTrue(any("ui-summary" in s for s in ran), name + ": the UI summary step did not run")
+                self.assertEqual(any("xcodebuild test" in s for s in ran), name == "build-test", name + ": the unit tests")
             names.append(name)
         self.assertIn("build-test", names)
-        self.assertIn("ui-tests (plan)", names)
+        self.assertIn("ui-tests (data)", names)
 
 
 class DiffBusy(unittest.TestCase):
@@ -385,7 +430,7 @@ class PendingStatuses(unittest.TestCase):
         # the fake runner: "list" prints the checks, "run" ends per RESULTS (check=rc) and writes a result file
         open(os.path.join(t, "scr", "ios_ci_local_run.py"), "w").write(
             "import sys, json, os\n"
-            "if sys.argv[1] == 'list':\n    print('build-test'); print('ui-tests (plan)'); print('ui-tests (rest)')\n"
+            "if sys.argv[1] == 'list':\n    print('build-test'); print('ui-tests (data)'); print('ui-tests (rest)')\n"
             "else:\n"
             "    check = sys.argv[3]; res = sys.argv[sys.argv.index('--result') + 1]\n"
             "    if os.environ.get('HANG') == check:\n        os.kill(os.getppid(), 15); import time; time.sleep(5)\n"
@@ -431,32 +476,32 @@ class PendingStatuses(unittest.TestCase):
 
     def test_pending_first_then_terminal(self):
         log = self.run_script()
-        self.assertEqual([" ".join(l[:-1]) for l in log[:3]], ["local/build-test", "local/ui-tests (plan)", "local/ui-tests (rest)"])
+        self.assertEqual([" ".join(l[:-1]) for l in log[:3]], ["local/build-test", "local/ui-tests (data)", "local/ui-tests (rest)"])
         self.assertEqual([l[-1] for l in log[:3]], ["pending"] * 3)
-        for c in ("build-test", "ui-tests (plan)", "ui-tests (rest)"):
+        for c in ("build-test", "ui-tests (data)", "ui-tests (rest)"):
             self.assertEqual(self.states(log, c), ["pending", "success"])
 
     def test_only_limits_the_pending_set(self):
         log = self.run_script(extra=["--only", "build-test"])
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+        self.assertEqual(self.states(log, "ui-tests (data)"), [])
 
     def test_cannot_run_is_error_not_pending(self):
-        log = self.run_script(results="ui-tests (plan)=2;ui-tests (rest)=1")
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        log = self.run_script(results="ui-tests (data)=2;ui-tests (rest)=1")
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "failure"])
 
     def test_interrupt_resolves_pending_to_error(self):
-        log = self.run_script(hang="ui-tests (plan)")
+        log = self.run_script(hang="ui-tests (data)")
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
 
     def test_only_trims_spaces_and_unknown_names_stop_before_posting(self):
         log = self.run_script(extra=["--only", "build-test, ui-tests (rest)"])
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+        self.assertEqual(self.states(log, "ui-tests (data)"), [])
         os.remove(os.path.join(self.t, "log"))
         log = self.run_script(extra=["--only", "build-test,ui-tests (nope)"])
         self.assertEqual((log, self.proc.returncode), ([], 2))
@@ -473,8 +518,8 @@ class PendingStatuses(unittest.TestCase):
         runner = os.path.join(t, "scr", "ios_ci_local_run.py")
         r = open(runner).read().replace("os.kill(os.getppid(), 15);", "open(os.path.join(os.environ['T'], 'term1'), 'w').close(); os.kill(os.getppid(), 15);")
         open(runner, "w").write(r)
-        log = self.run_script(hang="ui-tests (plan)")
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        log = self.run_script(hang="ui-tests (data)")
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
         self.assertFalse(os.path.exists(os.path.join(t, "lock")), "the lock is released")
 

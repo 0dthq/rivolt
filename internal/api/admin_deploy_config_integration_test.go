@@ -35,7 +35,7 @@ func TestAdminDeployConfigRoute(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("%d %q %s", w.Code, w.Header().Get("Cache-Control"), body)
 	}
-	if strings.Contains(body, "sk_live") || !strings.Contains(body, `{"name":"RIVOLT_STRIPE_SECRET_KEY"}`) || !strings.Contains(body, `{"name":"RIVOLT_SITE","value":"lab"}`) || !strings.Contains(body, `"keep_days":7`) {
+	if strings.Contains(body, "sk_live") || !strings.Contains(body, `{"name":"RIVOLT_STRIPE_SECRET_KEY","state":"secret"}`) || !strings.Contains(body, `{"name":"RIVOLT_SITE","value":"lab"}`) || !strings.Contains(body, `"keep_days":30`) {
 		t.Fatalf("body %s", body)
 	}
 	w = httptest.NewRecorder()

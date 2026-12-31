@@ -113,7 +113,7 @@ struct ActivityDetailView: View {
             .followsAppearance()
             .task(id: d.id) { await loadPostcard(for: d) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .themeTitleBar {
             VStack(spacing: 0) {
                 ThemeTopBar { AccountMenu(vehicleID: nil, onRefresh: nil) }
                 // One row when the title and both actions fit on it; at the largest text sizes the title takes its own line (it wraps
@@ -124,20 +124,18 @@ struct ActivityDetailView: View {
                         Spacer(minLength: 8)
                         headerActions
                     }
-                    VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                        headerTitle.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        headerTitle.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         HStack { headerActions }.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
-                .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2 * Theme.unit)
-                .background(Theme.background)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+                .themeTitleBacking()
             }
         }
     }
 
     private var headerTitle: some View {
-        Text(title).themeText(.hero).accessibilityAddTraits(.isHeader)
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private var headerActions: some View {
@@ -148,7 +146,7 @@ struct ActivityDetailView: View {
                 .accessibilityLabel("Share this trip")
         }
         Button { dismiss() } label: {
-            Label(backLabel, systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+            Label { Text(backLabel) } icon: { AppIconView(.back, size: 18) }.font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                 // Taps a finger's width above and below count too; the header keeps its height.
                 .padding(.vertical, 13).contentShape(Rectangle())
         }

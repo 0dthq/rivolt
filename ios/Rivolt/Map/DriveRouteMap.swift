@@ -254,8 +254,7 @@ extension View {
 /// The small mark that says the inline map opens full screen.
 struct ExpandMark: View {
     var body: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 12, weight: .semibold))
+        AppIconView(.fullScreen, size: 15, relativeTo: nil)
             .foregroundStyle(Theme.textSecondary)
             .frame(width: 28, height: 28)
             .background(Theme.background.opacity(0.8), in: Circle())

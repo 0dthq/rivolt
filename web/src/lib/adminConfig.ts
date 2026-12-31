@@ -62,6 +62,12 @@ export function retiredOn(v: WakeValue | undefined): boolean {
   return [v?.capture_off, v?.hold_asleep].some((s) => s?.all || n(s?.vehicles) > 0);
 }
 
+// The retired timings a stored wake-safety value still carries. The value as the code reads it always fills them in, so this asks the stored one;
+// the next save drops them. Go reads JSON keys case-insensitively.
+export function retiredTimings(stored: unknown): boolean {
+  return Object.keys((stored ?? {}) as object).some((k) => ["hold_check_every", "hold_max"].includes(k.toLowerCase()));
+}
+
 function wakeText(v: WakeValue | undefined, known?: Set<string>): string {
   return `${vehicleSetText(v?.rest_quiet, known)}${retiredOn(v) ? "; retired switches also on" : ""}`;
 }

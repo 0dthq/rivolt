@@ -73,11 +73,15 @@ enum TripCardLogic {
         let from = places?.start ?? "", to = places?.end ?? ""
         let way = !from.isEmpty && !to.isEmpty && from != to ? "\(from) to \(to)" : from.isEmpty ? to : from
         let segments = parts.map ? extras?.segments ?? [] : []
+        let tags = segments.isEmpty ? [] : extras?.ways ?? []
+        let ways = tags.count == segments.count && tags.contains("out") && tags.contains("back")
+            ? TripReceiptModel.Ways(tags: tags, out: WholeTripLogic.wayLabel(t, "out"), back: WholeTripLogic.wayLabel(t, "back")) : nil
         return TripReceiptModel(
             head: ("RIVOLT · TRIP", vehicle),
             title: name ?? dates,
             sub: name == nil ? kind : "\(dates) · \(kind)",
             map: segments.isEmpty ? nil : segments,
+            ways: ways,
             lines: way.isEmpty ? lines : [.init(title: "Route", right: "", sub: way, subRight: "")] + lines,
             totals: totals,
             cost: parts.cost ? cost.text.map { .init(label: "\(cost.complete ? "Charging cost" : "Priced charges")\(estimate)", value: $0) } : nil,
