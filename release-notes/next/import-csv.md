@@ -1,0 +1,1 @@
+- Settings, Import history, also takes a CSV file of your own: say which column is which, check the preview, and undo it if you like.

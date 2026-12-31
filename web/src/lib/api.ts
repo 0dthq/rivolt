@@ -2302,7 +2302,7 @@ export type RestoreProgress = {
 
 // History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
 // have their own two endpoints, the other apps share theirs.
-export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly";
+export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly" | "csv";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
@@ -2352,6 +2352,9 @@ export type ImportChoices = {
   energyUnit?: string;
   packKWh?: number;
   vehicle?: string;
+  // A CSV of the user's own: what its rows are, and which column is which field.
+  kind?: "drives" | "charges";
+  columns?: Record<string, string>;
 };
 export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 

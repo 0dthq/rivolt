@@ -50,11 +50,12 @@ type Options struct {
 
 // Report says what happened to every row, so the preview can show that new + skipped = rows.
 type Report struct {
-	Rows      int            // data rows read
-	Accepted  int            // sessions produced
-	Skipped   map[string]int // sessions or rows left out, by reason (a points file counts points for parse failures and sessions for the rest)
-	BadRows   int            // rows behind failing sessions: what MaxBadRowFraction is measured on
-	Ambiguous int            // local times inside a DST fall-back hour, kept as the first instant
+	Rows       int            // data rows read
+	Accepted   int            // sessions produced
+	Skipped    map[string]int // sessions or rows left out, by reason (a points file counts points for parse failures and sessions for the rest)
+	BadRows    int            // rows behind failing sessions: what MaxBadRowFraction is measured on
+	Ambiguous  int            // local times inside a DST fall-back hour, kept as the first instant
+	LocalTimes bool           // some time carried no zone of its own, so the user's zone decided it
 	// DroppedCoords counts session positions that were off the globe (or 0,0) and were left out; the session itself is kept.
 	DroppedCoords int
 	// Assumptions the numbers rest on, shown in the preview.
@@ -282,6 +283,9 @@ func (p *parser) when(row []string, name string) (time.Time, error) {
 	}
 	if needLoc {
 		return time.Time{}, errNeedZone
+	}
+	if !pt.zoned {
+		p.rep.LocalTimes = true
 	}
 	if pt.ambigu {
 		p.rep.Ambiguous++
