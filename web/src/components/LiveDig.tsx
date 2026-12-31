@@ -245,7 +245,6 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
           average > 0 && { id: "average", title: "Average power", value: `${Math.round(average)}`, unit: "kW", fraction: share(average, peak), caption: `of this charge's peak` },
           peak > 0 && { id: "peak", title: "Peak power", value: `${Math.round(peak)}`, unit: "kW", fraction: hereBest > 0 ? share(peak, Math.max(hereBest, peak)) : null, caption: hereBest > 0 ? `your best here: ${Math.round(hereBest)}` : null },
           priceGauge(session, all, open?.ID ?? null, dc),
-          s.trip_target_soc_pct > 0 && { id: "trip", title: "Trip target", value: pct(s.trip_target_soc_pct, 0), fraction: s.trip_target_soc_pct / 100, caption: "of a full battery" },
         ]}
       />
       {session && <SplitRing session={session} />}
@@ -289,7 +288,8 @@ function priceGauge(session: LiveSession | null, all: Charge[], openId: string |
     value: formatMoney(now, currency),
     fraction: usual != null ? now / top : null,
     mark: usual != null ? usual / top : null,
-    caption: usual != null ? `usual ${formatMoney(usual, currency)}, highest ${formatMoney(Math.max(...past), currency)}` : null,
+    caption: usual != null ? `tick: usual ${formatMoney(usual, currency)}` : null,
+    note: usual != null ? `full: ${formatMoney(top, currency)}` : null,
   };
 }
 
@@ -309,7 +309,7 @@ export function useLostToday(vehicleId: string): Gauge | null {
     large: true,
     fraction: usual != null ? share(today.drain_pct, top) : null,
     mark: usual != null ? share(usual, top) : null,
-    caption: usual != null ? `usual day ${usual.toFixed(1)}%, ring to the most: ${top.toFixed(1)}%` : null,
+    caption: usual != null ? `tick: usual ${usual.toFixed(1)}%, full: ${top.toFixed(1)}%` : null,
   };
 }
 

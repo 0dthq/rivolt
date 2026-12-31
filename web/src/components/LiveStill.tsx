@@ -27,7 +27,7 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
       rows={[
         { k: "Time to full", v: s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins), note: s.time_to_end_source === "estimate" ? "Rivolt's estimate" : "from the truck" },
         { k: "Schedule here", v: !idle && schedules.length > 0 && schedules.map((x) => `${formatScheduleStart(x.start_min)}${x.amperage_a ? `, ${x.amperage_a} A` : ""}`).join(" · ") },
-        { k: "Trip target", v: idle && s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && pct(s.trip_target_soc_pct, 0) },
+        { k: "Trip target", v: s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && pct(s.trip_target_soc_pct, 0) },
         { k: "Charge port", v: idle && s.charge_port_state && formatOpenClosed(s.charge_port_state) },
         ...truckRows(s),
       ]}
