@@ -12,8 +12,16 @@ enum DisplayUnits {
     /// The demo truck is open: it shows miles and °F, as demo.rivolt.dev does, whatever an earlier account or the phone's region left behind.
     nonisolated(unsafe) static var demo = false
 
+    #if DEBUG
+    /// How many times the stored unit was asked for (a test: never once per bar of a chart).
+    nonisolated(unsafe) static var distanceReads = 0
+    #endif
+
     /// Kilometres (and km/h, kWh per 100 km) rather than miles.
     static var distanceMetric: Bool {
+        #if DEBUG
+        distanceReads += 1
+        #endif
         if demo { return false }
         switch defaults.string(forKey: distanceKey) {
         case "km": return true

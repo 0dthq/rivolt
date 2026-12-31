@@ -850,3 +850,16 @@ func (s *Store) ClearOpen(ctx context.Context, externalID string, before time.Ti
 		 WHERE user_id = $1 AND external_id = $2 AND source = 'live' AND metadata->>'open' = 'true' AND ended_at < $3 AND `+fence.OK,
 		s.userID, externalID, before.UTC())
 }
+
+// CountWindow is how many listed drives (a minute or more) started in [from, to): one truck's, or every truck's for an empty id.
+func (s *Store) CountWindow(ctx context.Context, rivianVehicleID string, from, to time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM drives d
+		JOIN vehicles v ON v.id = d.vehicle_id
+		WHERE d.user_id = $1
+		  AND d.ended_at - d.started_at >= interval '1 minute'
+		  AND ($2::text = '' OR v.rivian_vehicle_id = $2::text)
+		  AND d.started_at >= $3 AND d.started_at < $4`, s.userID, rivianVehicleID, from, to).Scan(&n)
+	return n, err
+}

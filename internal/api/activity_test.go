@@ -208,17 +208,18 @@ func TestActivityThroughTheRouter(t *testing.T) {
 	}
 }
 
-// The iPhone's "All time" asks from 1 January 2020 to tomorrow: several years, on every route that takes its period.
+// The iPhone's "All time" asks from 1 January 2020 to tomorrow. Activity and the charge split answer it; chart-points still
+// refuses it, because shipped apps freeze drawing that many days.
 func TestPeriodRoutesTakeAllTime(t *testing.T) {
 	r := New(Deps{})
 	uid := uuid.New()
-	for _, route := range []string{"/api/activity", "/api/charge-split", "/api/chart-points"} {
+	for route, want := range map[string]int{"/api/activity": http.StatusOK, "/api/charge-split": http.StatusOK, "/api/chart-points": http.StatusBadRequest} {
 		req := httptest.NewRequest(http.MethodGet, "https://rivolt.dev"+route+"?since=2020-01-01T06:00:00Z&until=2027-01-01T06:00:00Z", nil)
 		req = req.WithContext(auth.WithUser(req.Context(), uid))
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Errorf("%s: %d %s, want 200", route, w.Code, w.Body.String())
+		if w.Code != want {
+			t.Errorf("%s: %d %s, want %d", route, w.Code, w.Body.String(), want)
 		}
 	}
 }

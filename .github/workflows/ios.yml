@@ -34,6 +34,11 @@ on:
       - "scripts/ios_split.py"
       - ".github/ci/ios-times.tsv"
   workflow_dispatch:
+    inputs:
+      suite_only:
+        description: "Only the full suite: no screenshots, no App Store pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +46,8 @@ permissions:
 # PRs are the light path: only tools (the Python tooling, on Linux). Every macOS job (build-test, the UI shards, the iOS 26 compatibility
 # run) is the full suite: main pushes and manual runs, or a PR labelled full-ci (adding the label starts them on that PR). A red full suite on main opens or
 # comments on the "iOS red on main" issue (ios-report below), so a break the PR path no longer catches is still reported.
+# A PR opened with the label starts two runs a second apart, "opened" and "labeled": the "opened" run asks for no Mac, so one head gets one
+# full run (a label cannot be put on a PR in the request that creates it, so "labeled" always follows).
 # A label event (the team adds flow:needs-review, flow:verified, ... to every PR) must not cancel the run that is testing the PR's head and start
 # the same macOS jobs again: it gets its own group and its jobs are skipped, except the ios-screens ones below.
 # Main pushes cancel too (since Dec 11): a newer main commit supersedes the older one's run, so a burst of merges no longer queues four
@@ -115,7 +122,7 @@ jobs:
         with:
           sparse-checkout: .github/ci
       - name: Wait while a TestFlight upload has no Mac
-        if: "github.event_name == 'pull_request' && ((contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')) || (contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens')))"
+        if: "github.event_name == 'pull_request' && ((contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')) || (contains(github.event.pull_request.labels.*.name, 'ios-screens') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens')))"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -124,11 +131,17 @@ jobs:
   # an old app). Today's main is read once here; every macOS job of a PR merges it before it builds, and prints it.
   gate:
     needs: [uploads-first]
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: read   # local/<job> passes on the PR's head
+      checks: read     # who cancelled a job: its annotations
     outputs:
       main: ${{ steps.main.outputs.sha }}
+      skip: ${{ steps.twin.outputs.skip }}
     steps:
       - name: Read main
         id: main
@@ -140,6 +153,26 @@ jobs:
           set -euo pipefail
           sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # Main only: a merged PR's own full run (label full-ci) tests the same iPhone files, so running all of it again on main is a second set of
+      # Macs for the same answer. Skipped only while that run is going or once it passed (ios-main-green.sh --twin says when). If it then fails,
+      # is cancelled or never gets a Mac, ios-main-after-pr.yml starts main's run. Anything unclear, these two steps failing included, runs them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2   # a hung step fails and the Mac jobs run; the job's own limit would skip them
+        with:
+          fetch-depth: 0   # the PR's head and main, to compare their files
+      - name: Does the merged PR's own full run test this commit's app?
+        id: twin
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2   # a hung step fails and the Mac jobs run; the job's own limit would skip them
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if why=$(bash .github/ci/ios-main-green.sh --twin "$GITHUB_SHA"); then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+          echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The Python tooling under ios/ (stdlib only): the certificate revoke and
   # cleanup selection, whose mistakes would revoke the wrong certificate.
@@ -168,7 +201,7 @@ jobs:
   unit-tests-ios-26-compat:
     concurrency: { group: ios-mac-b, queue: max }
     needs: [uploads-first, gate]
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    if: "needs.gate.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -255,7 +288,7 @@ jobs:
   build-test:
     concurrency: { group: ios-mac-e, queue: max }
     needs: [uploads-first, gate]
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    if: "needs.gate.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: xcode-27
     timeout-minutes: 95   # the unit tests (17 minutes on a slow Mac), the UI step's 65, and the summary and uploads after them
     env: { SHARD: unit, UNIT: "true", CACHE: unit }
@@ -439,7 +472,7 @@ jobs:
     name: ui-tests (${{ matrix.shard }})
     concurrency: { group: "ios-mac-${{ matrix.lane }}", queue: max }
     needs: [uploads-first, gate]
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    if: "needs.gate.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: xcode-27
     timeout-minutes: 80
     strategy:
@@ -457,7 +490,8 @@ jobs:
   ios-report:
     name: ios-report
     needs: [uploads-first, gate, build-test, ui-tests, unit-tests-ios-26-compat]
-    if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    # Not when the Mac jobs were skipped (gate): nothing ran, so there is no green to report.
+    if: "!cancelled() && needs.gate.outputs.skip != 'true' && (github.event_name == 'push' || inputs.suite_only) && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true   # an issue-tracker blip must never turn main red
@@ -473,8 +507,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          # a failed uploads-first skips every Mac job: that is not a green suite
-          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.uploads-first.result != 'success') && 'failure' || 'success' }}
+          # a failed uploads-first or gate skips every Mac job: that is not a green suite
+          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.uploads-first.result != 'success' || needs.gate.result != 'success') && 'failure' || 'success' }}
           TITLE: iOS red on main
           SUITE: iOS
           JOBS_RE: ^(build-test|ui-tests|unit-tests)
@@ -493,7 +527,7 @@ jobs:
     # Rule (DA): a PR touching ios/project.yml, any *.entitlements, the
     # AppIcon asset or ios/check-app-store-basics.sh gets the ios-screens
     # label before merge, so the App Store basics check runs on it.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.suite_only) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -648,7 +682,7 @@ jobs:
     # Rule (DA): a PR touching ios/project.yml, any *.entitlements, the
     # AppIcon asset or ios/check-app-store-basics.sh gets the ios-screens
     # label before merge, so the App Store basics check runs on it.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.suite_only) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

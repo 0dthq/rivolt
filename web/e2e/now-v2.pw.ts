@@ -15,7 +15,7 @@ async function open(page: Page, scenario: "parked" | "asleep" | "charging" | "dr
     const iso = (ago: number) => new Date(e2eNow() - ago).toISOString();
     return r.fulfill(
       j({
-        version: 1, at: iso(8_000), location_fix_at: iso(3 * 3_600_000), connection: "replay", state: scenario, state_since: iso(2 * 3_600_000),
+        version: 1, at: iso(8_000), location_fix_at: iso(scenario === "driving" ? 8_000 : 3 * 3_600_000), connection: "replay", state: scenario, state_since: iso(2 * 3_600_000),
         soc_at_state_start: 68, tire_pressure_min_bar: 2.8, failed_sleeps_6h: 0, charge: null,
         ...(scenario === "asleep" ? { asleep_since: iso(2 * 3_600_000), asleep_today_s: 18 * 3600 + 40 * 60 } : {}),
         ambient: { temp_c: 15, source: "open-meteo", as_of: iso(60_000), condition: "partly_cloudy", wind_kph: 16 },

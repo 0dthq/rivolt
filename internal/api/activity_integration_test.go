@@ -80,7 +80,7 @@ func TestActivity(t *testing.T) {
 	get := func(uid uuid.UUID, q string) (int, activityResponse, string) {
 		req := httptest.NewRequest(http.MethodGet, "/api/activity"+q, nil).WithContext(auth.WithUser(ctx, uid))
 		w := httptest.NewRecorder()
-		handleActivity(df.For(uid), cf.For(uid), sf.For(uid), nil)(w, req)
+		handleActivity(df.For(uid), cf.For(uid), sf.For(uid), nil, 0)(w, req)
 		var out activityResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out, w.Body.String()
@@ -178,12 +178,18 @@ func TestActivityOldPeriodAfterManyDrives(t *testing.T) {
 		FROM drives, generate_series(1, 5999) g WHERE user_id = $1 AND external_id = 'many-0'`, uid); err != nil {
 		t.Fatal(err)
 	}
+	// Build 200 is the first with full history here.
+	call := func(build, since, until string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=many-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
+		req.Header.Set(appBuildHeader, build)
+		w := httptest.NewRecorder()
+		handleActivity(ds, nil, settings.NewFactory(pool).For(uid), nil, 200)(w, req)
+		return w
+	}
 	get := func(since, until string) activityResponse {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=many-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
-		w := httptest.NewRecorder()
 		began := time.Now()
-		handleActivity(ds, nil, settings.NewFactory(pool).For(uid), nil)(w, req)
+		w := call("200", since, until)
 		var out activityResponse
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
 			t.Fatalf("%s..%s: %d %s", since, until, w.Code, w.Body.String())
@@ -197,6 +203,11 @@ func TestActivityOldPeriodAfterManyDrives(t *testing.T) {
 	// The app's "All time": 1 January 2020 to tomorrow.
 	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 6000 || out.OlderLeftOut {
 		t.Errorf("All time: %d drives (cut %v), want all 6000", len(out.Drives), out.OlderLeftOut)
+	}
+
+	// A build before it keeps its limit on All time.
+	if w := call("199", "2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); w.Code != http.StatusBadRequest {
+		t.Errorf("an older build, All time: %d, want 400", w.Code)
 	}
 
 	// The website's list: the newest page, then the older ones from where the answer says.
@@ -226,10 +237,66 @@ func TestActivityOldPeriodAfterManyDrives(t *testing.T) {
 	}
 
 	// Past what one answer carries, it says so.
-	was := activityMaxRows
-	activityMaxRows = 100
-	t.Cleanup(func() { activityMaxRows = was })
+	was, oldWas := activityMaxRows, activityOldMaxRows
+	activityMaxRows, activityOldMaxRows = 100, 50
+	t.Cleanup(func() { activityMaxRows, activityOldMaxRows = was, oldWas })
+	var month activityResponse
+	if w := call("199", "2021-03-01T00:00:00Z", "2021-04-01T00:00:00Z"); json.Unmarshal(w.Body.Bytes(), &month) != nil || len(month.Drives) != 50 || !month.OlderLeftOut {
+		t.Errorf("an older build, a month past its cap: %d drives, older_left_out %v", len(month.Drives), month.OlderLeftOut)
+	}
 	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 100 || !out.OlderLeftOut {
 		t.Errorf("cut: %d drives, older_left_out %v", len(out.Drives), out.OlderLeftOut)
+	}
+}
+
+// "All time" (over 400 days) is answered up to 1,000 drives and charges together, and refused above that as it was before.
+// A shorter period is answered whatever it holds.
+func TestActivityLongPeriodRowLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "act-long")
+	vr := db.NewVehicleResolverFactory(pool)
+	ds, cs := drives.NewFactory(pool, vr).For(uid), charges.NewFactory(pool, vr).For(uid)
+	start := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := ds.Upsert(ctx, drives.Drive{ID: "long-0", VehicleID: "long-rv", StartedAt: start, EndedAt: start.Add(20 * time.Minute), DistanceMi: 5, Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.Upsert(ctx, charges.Charge{ID: "long-c", VehicleID: "long-rv", StartedAt: start.Add(time.Hour), EndedAt: start.Add(2 * time.Hour),
+		EnergyAddedKWh: 10, FinalState: "charging_complete", Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	// 998 more drives: with the charge, 1,000 rows.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source)
+		SELECT user_id, vehicle_id, 'long-' || g, started_at + g * interval '1 day', ended_at + g * interval '1 day', 5, source
+		FROM drives, generate_series(1, 998) g WHERE user_id = $1 AND external_id = 'long-0'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	get := func(since, until string) (int, activityResponse) {
+		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=long-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
+		w := httptest.NewRecorder()
+		handleActivity(ds, cs, settings.NewFactory(pool).For(uid), nil, 0)(w, req)
+		var out activityResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	all := func() (int, activityResponse) { return get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z") }
+	if code, out := all(); code != http.StatusOK || len(out.Drives)+len(out.Charges) != 1000 {
+		t.Errorf("1,000 rows: %d with %d rows, want 200 with 1000", code, len(out.Drives)+len(out.Charges))
+	}
+	at := start.Add(999 * 24 * time.Hour)
+	if err := ds.Upsert(ctx, drives.Drive{ID: "long-999", VehicleID: "long-rv", StartedAt: at, EndedAt: at.Add(20 * time.Minute), DistanceMi: 5, Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := all(); code != http.StatusBadRequest {
+		t.Errorf("1,001 rows: %d, want 400", code)
+	}
+	if code, out := get("2024-01-01T00:00:00Z", "2025-01-01T00:00:00Z"); code != http.StatusOK || len(out.Drives) == 0 {
+		t.Errorf("one year of it: %d with %d drives, want 200", code, len(out.Drives))
 	}
 }

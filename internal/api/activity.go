@@ -24,6 +24,10 @@ import (
 // origin differently and keeps no cost), so the two surfaces agree.
 
 const (
+	// An app build from before full history draws the whole Activity list at once: it gets at most this many drives, and
+	// charges, per answer, and a period longer than maxChartWindow only up to activityLongPeriodRows of both together
+	// (about a second to draw); above that the request is refused.
+	activityLongPeriodRows = 1000
 	defaultRoundTripRadius = 200.0
 	defaultRoundTripGapMin = 90.0
 	// A drive shorter than this (it shows as 0.0 mi) is a stub: a bounce of the ignition, not a trip. A stub still joins a
@@ -31,8 +35,12 @@ const (
 	stubDistanceMi = 0.05
 )
 
-// activityMaxRows is the most drives, and the most charges, one answer carries. A variable so a test can reach the cut.
+// activityMaxRows is the most drives, and the most charges, one answer carries to a build that has full history. A
+// variable so a test can reach the cut.
 var activityMaxRows = drives.MaxListRows
+
+// activityOldMaxRows is the same for a build from before full history.
+var activityOldMaxRows = 2000
 
 // activityDrive is one drive of GET /api/activity: no coordinates and no polyline.
 type activityDrive struct {
@@ -334,13 +342,13 @@ func clusterPlace(c analytics.ClusterLabel) string {
 // &round_trip_gap_min] is the iPhone's Activity tab in one compact answer: the window's
 // drives (the list's rows and decoration, round trips merged as the web does) and
 // charges (the list's rows and decoration, the cluster fallback resolved into kind and
-// place), newest first, at most activityMaxRows of each (older_left_out says when the
-// period held more). Window and truck as on
+// place), newest first, at most activityMaxRows of each, activityOldMaxRows for a build
+// below fullFrom (older_left_out says when the period held more). Window and truck as on
 // chart-points. No coordinates, polylines, place names, home location or cluster geometry.
-func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool, fullFrom int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		since, until, vehicleID, ok := chartWindow(w, r)
+		since, until, vehicleID, ok := periodWindow(w, r)
 		if !ok {
 			return
 		}
@@ -350,14 +358,43 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 		}
 		out := activityResponse{Drives: []activityDrive{}, Charges: []activityCharge{}}
 		ctx := r.Context()
+		full := appBuildAtLeast(r, fullFrom)
+		maxRows := activityOldMaxRows
+		if full {
+			maxRows = activityMaxRows
+		}
+		if !full && until.Sub(since) > maxChartWindow {
+			// Counted before anything is read, so a refusal stays cheap.
+			rows := 0
+			if ds != nil {
+				n, err := ds.CountWindow(ctx, vehicleID, since, until)
+				if err != nil {
+					http.Error(w, "could not read drives", http.StatusInternalServerError)
+					return
+				}
+				rows = n
+			}
+			if cs != nil {
+				n, err := cs.CountWindow(ctx, vehicleID, since, until)
+				if err != nil {
+					http.Error(w, "could not read charges", http.StatusInternalServerError)
+					return
+				}
+				rows += n
+			}
+			if rows > activityLongPeriodRows {
+				http.Error(w, "the window must be between 0 and 400 days", http.StatusBadRequest)
+				return
+			}
+		}
 		if ds != nil {
-			rows, err := ds.ListWindow(ctx, vehicleID, &since, &until, activityMaxRows+1, false)
+			rows, err := ds.ListWindow(ctx, vehicleID, &since, &until, maxRows+1, false)
 			if err != nil {
 				http.Error(w, "could not read drives", http.StatusInternalServerError)
 				return
 			}
-			if len(rows) > activityMaxRows {
-				rows, out.OlderLeftOut = rows[:activityMaxRows], true
+			if len(rows) > maxRows {
+				rows, out.OlderLeftOut = rows[:maxRows], true
 			}
 			rows = drives.FilterReparking(rows)
 			cfg, _ := settings.GetChargingConfig(ctx, settingsStore)
@@ -400,14 +437,14 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 		if cs != nil {
 			// Classified and clustered over the latest charges of every truck, as the web
 			// does, then narrowed to the window and truck.
-			rows, err := cs.ListRecent(ctx, activityMaxRows+1)
+			rows, err := cs.ListRecent(ctx, maxRows+1)
 			if err != nil {
 				http.Error(w, "could not read charges", http.StatusInternalServerError)
 				return
 			}
 			// The oldest charges were not read, and the period reaches back to them.
-			if len(rows) > activityMaxRows {
-				rows = rows[:activityMaxRows]
+			if len(rows) > maxRows {
+				rows = rows[:maxRows]
 				if !rows[len(rows)-1].StartedAt.Before(since) {
 					out.OlderLeftOut = true
 				}

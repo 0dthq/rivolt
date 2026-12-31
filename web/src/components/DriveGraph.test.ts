@@ -7,6 +7,10 @@ const row = (sec: number, mph: number, pct = 70): Sample => ({ At: new Date(T0 +
 const run = (secs: number, step = 10) => Array.from({ length: Math.floor(secs / step) + 1 }, (_, i) => row(i * step, 40, 70 - i * 0.05));
 
 describe("driveSeries", () => {
+  it("ends where a truck out of signal was last seen", () => {
+    const s = driveSeries(run(600), T0, T0 + 300_000)!;
+    expect(s.speed[s.speed.length - 1].x).toBe(T0 + 300_000);
+  });
   it("gives no series for a drive that just started", () => {
     expect(driveSeries(run(30), T0)).toBeNull();
     expect(driveSeries([], T0)).toBeNull();

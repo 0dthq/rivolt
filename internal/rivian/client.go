@@ -105,6 +105,8 @@ type State struct {
 	SpeedKph                float64 `json:"speed_kph"`
 	HeadingDeg              float64 `json:"heading_deg"`
 	AltitudeM               float64 `json:"altitude_m"`
+	// SampleAltitude marks AltitudeM as a simulated drive's, which the recorder keeps where the terrain lookup has nothing.
+	SampleAltitude bool `json:"-"`
 	// Aggregate closures / locks.
 	Locked         bool `json:"locked"` // all LOCK_STATE_ENTITIES not unlocked
 	DoorsClosed    bool `json:"doors_closed"`

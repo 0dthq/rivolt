@@ -1,1 +1,1 @@
-- "All time" on the iPhone app loads again in Activity, Charts and Places.
+- "All time" on the iPhone app loads again in Activity and Places.

@@ -1,0 +1,1 @@
+- iPhone: choosing All time no longer freezes the Now screen's charts.

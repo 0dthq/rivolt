@@ -16,6 +16,15 @@ describe("loopSplit", () => {
     expect(pts[s.turn!]).toEqual(at(1500, 2000));
   });
 
+  it("splits a drive still under way once it is heading back on its own road", () => {
+    const pts = from0([0, 2000], [1500, 2000], [0, 2000], [0, 1500]);
+    expect(loopSplit(pts)).toBeNull();
+    expect(pts[loopSplit(pts, true)!.turn!]).toEqual(at(1500, 2000));
+    // Still heading out, and only just turned: no road driven both ways yet.
+    expect(loopSplit(from0([0, 2000], [1500, 2000]), true)).toEqual({ turn: null });
+    expect(loopSplit(from0([0, 2000], [1500, 2000], [1200, 2000]), true)).toEqual({ turn: null });
+  });
+
   it("gives a loop with no shared road no turn", () => {
     expect(loopSplit(from0([0, 1000], [1000, 1000], [1000, 0], [0, 0]))).toEqual({ turn: null });
   });

@@ -98,9 +98,9 @@ func TestHistoryWindowAgainstPostgres(t *testing.T) {
 	rt.With(win).Get("/charges/{id}", userHandler(func(u uuid.UUID) http.HandlerFunc { return handleGetCharge(cf.For(u), sf.For(u), nil) }))
 	rt.With(win).Get("/charges/clusters", userHandler(func(u uuid.UUID) http.HandlerFunc { return handleChargeClusters(cf.For(u)) }))
 	rt.With(win).Get("/activity", userHandler(func(u uuid.UUID) http.HandlerFunc {
-		return handleActivity(df.For(u), cf.For(u), sf.For(u), nil)
+		return handleActivity(df.For(u), cf.For(u), sf.For(u), nil, 0)
 	}))
-	rt.With(win).Get("/chart-points", userHandler(func(u uuid.UUID) http.HandlerFunc { return handleChartPoints(df.For(u), cf.For(u)) }))
+	rt.With(win).Get("/chart-points", userHandler(func(u uuid.UUID) http.HandlerFunc { return handleChartPoints(df.For(u), cf.For(u), 0) }))
 	rt.With(win).Get("/drives/{id}/weather", userHandler(func(u uuid.UUID) http.HandlerFunc { return handleDriveWeatherGet(pool, u) }))
 
 	get := func(u uuid.UUID, path string) (int, []byte) {

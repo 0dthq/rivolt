@@ -26,7 +26,8 @@ import { styleFor } from "./base";
 import { loadMapLibre } from "./loader";
 import { webglAvailable } from "./webgl";
 import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
-import { firstLabelLayer, setDriveRoute, type LatLng } from "./route";
+import { firstLabelLayer, type LatLng } from "./route";
+import { inLanes, setTurnRoute } from "./wayRoute";
 import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
@@ -889,9 +890,10 @@ export function TripRouteMap({
           cardOn = true;
         }
       };
+      const drawLine = () => setTurnRoute(map, track, RAMPS[flavor].speed[1], wpLatLngs, flavor, firstLabelLayer(map));
+      map.on("zoomend", () => { if (styleReadyRef.current && inLanes(map)) drawLine(); });
       const draw = () => {
-        const c = RAMPS[flavor].speed[1];
-        setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
+        drawLine();
         showCard();
         updatePills();
         drawn.markDrawn();

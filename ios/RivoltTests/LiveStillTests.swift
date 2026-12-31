@@ -151,6 +151,36 @@ final class LiveStillTests: XCTestCase {
         XCTAssertFalse(rows.contains { ["Charge limit", "Plug", "Charger", "Time to full"].contains($0.label) })
     }
 
+    func testTheChargerRowNeedsSomethingPluggedIn() throws {
+        let done = #","charger_state":"charging_complete""#
+        let unplugged = LiveStillLogic.batteryRows(try state(done), vehicle: vehicle, charging: false)
+        XCTAssertFalse(unplugged.contains { $0.label == "Charger" })
+        let plugged = LiveStillLogic.batteryRows(try state(done + #","charger_status":"chrgr_sts_connected_no_chrg""#), vehicle: vehicle, charging: false)
+        XCTAssertTrue(plugged.contains { $0.label == "Charger" })
+        let silent = LiveStillLogic.batteryRows(try state(done + #","charger_status":"""#), vehicle: vehicle, charging: false)
+        XCTAssertTrue(silent.contains { $0.label == "Charger" }, "a plug status not reported says nothing about the plug")
+    }
+
+    func testTheChargePortRowIsDroppedWhileCharging() throws {
+        let open = try state(#","charge_port_state":"open""#)
+        XCTAssertFalse(LiveStillLogic.batteryRows(open, vehicle: vehicle, charging: true).contains { $0.label == "Charge port" })
+        XCTAssertTrue(LiveStillLogic.batteryRows(open, vehicle: vehicle, charging: false).contains { $0.label == "Charge port" })
+    }
+
+    func testAFailedPictureIsTriedAgainWhenNowIsLookedAtAgain() throws {
+        let one = try XCTUnwrap(URL(string: "https://example.com/one.webp")), two = try XCTUnwrap(URL(string: "https://example.com/two.webp"))
+        var retry = PictureRetry()
+        XCTAssertTrue(retry.shows(one))
+        retry.failed(one)
+        XCTAssertFalse(retry.shows(one), "its place is dropped")
+        XCTAssertTrue(retry.shows(two), "another address is asked for")
+        retry.looked(false)
+        XCTAssertFalse(retry.shows(one), "leaving the screen asks for nothing")
+        retry.looked(true)
+        XCTAssertTrue(retry.shows(one))
+        XCTAssertFalse(retry.shows(nil))
+    }
+
     func testAModelThatCannotReportOutsideTemperatureHasNoRow() throws {
         var v = vehicle
         v.fieldSupport = try JSON.decoder().decode(Vehicle.self, from: Data(#"{"id":"v1","vin":"","name":"","model":"R1S","field_support":{"outside_temp":"unavailable"}}"#.utf8)).fieldSupport

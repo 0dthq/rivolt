@@ -108,7 +108,7 @@ func TestProFeatureGatesAgainstPostgres(t *testing.T) {
 		handleDrives(df.For(u), cf.For(u), sf.For(u))(w, r)
 	}))
 	rt.With(freeVehicleMiddleware(pv)).Get("/activity", as(func(u uuid.UUID, w http.ResponseWriter, r *http.Request) {
-		handleActivity(df.For(u), cf.For(u), sf.For(u), nil)(w, r)
+		handleActivity(df.For(u), cf.For(u), sf.For(u), nil, 0)(w, r)
 	}))
 	rt.Delete("/charges/{id}", as(func(u uuid.UUID, w http.ResponseWriter, r *http.Request) { handleDeleteCharge(cf.For(u))(w, r) }))
 	rt.Post("/data/delete-range", handleDataDeleteRange(Deps{Drives: df, Charges: cf, Samples: samples.NewFactory(pool, resolvers), DB: pool}))
