@@ -152,6 +152,7 @@ func (m *StateMonitor) logUnreportedClosuresLocked(vehicleID string, st *State) 
 			logger = m.closuresLogger
 		}
 		logger.Info("closures never reported", "model", v.Model, "fields", strings.Join(st.ClosuresUnreported.names(), ","))
+		logUnreportedLiveFields(logger, v, st)
 	}
 }
 
