@@ -5,6 +5,7 @@ import { Icon, doneIcon, emailIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
 import { rejectedPassword } from "../lib/security";
 import { apiMessage } from "../lib/signupForm";
+import { useSignupEnabled } from "../lib/config";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
 import { useSystemTheme } from "../lib/theme";
 
@@ -32,6 +33,7 @@ function Reset({ token }: { token: string }) {
   useSystemTheme(true);
   const { search } = useLocation();
   const app = new URLSearchParams(search).get("from") === "app";
+  const signupEnabled = useSignupEnabled();
   const [step, setStep] = useState<Step>(token ? "checking" : "email");
   const [email, setEmail] = useState(readSigninEmail);
   const [password, setPassword] = useState("");
@@ -132,7 +134,10 @@ function Reset({ token }: { token: string }) {
           {app ? (
             <>
               <p className="as-lead">Open the Rivolt app and sign in. If a page is still open in the app, close it first.</p>
-              <p className="as-note">Tap “Continue with email”, then “Sign in”, and use <strong>{email}</strong> with the new password.</p>
+              {/* With sign-ups closed there is no "Sign in" to choose, and maybe no "Continue with email". */}
+              <p className="as-note">
+                {signupEnabled === false ? "Use" : "Tap “Continue with email”, then “Sign in”, and use"} <strong>{email}</strong> with the new password.
+              </p>
             </>
           ) : (
             <>

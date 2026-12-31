@@ -373,8 +373,8 @@ type appProviderChoice struct {
 type appChoose struct {
 	// Providers are the sign-ins that also create the account; Apple first.
 	Providers []appProviderChoice
-	// EmailHref is the one email button: the page that both signs in and creates accounts, or only the sign-in form while no account can be
-	// made by email. "" without Email sign-in.
+	// EmailHref is the one email button: the page that both signs in and creates accounts, or the one that only leads to the sign-in form while
+	// no account can be made by email. "" without Email sign-in.
 	EmailHref string
 	// New: an account can be created here.
 	New bool
@@ -406,7 +406,7 @@ func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
 	for _, p := range ps {
 		href := p.StartURL + "?return=" + url.QueryEscape(appFinishPath)
 		if p.Name == "hydra" {
-			c.EmailHref = href
+			c.EmailHref = appEmailSignInPage
 			// The same condition as the /api/signup routes.
 			if c.New && d.SignupRequests != nil {
 				c.EmailHref = appEmailPage
@@ -432,8 +432,12 @@ func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
 	return c
 }
 
-// appEmailPage signs in and creates accounts by email.
-const appEmailPage = "/signup?from=" + signupsource.FromApp
+// appEmailPage signs in and creates accounts by email. appEmailSignInPage goes straight on to the sign-in form (APP_EMAIL_SIGNIN in the web
+// code): that form is one page for every client, and only a page of this site can tell the tab that the app opened it.
+const (
+	appEmailPage       = "/signup?from=" + signupsource.FromApp
+	appEmailSignInPage = appEmailPage + "&open=signin"
+)
 
 // only is the one provider's address where there is nothing to choose: no other provider and no account to create.
 func (c appChoose) only() string {
