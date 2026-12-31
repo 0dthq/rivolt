@@ -164,7 +164,7 @@ final class RouteSnapLogicTests: XCTestCase {
 }
 
 /// A fake Valhalla: the trace snaps to the same points nudged 10 m east; routes fail unless told otherwise.
-private final class FakeValhalla: RouteSnapSource, @unchecked Sendable {
+final class FakeValhalla: RouteSnapSource, @unchecked Sendable {
     private let lock = NSLock()
     private var _traces = 0
     var traces: Int { lock.withLock { _traces } }
@@ -353,7 +353,10 @@ final class RouteSnapJoinTests: XCTestCase {
         let a = straight(10), b = later(straight(10), lat: 0.02, after: a), c = later(straight(10), lat: 0.04, after: b)
         let split = await RouteSnap.snap(path(a + b + c), source: FakeValhalla(routeOK: true))
         let inner = await RouteSnap.snap(path(straight(30)), source: BrokenMiddleValhalla(routeOK: true))
-        for (d, fills) in [(try XCTUnwrap(split), 2), (try XCTUnwrap(inner), 1)] {
+        // A lone fix between two holes: both fills fall at the same place among the runs.
+        let lone = later(straight(1), lat: 0.02, after: a), far = later(straight(10), lat: 0.04, after: lone)
+        let row = await RouteSnap.snap(path(a + lone + far), source: FakeValhalla(routeOK: true))
+        for (d, fills) in [(try XCTUnwrap(split), 2), (try XCTUnwrap(inner), 1), (try XCTUnwrap(row), 2)] {
             XCTAssertEqual(d.runs.filter(\.filled).count, fills)
             for (one, next) in zip(d.runs, d.runs.dropFirst()) {
                 let end = try XCTUnwrap(one.coords.last), start = try XCTUnwrap(next.coords.first)

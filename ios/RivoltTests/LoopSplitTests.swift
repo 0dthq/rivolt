@@ -65,9 +65,34 @@ final class LoopSplitTests: XCTestCase {
         let turn = try XCTUnwrap(parts[0].runs.last?.coords.last)
         let r = parts[1].runs[0]
         parts[1].runs[0] = RouteSnap.Run(coords: Array(r.coords.dropFirst()), speeds: Array(r.speeds.dropFirst()))
-        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts, of: p))
+        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts, of: p, halves: XCTUnwrap(RouteSnap.loopParts(p))))
         XCTAssertEqual(d.runs.filter { $0.way == "back" }.first?.coords.first, turn)
         XCTAssertEqual(d.runs.filter { $0.way == "back" }.first?.speeds.count, d.runs.filter { $0.way == "back" }.first?.coords.count)
+    }
+
+    func testATurnInAHoleIsNotJoinedAcrossIt() async throws {
+        // North 3 km, then nothing until 1.4 km down the way back; and the same with five minutes and 180 m unrecorded, too short
+        // to be far but not driven in sight either.
+        let far = path(from0([(0, 3000)]) + (0...16).reversed().map { at(0, Double($0) * 100) })
+        let back = [at(0, 2820)] + (0...27).reversed().map { at(0, Double($0) * 100) }
+        let soon = path(from0([(0, 3000)]) + back), turn = try XCTUnwrap(soon.points.indices.max { soon.points[$0].lat < soon.points[$1].lat })
+        let late = RouteSnap.Path(points: soon.points.enumerated().map { i, p in
+            RouteSnap.Point(lat: p.lat, lon: p.lon, t: p.t! + (i > turn ? 300 : 0), s: p.s)
+        }, start: soon.start, end: nil, sameSpot: true)
+        for (p, most) in [(far, 500.0), (late, 150.0)] {
+            let parts = try XCTUnwrap(RouteSnap.loopParts(p))
+            XCTAssertEqual(parts.count, 2)
+            var drawn: [RouteSnap.Drawing] = []
+            for part in parts {
+                let snapped = await RouteSnap.snap(part, source: FakeValhalla())
+                drawn.append(try XCTUnwrap(snapped))
+            }
+            let d = try XCTUnwrap(RouteSnap.loopDrawing(drawn, of: p, halves: parts))
+            XCTAssertEqual(d.gaps.count, 1)
+            for line in d.runs.map(\.coords) + d.pieces.map(\.coords) {
+                for (a, b) in zip(line, line.dropFirst()) { XCTAssertLessThan(abs(a.lat - b.lat) * 111_195, most, "a solid line over the hole") }
+            }
+        }
     }
 
     // MARK: The drive map
@@ -91,7 +116,7 @@ final class LoopSplitTests: XCTestCase {
         XCTAssertEqual(parts.count, 2)
         XCTAssertEqual(parts[0].points.last, parts[1].points.first)
         XCTAssertEqual(parts[0].points.last?.lat ?? 0, at(0, 3000).lat, accuracy: 0.00001)
-        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: p))
+        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: p, halves: parts))
         XCTAssertTrue(d.laned)
         XCTAssertFalse(d.oneWay)
         XCTAssertEqual(d.legTags, [])
@@ -110,7 +135,7 @@ final class LoopSplitTests: XCTestCase {
         let p = path(from0([(0, 3000), (1000, 3000), (1000, 0), (0, 0)]))
         let parts = try XCTUnwrap(RouteSnap.loopParts(p))
         XCTAssertEqual(parts.count, 1)
-        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: p))
+        let d = try XCTUnwrap(RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: p, halves: parts))
         XCTAssertTrue(d.oneWay)
         let laid = RouteLanes.lay(d, zoom: 14)
         XCTAssertFalse(laid.arrows.isEmpty)

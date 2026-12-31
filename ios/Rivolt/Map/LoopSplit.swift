@@ -100,11 +100,21 @@ extension RouteSnap {
                 Path(points: Array(path.points[turn...]), start: nil, end: path.end, sameSpot: false)]
     }
 
+    /// Whether nothing was recorded over some ground on one side of the turning point: the halves are then left apart.
+    private static func holeAtTurn(_ halves: [Path]) -> Bool {
+        func hole(_ a: Point, _ b: Point) -> Bool {
+            let apart = haversine(a, b), waited = (b.t ?? 0) - (a.t ?? 0)
+            return apart >= gapDistM || (waited >= gapTimeS && apart > joinToleranceM)
+        }
+        let out = halves[0].points, back = halves[1].points
+        return out.count > 1 && hole(out[out.count - 2], out[out.count - 1]) || back.count > 1 && hole(back[0], back[1])
+    }
+
     /// The parts' drawings as the map draws a round trip: lanes with arrows, no stop and no label where it turned.
-    static func loopDrawing(_ parts: [Drawing], of path: Path) -> Drawing? {
+    static func loopDrawing(_ parts: [Drawing], of path: Path, halves: [Path]) -> Drawing? {
         var parts = parts
         // Each half is matched to roads on its own: the second starts where the first one ends.
-        if parts.count == 2 { parts[1].join(after: parts[0]) }
+        if parts.count == 2, !holeAtTurn(halves) { parts[1].join(after: parts[0]) }
         let tagged = parts.enumerated().map { i, part in
             var part = part
             let way = i == 0 ? "out" : "back"
@@ -122,11 +132,16 @@ extension RouteSnap {
 }
 
 private extension RouteSnap.Drawing {
+    /// Closes the small step a matcher leaves where the halves meet. Halves further apart than that have a stretch nobody drove a line
+    /// over, a hole at the turn, and keep it.
     mutating func join(after first: RouteSnap.Drawing) {
-        if let end = first.pieces.last?.coords.last, let p = pieces.first, p.coords.first != end {
+        func meets(_ a: RouteSnap.Coord, _ b: RouteSnap.Coord) -> Bool {
+            RouteSnap.haversine(RouteSnap.Point(lat: a.lat, lon: a.lon), RouteSnap.Point(lat: b.lat, lon: b.lon)) <= RouteSnap.tailToleranceM
+        }
+        if let end = first.pieces.last?.coords.last, let p = pieces.first, let head = p.coords.first, head != end, meets(end, head) {
             pieces[0] = RouteSnap.Piece(coords: [end] + p.coords, speed: p.speed, way: p.way)
         }
-        if let end = first.runs.last?.coords.last, let r = runs.first, r.coords.first != end {
+        if let end = first.runs.last?.coords.last, let r = runs.first, let head = r.coords.first, head != end, meets(end, head) {
             runs[0] = RouteSnap.Run(coords: [end] + r.coords, speeds: [r.speeds.first ?? nil] + r.speeds, filled: r.filled, way: r.way,
                                     extras: r.extras.mapValues { [$0.first ?? nil] + $0 })
         }

@@ -558,8 +558,11 @@ extension RouteSnap {
             }
         }
         if Task.isCancelled { return nil }
-        // From the last place back, so the places before stay where they were.
-        for f in fills.sorted(by: { ($0.at, $0.rank) > ($1.at, $1.rank) }) { allRuns.insert(f.run, at: f.at) }
+        // From the last place back, so the places before stay where they were. Fills that share a place (holes in a row) go in last first
+        // too: each lands in front of the one before it, so they read in the order driven.
+        for f in fills.enumerated().sorted(by: { ($0.element.at, $0.element.rank, $0.offset) > ($1.element.at, $1.element.rank, $1.offset) }) {
+            allRuns.insert(f.element.run, at: f.element.at)
+        }
         return Drawing(pieces: pieces, routedGaps: routed, gaps: remaining, start: path.start, end: path.end,
                        hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
     }

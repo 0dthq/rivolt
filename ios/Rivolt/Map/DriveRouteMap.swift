@@ -147,7 +147,7 @@ struct DriveRouteMap: View {
         if stored.count >= 2 {
             let path = RouteSnap.Path(points: stored.map { RouteSnap.Point(lat: $0.lat, lon: $0.lon) }, start: stored.first, end: stored.last, sameSpot: false)
             if let parts = RouteSnap.loopParts(path) {
-                drawing = RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: path)
+                drawing = RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: path, halves: parts)
                 return
             }
             drawing = RouteSnap.Drawing(pieces: [RouteSnap.Piece(coords: stored, speed: nil)], routedGaps: [], gaps: [],
@@ -161,12 +161,12 @@ struct DriveRouteMap: View {
     /// A single drive back to where it began: its way there and its way back, each snapped to roads, as a round trip's legs are.
     private func loadLoop(_ parts: [RouteSnap.Path], of path: RouteSnap.Path, client: some RouteSnapSource) async {
         var current = parts.map(RouteSnap.raw)
-        drawing = RouteSnap.loopDrawing(current, of: path)
+        drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
         for (i, part) in parts.enumerated() {
             guard let snapped = await RouteSnap.snap(part, source: client) else { continue }
             if Task.isCancelled { return }
             current[i] = snapped
-            drawing = RouteSnap.loopDrawing(current, of: path)
+            drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
         }
     }
 
