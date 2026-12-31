@@ -1,0 +1,1 @@
+- iPhone: a long period's list in Activity opens at once.
