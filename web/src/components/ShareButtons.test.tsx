@@ -74,6 +74,17 @@ describe("Share drive on a drive", () => {
     expect(screen.queryByLabelText("Route map")).toBeNull();
   });
 
+  it.each([
+    ["too_short", "This drive is too short for a map: its start and end are hidden, and little would be left, so the image leaves it out."],
+    ["no_route", "This drive has no route to draw, so the image leaves the map out."],
+  ])("says why a drive has no map, not that loading failed (%s)", async (code, line) => {
+    postcard.mockRejectedValue(Object.assign(new Error(code), { body: { code } }));
+    render(ui(drive));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Full details" }));
+    await waitFor(() => expect(screen.getByTestId("trip-card-missing").textContent).toBe(line));
+  });
+
   it("draws the preview and the saved image on the paper chosen, and remembers it", async () => {
     postcard.mockResolvedValue(answer);
     URL.createObjectURL = vi.fn(() => "blob:x");

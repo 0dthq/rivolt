@@ -13,7 +13,7 @@ vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { frameAhead?: boolean
 
 const truck = { id: "v1", name: "Truck", model: "R2", image_url: "" } as Vehicle;
 const state = (over: Partial<VehicleState> = {}) =>
-  ({ at: "2026-11-13T12:00:00Z", vehicle_id: "v1", gear: "D", latitude: 40, longitude: -100, battery_level_pct: 60, distance_to_empty: 300, pack_temp_avg_c: 0, charger_state: "", charger_status: "", charger_power_kw: 0, speed_kph: 80, ...over }) as VehicleState;
+  ({ at: new Date().toISOString(), vehicle_id: "v1", gear: "D", latitude: 40, longitude: -100, battery_level_pct: 60, distance_to_empty: 300, pack_temp_avg_c: 0, charger_state: "", charger_status: "", charger_power_kw: 0, speed_kph: 80, ...over }) as VehicleState;
 const drive = { started_at: "2026-11-13T11:00:00Z", distance_mi: 40, soc_used_pct: 16, energy_used_kwh: 14, elapsed_sec: 3600 };
 
 function show(ui: ReactNode) {
@@ -117,6 +117,16 @@ describe("LivePanel with live_v2", () => {
     await client.refetchQueries({ queryKey: ["rivian", "state"] });
     expect((await screen.findByRole("alert", undefined, { timeout: 3000 })).textContent).toContain("boom");
     expect(screen.getByTestId("live-truck-card")).toBeTruthy();
+  });
+  it("says a truck with no new position for a while was last seen driving, and when", async () => {
+    const fix = new Date(Date.now() - 3 * 3600_000);
+    vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
+    vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ at: new Date().toISOString(), location_fix_at: fix.toISOString() }));
+    show(<LivePanel />);
+    const when = fix.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect((await screen.findByTestId("live-last-seen")).textContent).toContain(when);
+    expect(screen.queryByText("driving")).toBeNull();
+    expect(screen.getByTestId("live-footer").textContent).toContain(`Updated ${when}`);
   });
   it("stays while a truck is driving", async () => {
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);

@@ -325,6 +325,8 @@ export type VehicleState = {
   // "present" while a trailer connector is in.
   trailer_state?: string;
   at: string;
+  // The position's own time (0001-01-01 when the truck has sent none). Absent on older servers.
+  location_fix_at?: string;
   vehicle_id: string;
   battery_level_pct: number;
   distance_to_empty: number;

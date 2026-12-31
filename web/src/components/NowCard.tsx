@@ -413,7 +413,8 @@ export default function NowCard({
 
   const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit });
   // The chip says the age of an old reading ("Last seen 14 min ago"); when it does not ("Offline", asleep), the last line does.
-  const oldLine = old ? freshnessLine(view, !/ ago|just now/.test(chipText)) : "";
+  // A lost drive's chip already says when.
+  const oldLine = old && !view.lastSeenDriving ? freshnessLine(view, !/ ago|just now/.test(chipText)) : "";
 
   const alertList = alerts.map((a) => {
         const cls =

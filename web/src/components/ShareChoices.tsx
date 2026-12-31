@@ -23,8 +23,8 @@ export function useShareParts(card: ShareCard) {
 }
 
 // What a shared trip image shows: Private, Full details, or any mix of the parts this trip has something for (`has`). `missing` names the parts that
-// are on but can't be on the image, and `failed` says that is because they couldn't be loaded.
-export function ShareChoices({ parts, has, missing, failed = false, what = "trip", onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; what?: "trip" | "drive"; onChoose: (p: TripCardParts) => void }) {
+// are on but can't be on the image, `failed` says that is because they couldn't be loaded, and `why` says it in its own words.
+export function ShareChoices({ parts, has, missing, failed = false, why, what = "trip", onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; why?: string; what?: "trip" | "drive"; onChoose: (p: TripCardParts) => void }) {
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
   // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
   const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, what === "drive" ? { ...has, exact: true } : has);
@@ -56,7 +56,7 @@ export function ShareChoices({ parts, has, missing, failed = false, what = "trip
       </div>
       {missing && (
         <p role="status" className="text-xs text-amber-300" data-testid="trip-card-missing">
-          {failed ? `The ${missing} couldn't be loaded, so the image leaves ${them} out.` : `This ${what} has no ${missing} that can be shared, so the image leaves ${them} out.`}
+          {why ?? (failed ? `The ${missing} couldn't be loaded, so the image leaves ${them} out.` : `This ${what} has no ${missing} that can be shared, so the image leaves ${them} out.`)}
         </p>
       )}
     </>

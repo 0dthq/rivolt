@@ -20,7 +20,7 @@ import { LiveChargeGraph } from "./LiveChargeGraph";
 import { LiveDriveTrail } from "./LiveDriveTrail";
 import { formatDriveMode } from "../lib/driveMode";
 import { useChargingSettings, useHomeLocation, useVehicleNow } from "../lib/useNowInputs";
-import { chargeFlavorOf, chargerLabel, computeNow, placeOfFix, type ChargeFlavor } from "../lib/nowState";
+import { chargeFlavorOf, chargerLabel, computeNow, driveLostSinceMs, placeOfFix, seenWhen, type ChargeFlavor } from "../lib/nowState";
 import { allEstimated, shownCharge, liveStats, sessionIsFree, slotView, type Stat } from "./NowSlot";
 import { Icon, lockedIcon } from "../icons";
 
@@ -167,7 +167,9 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
   // Design "live_v2": every mode has its own view of the details Now leaves out.
   if (liveV2 && s) {
     const driving = isDriving(s) && !isCharging(s);
-    const pill = driving ? "driving" : isCharging(s) ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
+    const lostMs = driving ? driveLostSinceMs(s.at, [s.location_fix_at], Date.now()) : null;
+    const lost = lostMs != null ? seenWhen(lostMs, Date.now()) : null;
+    const pill = lost ? "last seen driving" : driving ? "driving" : isCharging(s) ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -178,9 +180,14 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
                 {[s.battery_level_pct > 0 && !isCharging(s) ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
               </span>
             )}
-            <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving && !lost ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
           </div>
         </div>
+        {lost && (
+          <p data-testid="live-last-seen" className="text-sm text-amber-300">
+            Last seen driving at {lost}. These are the last values the truck sent.
+          </p>
+        )}
         {reconnecting && (
           <p role="status" className="text-xs text-neutral-400">
             Reconnecting to your vehicle. These are the last known values.
@@ -193,7 +200,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
         )}
         {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
-          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
+          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${lost ?? new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
         </p>
       </div>
     );

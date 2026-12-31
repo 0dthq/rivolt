@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VehicleState } from "./api";
 import { slotShown } from "../components/NowSlot";
+import { nowChip } from "../components/NowHeroV2";
 import { advanceTripDistance, clock, computeNow, formatEta, freshnessLine, nowAlerts, shapeView, statusPill, type NowInput } from "./nowState";
 
 const NOW = Date.parse("2026-10-10T12:00:00Z");
@@ -67,7 +68,8 @@ describe("computeNow", () => {
   it("goes stale then offline by state-specific limits", () => {
     const old = (s: number) => ({ at: new Date(NOW - s * 1000).toISOString() });
     expect(computeNow(inp({ gear: "D", ...old(60) })).stale).toBe(true);
-    expect(computeNow(inp({ gear: "D", ...old(200) })).kind).toBe("offline");
+    expect(computeNow(inp({ gear: "D", ...old(200) })).kind).toBe("driving");
+    expect(computeNow(inp({ gear: "D", ...old(700) })).kind).toBe("offline");
     // Awake parked: stale after 2 min (p99 gap is 8 s).
     expect(computeNow(inp(old(90))).stale).toBe(false);
     expect(computeNow(inp(old(130))).stale).toBe(true);
@@ -353,5 +355,38 @@ describe("a charge with no power", () => {
   it("says nothing of that once offline: it may have started since", () => {
     const v = shapeView(computeNow(inp({ ...paused, at: new Date(NOW - 60 * 60_000).toISOString() })));
     expect([v.kind, v.starting]).toEqual(["charging", false]);
+  });
+});
+
+// A truck that went offline mid-drive keeps reading gear D, and Rivian's cloud re-sends its last snapshot every few minutes under a new
+// time, so only the position's own time says when it was last heard from.
+describe("a drive with no new position", () => {
+  const ago = (s: number) => new Date(NOW - s * 1000).toISOString();
+  const driving = (fixAge: number | null, at = 20) => computeNow(inp({ gear: "D", speed_kph: 80, at: ago(at), ...(fixAge != null ? { location_fix_at: ago(fixAge) } : {}) }));
+
+  it("says when the truck was last seen driving after ten minutes, however fresh the snapshot reads", () => {
+    for (const age of [660, 3600, 36_000]) {
+      const v = driving(age);
+      expect(v.kind).toBe("offline");
+      expect(v.last).toBe("driving");
+      expect(v.lastSeenDriving).toContain(clock(NOW - age * 1000));
+      expect(nowChip(v, null, statusPill(v).text)).toBe(`Last seen driving · ${v.lastSeenDriving}`);
+      expect(shapeView(v).speedMph).toBeNull();
+    }
+  });
+  it("names the day when that was not today", () => {
+    expect(driving(30 * 3600).lastSeenDriving).not.toBe(clock(NOW - 30 * 3600_000));
+  });
+  it("does not flicker on a tunnel or a jam, and leaves a drive without position times to its own age", () => {
+    expect(driving(540).kind).toBe("driving");
+    expect(driving(540).lastSeenDriving).toBeNull();
+    expect(driving(null).lastSeenDriving).toBeNull();
+    expect(driving(null, 700).lastSeenDriving).toContain(clock(NOW - 700_000));
+    // A drive is never plain "offline": past the limit it says when it was last seen driving, before it only that the reading is old.
+    expect(driving(null, 200)).toMatchObject({ kind: "driving", stale: true, lastSeenDriving: null });
+    // The server's zero time is no time.
+    expect(computeNow(inp({ gear: "D", location_fix_at: "0001-01-01T00:00:00Z" })).lastSeenDriving).toBeNull();
+    // A parked truck's old position is expected.
+    expect(computeNow(inp({ location_fix_at: ago(36_000) })).lastSeenDriving).toBeNull();
   });
 });
