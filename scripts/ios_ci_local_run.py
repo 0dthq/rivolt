@@ -326,6 +326,8 @@ def run_check(wf, name, checkout, temp, result_path):
         **env_wf, "DEVELOPER_DIR": dev_dir, "RUNNER_TEMP": temp, "GITHUB_OUTPUT": out_file,
         "GITHUB_STEP_SUMMARY": summary_file, "GITHUB_PATH": os.devnull, "CI": "true",
     })
+    if os.environ.get("MAC_HEAVY_DIAGNOSTICS") != "1":   # xcode-shim/xcodebuild: no minutes of diagnostics after a failed test while this Mac is held
+        base_env["PATH"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xcode-shim") + os.pathsep + base_env.get("PATH", os.defpath)
     log = os.path.join(temp, "job.log")
     job_deadline = time.time() + 60 * float(job.get("timeout-minutes", 60))
     t0 = time.time()
