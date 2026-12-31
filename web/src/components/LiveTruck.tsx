@@ -1,13 +1,9 @@
-// The Live page's picture of the truck while it stands: the owner's own side picture from Rivian (left side, nose to the left) with whatever
-// is open, outlined where the picture was measured (R1S). Under it, the card of the truck's figures; without a picture the open parts are
-// rows of that card. What is open or unlocked is also said at the top of the page.
+// The truck's own side picture from Rivian (left side, nose to the left) with whatever is open, outlined where the picture was measured (R1S).
+// Without a picture, or with nothing reported about what is open, there is nothing here: the status lights say it in words.
 import { useState } from "react";
-import type { ReactNode } from "react";
 import type { Vehicle, VehicleState } from "../lib/api";
 import { pickSideImage, useIsLight } from "../lib/vehicleImage";
-import { Card } from "./ui";
 import { closureLine, ClosureNote, DOORS } from "./LiveFacts";
-import { Line } from "./LiveDig";
 
 // All coordinates are pixels of Rivian's 1080x708 side picture.
 type Box = { x: number; y: number; w: number; h: number };
@@ -126,7 +122,7 @@ function knownShut(s: VehicleState, model: string): string | null {
   return parts.join(" · ") || null;
 }
 
-export function LiveTruck({ vehicle, state: s, charging, small = false, rows, beside }: { vehicle: Vehicle; state: VehicleState; charging: boolean; small?: boolean; rows?: ReactNode; beside?: ReactNode }) {
+export function LiveTruck({ vehicle, state: s, charging, }: { vehicle: Vehicle; state: VehicleState; charging: boolean }) {
   const model = vehicle.model;
   const light = useIsLight();
   const [broken, setBroken] = useState("");
@@ -141,40 +137,7 @@ export function LiveTruck({ vehicle, state: s, charging, small = false, rows, be
 
   const closures = allShut ? <ClosureNote state={s} model={model} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>;
 
-  const card = (content: ReactNode) => (
-    <Line>
-      {content && (
-        <Card title="Truck">
-          <div data-testid="live-truck-card">{content}</div>
-        </Card>
-      )}
-      {beside}
-    </Line>
-  );
-
-  if (!url || broken === url) {
-    return card(
-      (!nothing || rows) && (
-        <div className="space-y-3">
-          {!nothing && (
-            <div data-testid="live-truck-rows" className="space-y-2">
-              {named(marks).map((m) => (
-                <div key={m.name} data-testid="live-open-row" className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="text-neutral-400">{m.name}</span>
-                  <span className="font-medium text-amber-300">Open</span>
-                </div>
-              ))}
-              {closures}
-            </div>
-          )}
-          {rows}
-        </div>
-      ),
-    );
-  }
-
-  // Nothing reported about what is open: a bare picture would say nothing.
-  if (nothing) return card(rows);
+  if (!url || broken === url || nothing) return null;
 
   const shape = model === "R1S" ? R1S_SHAPE : OTHER_SHAPE;
   const { crop } = shape;
@@ -188,8 +151,8 @@ export function LiveTruck({ vehicle, state: s, charging, small = false, rows, be
   const view = { x: crop.x, y: crop.y - head, w: crop.w, h: crop.h + head };
   const left = (x: number) => ((x - view.x) / view.w) * 100;
   const top = (y: number) => ((y - view.y) / view.h) * 100;
-  const picture = (
-    <div data-testid="live-truck-view" className={`mx-auto w-full ${small ? "max-w-[420px]" : "max-w-[640px]"}`}>
+  return (
+    <div data-testid="live-truck-view" className="mx-auto mb-3 w-full max-w-[420px]">
       <div className="relative w-full overflow-hidden" style={{ aspectRatio: `${view.w} / ${view.h}` }}>
         <img
           data-testid="live-truck-picture"
@@ -225,11 +188,5 @@ export function LiveTruck({ vehicle, state: s, charging, small = false, rows, be
       </div>
       <div className="mt-2 text-center">{closures}</div>
     </div>
-  );
-  return (
-    <>
-      {picture}
-      {card(rows)}
-    </>
   );
 }

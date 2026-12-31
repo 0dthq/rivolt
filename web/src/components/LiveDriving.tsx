@@ -1,6 +1,6 @@
 // The Live page while driving (design_preview "live_v2"): the map leads, and beside it only what the Now card does not show: the battery on
-// arrival and the next stop, the climb, how efficiency changed along the way, the cost so far, the battery's temperature, a connected
-// trailer and a low tire. Only values that exist are shown. No Rivian call: the stored samples and the state the server already holds.
+// arrival and the next stop, gauges, status lights, the climb and how
+// efficiency changed along the way. Only values that exist are shown. No Rivian call: the stored samples and the state the server already holds.
 import { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type LiveDrive, type Vehicle, type VehicleState } from "../lib/api";
@@ -11,12 +11,14 @@ import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { usePreferences } from "../lib/preferences";
 import { fieldHidden } from "../lib/fieldSupport";
-import { tireWarnings } from "../lib/truckHealth";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 import { clock } from "../lib/nowState";
-import { CabinGraph, Figures, Line, UsualRoute } from "./LiveDig";
-import { batteryGauge, degrees, Gauges } from "./LiveGauges";
+import { CabinGraph, Line, sameRoute, UsualRoute } from "./LiveDig";
+import { batteryGauge, degrees, Gauges, share, TireGauges } from "./LiveGauges";
+import { Particulars, StatusCard, truckRows } from "./LiveStatus";
+import { drivesAllQuery } from "../lib/activityLists";
+import { retryUnlessLimit } from "../lib/proLimit";
 
 const MI_PER_KM = 0.6213711922;
 const FT_PER_M = 3.2808399;
@@ -60,7 +62,6 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
   const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
-  const low = tireWarnings(state);
   const origin = rows.find((p) => p.Lat !== 0 || p.Lon !== 0);
   const speedOf = (mph: number) => (km ? mph / MI_PER_KM : mph);
   const speedUnit = km ? "km/h" : "mph";
@@ -71,41 +72,67 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const effNow = effs.length > 0 ? effs[effs.length - 1] : null;
   const effBest = effs.length > 0 ? Math.max(...effs) : 0;
   const effAvg = d?.mi_per_kwh ? (km ? d.mi_per_kwh / MI_PER_KM : d.mi_per_kwh) : null;
-  const altitude = state.altitude_m ? `altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null;
+  // What this route has usually cost: the middle energy of earlier drives between the same two places, at today's rate.
+  const history = useQuery({ ...drivesAllQuery(), retry: retryUnlessLimit(1), enabled: !!dest });
+  const route = origin && dest && untilMs == null ? sameRoute(history.data ?? [], vehicle.id, { latitude: origin.Lat, longitude: origin.Lon }, { latitude: dest.lat, longitude: dest.lon }, startedMs) : [];
+  const kwh = route.map((r) => r.EnergyUsedKWh).filter((v) => v > 0).sort((a, b) => a - b);
+  const usualCost = kwh.length >= 3 && d?.estimated_cost && d.energy_used_kwh > 0 ? (kwh[Math.floor(kwh.length / 2)] * d.estimated_cost) / d.energy_used_kwh : null;
+  const height = (m: number) => Math.round(km ? m : m * FT_PER_M).toLocaleString();
+  const lengthUnit = km ? "m" : "ft";
+  const heights = rows.map((p) => p.altitude_m).filter((m): m is number => typeof m === "number");
+  const lowest = Math.min(...heights);
+  const highest = Math.max(...heights);
+  const hasRange = heights.length > 1 && highest - lowest >= 5;
+  const battery = batteryGauge(state, temperatureUnit, rows, "drive");
+  const average = d?.avg_speed_mph ? speedOf(d.avg_speed_mph) : 0;
   const gauges = [
-    { id: "speed", title: "Speed", value: `${Math.round(speed)}`, unit: speedUnit, fraction: top > 0 ? Math.min(1, speed / Math.max(top, speed)) : null, caption: top > 0 ? `top this drive ${Math.round(Math.max(top, speed))}` : null },
+    { id: "speed", title: "Speed", value: `${Math.round(speed)}`, unit: speedUnit, large: true, fraction: top > 0 ? share(speed, Math.max(top, speed)) : null, caption: top > 0 ? `of this drive's top, ${Math.round(Math.max(top, speed))}` : null },
     effNow != null && {
       id: "efficiency",
       title: "Efficiency now",
       value: effNow.toFixed(1),
       unit: effUnit,
+      large: true,
       fraction: effNow / effBest,
-      mark: effAvg ? Math.min(1, effAvg / effBest) : null,
-      caption: effAvg ? `drive average ${effAvg.toFixed(1)}` : null,
+      mark: effAvg ? share(effAvg, effBest) : null,
+      caption: effAvg ? `tick: drive average ${effAvg.toFixed(1)}` : null,
+      note: `full: best ${km ? "km" : "mile"} ${effBest.toFixed(1)}`,
     },
-    state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
-    batteryGauge(state, temperatureUnit, rows, "drive"),
-    // With no heading there is no compass to carry the altitude.
-    !(state.heading_deg > 0) && !!state.altitude_m && { id: "altitude", title: "Altitude", value: Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString(), unit: km ? "m" : "ft", fraction: null },
+    average > 0 && { id: "average", title: "Average speed", value: `${Math.round(average)}`, unit: speedUnit, fraction: top > 0 ? share(average, top) : null, caption: top > 0 ? `of top ${Math.round(top)}` : null },
+    battery,
+    state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: `${Math.round(state.heading_deg)}°` },
+    !!state.altitude_m && {
+      id: "altitude",
+      title: "Altitude",
+      value: height(state.altitude_m),
+      unit: lengthUnit,
+      fraction: hasRange ? share(state.altitude_m - lowest, highest - lowest) : null,
+      caption: hasRange ? `this drive: ${height(lowest)} to ${height(highest)}` : null,
+    },
+    !!cost && { id: "cost", title: "Cost so far", value: cost, fraction: usualCost ? share(d!.estimated_cost!, usualCost) : null, caption: usualCost ? `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}` : null, note: "estimate, home rate" },
   ];
   const outsideAll = fieldHidden(vehicle, "outside_temp") ? [] : rows.map((p) => p.OutsideTempC).filter((t) => Number.isFinite(t) && t !== 0);
-  const figures = [
-    { k: "Cost so far", v: cost, note: "estimate, at your home rate" },
-    { k: "Average speed", v: d?.avg_speed_mph ? `${Math.round(speedOf(d.avg_speed_mph))} ${speedUnit}` : null },
+  const particulars = [
     {
       k: "Outside, from and to",
       v: outsideAll.length > 1 && `${degrees(outsideAll[0], temperatureUnit)} to ${degrees(outsideAll[outsideAll.length - 1], temperatureUnit)}`,
       note: "weather service",
     },
-    { k: "Trailer", v: state.trailer_state === "present" && "Connected" },
-    { k: "Driver", v: state.active_driver_name?.trim() },
+    ...truckRows(state),
   ];
+  const top3 = (
+    <>
+      <Gauges items={gauges} />
+      <TireGauges state={state} />
+      <StatusCard vehicle={vehicle} state={state} picture={false} />
+    </>
+  );
   const showClimb = climb.length > 1;
   const showEff = eff.values.length > 1;
   if (points.length === 0 && arrival == null && !stop && !showClimb && !showEff && !d) {
     return (
       <div className="space-y-3">
-        <Gauges state={state} items={gauges} />
+        {top3}
         <Card>
           <p data-testid="live-waiting" className="text-sm text-neutral-400">
             This drive shows here as it goes.
@@ -116,14 +143,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   }
   return (
     <div className="space-y-3">
-      <Gauges state={state} items={gauges} />
-      {low.length > 0 && (
-        <div data-testid="live-low-tire" className="rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
-          {low.map((w) => (
-            <p key={w}>{w}</p>
-          ))}
-        </div>
-      )}
+      {top3}
       {(points.length > 0 || arrival != null || !!stop) && (
         <Card>
           {points.length > 0 && (
@@ -166,12 +186,8 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       <CabinGraph samples={rows} title="Cabin temperature, this drive" />
       <Line>
         {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
-        {figures.some((f) => f.v) && (
-          <Card title="This drive">
-            <Figures rows={figures} />
-          </Card>
-        )}
       </Line>
+      <Particulars rows={particulars} />
     </div>
   );
 }

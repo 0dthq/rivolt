@@ -10,13 +10,13 @@ import { formatMoney } from "../lib/ledger";
 import { displayTimeZone, isActiveCharge, pct } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { clock, haversineM } from "../lib/nowState";
-import { formatScheduleStart } from "../lib/chargingSchedule";
-import { batteryGauge, cellsGauge, cellsNote, Gauges } from "./LiveGauges";
+import { batteryGauge, Gauges, share, SplitRing, TireGauges, type Gauge } from "./LiveGauges";
+import { StatusCard } from "./LiveStatus";
 import { forVehicle } from "../lib/vehicleSamples";
 import { powerMax } from "./LiveChargeGraph";
 import { retryUnlessLimit } from "../lib/proLimit";
 import { drivesAllQuery } from "../lib/activityLists";
-import { chargerWarning, ChargerWarning, EnergySplit } from "./LiveFacts";
+import { chargerWarning, ChargerWarning } from "./LiveFacts";
 
 const SAME_PLACE_M = 200;
 const DC_KW = 25;
@@ -231,28 +231,26 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const powers = mine.map((p) => p.ChargerPowerKW).filter((p) => p > 0);
   const hereBest = Math.max(0, ...earlier.map((c) => c.MaxPowerKW));
   const scale = Math.max(hereBest, open?.MaxPowerKW ?? 0, ...powers, powerNow);
-  const price = session?.active && !session.is_free_session ? perKwh(Number(session.current_price), session.current_currency, session.total_charged_energy_kwh) : null;
   const warning = chargerWarning("charging", s);
   const battery = batteryGauge(s, temperatureUnit, mine, "charge");
-  const schedules = (s.charging_schedules ?? []).filter((x) => x.enabled && x.applies_here === true);
-  const figures = [
-    { k: "Peak power", v: powers.length > 0 && `${Math.round(Math.max(...powers))} kW` },
-    { k: "Average power", v: powers.length > 1 && `${Math.round(powers.reduce((a, b) => a + b, 0) / powers.length)} kW` },
-    { k: "Price", v: price },
-    { k: "Trip target", v: s.trip_target_soc_pct > 0 && pct(s.trip_target_soc_pct, 0) },
-    { k: "Time to full from", v: s.time_to_end_mins > 0 && (s.time_to_end_source === "estimate" ? "Rivolt's estimate" : "The truck") },
-    { k: "Schedule here", v: schedules.length > 0 && schedules.map((x) => `${formatScheduleStart(x.start_min)}${x.amperage_a ? `, ${x.amperage_a} A` : ""}`).join(" · ") },
-  ];
+  const peak = powers.length > 0 ? Math.max(...powers) : 0;
+  const average = powers.length > 1 ? powers.reduce((a, b) => a + b, 0) / powers.length : 0;
   return (
     <div className="space-y-3">
       {warning && <ChargerWarning warning={warning} />}
       <Gauges
-        state={s}
         items={[
-          powerNow > 0 && { id: "power", title: "Power", value: `${Math.round(powerNow)}`, unit: "kW", fraction: scale > 0 ? powerNow / scale : null, caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
-          battery ? { ...battery, note: cellsNote(s, temperatureUnit) } : cellsGauge(s, temperatureUnit),
+          powerNow > 0 && { id: "power", title: "Power", value: `${Math.round(powerNow)}`, unit: "kW", large: true, fraction: share(powerNow, scale), caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
+          battery && { ...battery, large: true },
+          average > 0 && { id: "average", title: "Average power", value: `${Math.round(average)}`, unit: "kW", fraction: share(average, peak), caption: `of this charge's peak` },
+          peak > 0 && { id: "peak", title: "Peak power", value: `${Math.round(peak)}`, unit: "kW", fraction: hereBest > 0 ? share(peak, Math.max(hereBest, peak)) : null, caption: hereBest > 0 ? `your best here: ${Math.round(hereBest)}` : null },
+          priceGauge(session, all, open?.ID ?? null, dc),
+          s.trip_target_soc_pct > 0 && { id: "trip", title: "Trip target", value: pct(s.trip_target_soc_pct, 0), fraction: s.trip_target_soc_pct / 100, caption: "of a full battery" },
         ]}
       />
+      {session && <SplitRing session={session} />}
+      <TireGauges state={s} />
+      <StatusCard vehicle={vehicle} state={s} charging />
       {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
       {before.length > 0 && (
         <Card title="Power by battery level, against earlier charges here">
@@ -265,12 +263,6 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
         </Card>
       )}
       <CabinGraph samples={mine} title="Cabin temperature, this charge" />
-      {(figures.some((f) => f.v) || session?.pack_kwh) && (
-        <Card title="This charge">
-          <Figures rows={figures} />
-          {session && <EnergySplit session={session} />}
-        </Card>
-      )}
       {earlier.length > 0 && (
         <Card title={`Earlier charges here (${earlier.length})`}>
           <EarlierList charges={earlier.slice(0, 5)} />
@@ -279,6 +271,49 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
     </div>
   );
 }
+
+// This charge's price per kWh against what the account has paid for the same kind of charging.
+function priceGauge(session: LiveSession | null, all: Charge[], openId: string | null, dc: boolean | null): Gauge | null {
+  if (!session?.active || session.is_free_session) return null;
+  const now = Number(session.current_price) / session.total_charged_energy_kwh;
+  if (!Number.isFinite(now) || now <= 0) return null;
+  const currency = session.current_currency || "USD";
+  const past = all
+    .filter((c) => c.ID !== openId && !isActiveCharge(c) && c.Cost > 0 && c.EnergyAddedKWh > 0 && (c.Currency || "USD") === currency && (dc == null || (c.MaxPowerKW > DC_KW) === dc))
+    .map((c) => c.Cost / c.EnergyAddedKWh);
+  const top = Math.max(now, ...past);
+  const usual = past.length > 0 ? median(past) : null;
+  return {
+    id: "price",
+    title: "Price per kWh",
+    value: formatMoney(now, currency),
+    fraction: usual != null ? now / top : null,
+    mark: usual != null ? usual / top : null,
+    caption: usual != null ? `usual ${formatMoney(usual, currency)}, highest ${formatMoney(Math.max(...past), currency)}` : null,
+  };
+}
+
+// What parking has cost today, against a usual day of the last two weeks.
+export function useLostToday(vehicleId: string): Gauge | null {
+  const q = useDrain(vehicleId);
+  const days = (q.data?.daily ?? []).slice(-15);
+  const today = days[days.length - 1];
+  if (!q.data || !today || today.drain_pct == null || today.day.slice(0, 10) !== new Date().toLocaleDateString("en-CA", { timeZone: q.data.tz })) return null;
+  const past = days.slice(0, -1).map((d) => d.drain_pct).filter((v): v is number => v != null);
+  const usual = past.length >= 3 ? median(past) : null;
+  const top = Math.max(today.drain_pct, ...past);
+  return {
+    id: "lost",
+    title: "Lost today while parked",
+    value: `${today.drain_pct.toFixed(1)}%`,
+    large: true,
+    fraction: usual != null ? share(today.drain_pct, top) : null,
+    mark: usual != null ? share(usual, top) : null,
+    caption: usual != null ? `usual day ${usual.toFixed(1)}%, ring to the most: ${top.toFixed(1)}%` : null,
+  };
+}
+
+const useDrain = (vehicleId: string) => useQuery({ queryKey: ["vehicle", "drain", vehicleId], queryFn: () => backend.vehicleDrain(vehicleId), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
 
 // Waiting to charge: what this charger gave before.
 export function EarlierCharges({ vehicle, state: s }: { vehicle: Vehicle; state: VehicleState }) {
@@ -351,7 +386,7 @@ export function SleepWeek({ vehicle }: { vehicle: Vehicle }) {
 
 // Battery lost while parked, day by day, over the last weeks. A day the truck was driven or charged throughout has no bar.
 export function ParkedLoss({ vehicle }: { vehicle: Vehicle }) {
-  const q = useQuery({ queryKey: ["vehicle", "drain", vehicle.id], queryFn: () => backend.vehicleDrain(vehicle.id), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
+  const q = useDrain(vehicle.id);
   const days = (q.data?.daily ?? []).slice(-14);
   if (days.filter((d) => d.drain_pct != null).length < 2) return null;
   const label = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
