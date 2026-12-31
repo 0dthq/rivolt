@@ -154,26 +154,27 @@ final class SocDailySnapshotTests: XCTestCase {
         }
     }
 
-    func testTheLineDoesNotCrossTheLimitName() throws {
+    func testTheLimitKeepsThePlotFree() throws {
         let pm = PeriodMonth(containing: oct1, calendar: utc)
         let limit = ChartMath.LimitStep(start: oct1, end: oct1.addingTimeInterval(19 * 86_400), pct: 80)
         let gap = try longestBreakInTheLine(SocDailyChart(days: flatMonth(level: 81, lowDay: 1), limit: limit, month: pm, calendar: utc)
             .frame(width: 330).background(Theme.card))
-        XCTAssertGreaterThan(gap, 40, "the name's backing covers the line under it")
+        XCTAssertLessThan(gap, 2, "no words over the line")
     }
 
-    func testTheLineDoesNotCrossTheLowestName() throws {
+    func testAGreyPercentageTheLimitWouldTouchIsLeftOut() {
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: nil), [50, 100])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 80), [50, 100])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 100), [50])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 95), [50])
+        XCTAssertEqual(SocDaily.greyLevels(limitPct: 55), [100])
+    }
+
+    func testTheLineRunsUpToTheLowestNamesLetters() throws {
         let pm = PeriodMonth(containing: oct1, calendar: utc)
         let gap = try longestBreakInTheLine(SocDailyChart(days: flatMonth(level: 17, lowDay: 21), limit: nil, month: pm, calendar: utc)
             .frame(width: 330).background(Theme.card))
-        XCTAssertGreaterThan(gap, 40, "the name's backing covers the line under it")
-    }
-
-    func testTheLimitNameMovesOffAnExtremeNameAtItsLevel() {
-        XCTAssertEqual(SocDaily.limitName(limitPct: 80, tight: false, extremeLevels: [97, 3]), .afterEnd)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 80, tight: true, extremeLevels: [97, 3]), .aboveEnd)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 35, tight: true, extremeLevels: [37, 32]), .rightEdge)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 35, tight: false, extremeLevels: []), .afterEnd)
-        XCTAssertEqual(SocDaily.limitName(limitPct: 80, tight: true, extremeLevels: [90, 11], dotAbove: true), .below, "not under the high's dot")
+        XCTAssertGreaterThan(gap, 0, "the outline parts the line from the letters")
+        XCTAssertLessThan(gap, 35, "and only around a word: a box over the whole name is over twice this")
     }
 }

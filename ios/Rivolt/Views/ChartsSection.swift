@@ -144,9 +144,10 @@ struct ChartsSection: View {
 /// sentence.
 struct ChartAxisLabel: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let color: Color
+    init(_ text: String, color: Color = Theme.textSecondary) { self.text = text; self.color = color }
     var body: some View {
-        Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .regular, relativeTo: .caption2)).foregroundStyle(Theme.textSecondary)
+        Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .regular, relativeTo: .caption2)).foregroundStyle(color)
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
