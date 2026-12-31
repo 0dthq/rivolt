@@ -341,6 +341,8 @@ export type VehicleState = {
   liftgate_closed: boolean;
   tailgate_closed: boolean;
   tonneau_closed: boolean;
+  // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
+  closures_unreported?: string[];
   cabin_temp_c: number;
   outside_temp_c: number;
   // High-voltage battery pack cell temperatures (°C), from the Parallax

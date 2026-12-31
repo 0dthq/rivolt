@@ -3042,18 +3042,23 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 				d4, o4 := known(4)
 				if o1 && o2 && o3 && o4 {
 					next.DoorsClosed = d1 && d2 && d3 && d4
+					next.ClosuresUnreported &^= closureDoors
 				}
 				if v, o := known(closInstFrunk); o {
 					next.FrunkClosed = v
+					next.ClosuresUnreported &^= closureFrunk
 				}
 				if v, o := known(closInstLiftgate); o {
 					next.LiftgateClosed = v
+					next.ClosuresUnreported &^= closureLiftgate
 				}
 				if v, o := known(closInstTailgate); o {
 					next.TailgateClosed = v
+					next.ClosuresUnreported &^= closureTailgate
 				}
 				if v, o := known(closInstTonneau); o {
 					next.TonneauClosed = v
+					next.ClosuresUnreported &^= closureTonneau
 				}
 				// Windows ride on the closures topic as instances 12-15
 				// (mapping confirmed live on the R1S — see the closInst*
@@ -3101,6 +3106,7 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 					next := *base
 					next.At = m.clock()
 					next.Locked = allLocked
+					next.ClosuresUnreported &^= closureLocked
 					m.putCacheLocked(vehicleID, &next)
 				}
 				m.mu.Unlock()
@@ -3926,12 +3932,7 @@ func mergeState(prev, next *State) *State {
 	// read time, but the heuristic holds for the frames Rivian
 	// actually sends.
 	if next.PowerState != "" || next.ChargerStatus != "" || next.Gear != "" {
-		out.Locked = next.Locked
-		out.DoorsClosed = next.DoorsClosed
-		out.FrunkClosed = next.FrunkClosed
-		out.LiftgateClosed = next.LiftgateClosed
-		out.TailgateClosed = next.TailgateClosed
-		out.TonneauClosed = next.TonneauClosed
+		mergeClosures(&out, next)
 	}
 	dropIdleChargerPower(&out)
 	if out.TimeToEndSource == timeToEndEstimate && !chargingNow(out.ChargerState) {
