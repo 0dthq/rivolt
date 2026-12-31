@@ -49,6 +49,17 @@ function TermsBox({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean
   );
 }
 
+// The page before /signup?from=app in the app's sheet is its sign-in page; its address needs the app's own challenge, so the way back is the
+// browser's. Opened on its own (no page before it), the words alone say what to do.
+function BackToSignIn() {
+  if (window.history.length < 2) return <>Close this page and tap “Sign in” in the app.</>;
+  return (
+    <button type="button" onClick={() => window.history.back()} className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
+      Back to sign in
+    </button>
+  );
+}
+
 export default function SignupPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -106,6 +117,8 @@ export default function SignupPage() {
   const [created, setCreated] = useState(false);
   // from=app with an account made: "signed-in" when this browser is signed in to it too.
   const [appReady, setAppReady] = useState<"signed-in" | "signed-out" | null>(null);
+  // from=app in a browser that was signed in before: whose account. It may be a Google or Apple one, or another address than the link's.
+  const [appAccount, setAppAccount] = useState<string | null>(null);
 
   // Token-prefill state: when the URL carries ?token=…, we ask the
   // server to resolve it to an email so the user only fills password
@@ -170,7 +183,7 @@ export default function SignupPage() {
         return;
       }
       if (fromApp) {
-        setAppReady("signed-in");
+        setAppAccount(me.username);
         return;
       }
       const rivian = await backend.rivianStatus().catch(() => null);
@@ -305,7 +318,7 @@ export default function SignupPage() {
     );
   }
 
-  if (appReady) {
+  if (appReady || appAccount !== null) {
     return (
       <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
         <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
@@ -313,11 +326,16 @@ export default function SignupPage() {
             <Logo size={24} className="text-emerald-400" />
             <span className="text-lg font-semibold tracking-tight">Rivolt</span>
           </div>
-          <h1 className="mb-3 text-base font-semibold text-neutral-100">Your account is ready</h1>
+          <h1 className="mb-3 text-base font-semibold text-neutral-100">{appReady ? "Your account is ready" : "You have an account"}</h1>
+          {!appReady && <p className="mb-3 break-words text-sm text-neutral-200">This browser is signed in as {appAccount}.</p>}
           <p className="text-sm text-neutral-200">
-            Open the Rivolt app and sign in there. If a page is still open in it, close that first.
+            Open the Rivolt app and tap “Sign in”. If a page is still open in the app, close it first.
           </p>
-          <p className="mt-3 text-sm text-neutral-400">If it asks how to sign in, choose Email and use this password.</p>
+          <p className="mt-3 text-sm text-neutral-400">
+            {appReady
+              ? <>If it asks how to sign in, tap “Continue with Email” and use {email || "your email"} with the password you just set.</>
+              : "If it asks how to sign in, choose the way you signed in here."}
+          </p>
           {token && appReady === "signed-in" && (
             <p className="mt-4 text-sm text-neutral-400">
               Not on your iPhone? You can{" "}
@@ -502,9 +520,9 @@ export default function SignupPage() {
                 </p>
                 {fromApp ? (
                   <>
-                    {reqAuto && <p className="mt-2">After you set your password, close this page and sign in again from the app.</p>}
+                    {reqAuto && <p className="mt-2">After you set your password, close this page and tap “Sign in” in the app.</p>}
                     <p data-signup-have-account className="mt-2 text-xs text-emerald-200/70">
-                      No mail? You may already have an account: close this page and sign in.
+                      No mail? You may already have an account. <BackToSignIn />
                     </p>
                   </>
                 ) : (
@@ -671,7 +689,7 @@ export default function SignupPage() {
           <p className="mt-4 text-center text-xs text-neutral-400">
             Already have an account?{" "}
             {fromApp ? (
-              token ? "Open the Rivolt app and sign in there." : "Go back and choose how to sign in."
+              token ? "Open the Rivolt app and tap “Sign in”." : <BackToSignIn />
             ) : (
               <a href="/login" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
                 Sign in

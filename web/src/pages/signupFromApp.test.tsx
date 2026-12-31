@@ -54,6 +54,7 @@ describe("/signup?from=app", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("asks only for the email: no provider buttons, no website sign-in, no website demo", async () => {
@@ -63,7 +64,14 @@ describe("/signup?from=app", () => {
     expect(screen.queryByText("or with your email")).toBeNull();
     expect(screen.queryByRole("link", { name: "Try a sample truck" })).toBeNull();
     expect(loginLinks()).toBe(0);
-    expect(screen.getByText(/Go back and choose how to sign in/)).toBeTruthy();
+    // Someone who has an account already: back to the app's sign-in page, or, with no page before this one, the words.
+    expect(screen.getByText(/Already have an account\?.*Close this page and tap “Sign in” in the app/)).toBeTruthy();
+    cleanup();
+    vi.spyOn(window.history, "length", "get").mockReturnValue(2);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    await mount("/signup?from=app");
+    fireEvent.click(await screen.findByRole("button", { name: "Back to sign in" }));
+    expect(back).toHaveBeenCalledTimes(1);
   });
 
   it("sends the word with the request, and the confirmation says how to come back and what no mail means", async () => {
@@ -73,7 +81,7 @@ describe("/signup?from=app", () => {
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
     expect(await screen.findByText("Check your inbox.")).toBeTruthy();
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com", from: "app" }]);
-    expect(screen.getByText(/After you set your password, close this page and sign in again from the app/)).toBeTruthy();
+    expect(screen.getByText(/After you set your password, close this page and tap “Sign in” in the app/)).toBeTruthy();
     expect(screen.getByText(/No mail\? You may already have an account/)).toBeTruthy();
     expect(loginLinks()).toBe(0);
   });
@@ -84,18 +92,21 @@ describe("/signup?from=app", () => {
       await createAccount();
       expect(await screen.findByRole("heading", { name: "Your account is ready" })).toBeTruthy();
       expect(posted("/api/signup")).toEqual([{ signup_token: "T1", password: "Correct-Horse-9-Battery", from: "app" }]);
-      expect(screen.getByText(/Open the Rivolt app and sign in there/)).toBeTruthy();
+      expect(screen.getByText(/Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
-      expect(screen.getByText(/choose Email and use this password/)).toBeTruthy();
+      expect(screen.getByText(/tap “Continue with Email” and use new@example.com with the password you just set/)).toBeTruthy();
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);
       expect(screen.queryAllByRole("link", { name: "carry on in this browser" })).toHaveLength(accountSignedIn ? 1 : 0);
     });
   }
 
-  it("signed in already (the app's sheet reloads after the account was made, or the used link is opened again): the same words, not the website", async () => {
+  it("signed in already (the app's sheet reloads after the account was made, or the used link is opened again): whose account it is, not the website", async () => {
     for (const path of ["/signup?from=app", "/signup?token=USED&from=app"]) {
       await mount(path, { signedIn: true });
-      expect(await screen.findByRole("heading", { name: "Your account is ready" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "You have an account" })).toBeTruthy();
+      // It may be a Google or Apple account, or another address than the link's: no word of a password or of this link's account.
+      expect(screen.getByText("This browser is signed in as a@b.c.")).toBeTruthy();
+      expect(screen.queryByText(/password|Your account is ready/)).toBeNull();
       cleanup();
     }
   });

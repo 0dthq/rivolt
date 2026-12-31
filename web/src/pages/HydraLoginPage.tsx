@@ -25,6 +25,7 @@ type LoginMeta = {
   requested_scope: string[];
   login_hint?: string;
   passkeys: boolean;
+  fresh: boolean;
 };
 
 // Hydra "skip" responses bypass the form: a remembered prior login
@@ -72,6 +73,7 @@ export default function HydraLoginPage() {
           requested_scope: m.requested_scope ?? [],
           login_hint: m.login_hint,
           passkeys: m.passkeys === true,
+          fresh: m.fresh === true,
         });
         // The hint wins; otherwise what was typed before this form was restarted or reloaded (never the password).
         const remembered = readSigninEmail();
@@ -145,8 +147,9 @@ export default function HydraLoginPage() {
   }
 
   const ready = meta !== null && metaError === null;
-  // Only our own app's sign-in has "Create an account" on the page before this one; Grafana, ArgoCD and the admin site don't.
-  const newHere = ready && signupEnabled === true && /^Rivolt( \(preview\))?$/.test(meta.client_name);
+  // Only our own app's sign-in has "Create an account" on the page before this one; Grafana, ArgoCD and the admin site don't, nor
+  // does the sign-in that confirms an action (fresh).
+  const newHere = ready && !meta.fresh && signupEnabled === true && /^Rivolt( \(preview\))?$/.test(meta.client_name);
   const passkeyOffered = ready && meta.passkeys && passkeysSupported();
 
   return (

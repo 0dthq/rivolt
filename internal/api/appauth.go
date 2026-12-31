@@ -152,16 +152,17 @@ func (a *AppAuth) handleAppStart(d Deps) http.HandlerFunc {
 		}
 		providers := d.OIDC.Providers()
 		sort.Slice(providers, func(i, j int) bool { return providers[i].Name < providers[j].Name })
-		switch len(providers) {
-		case 0:
+		if len(providers) == 0 {
 			http.Error(w, "sign-in isn't configured on this server", http.StatusServiceUnavailable)
-		case 1:
-			http.Redirect(w, r, providers[0].StartURL+"?return="+url.QueryEscape(appFinishPath), http.StatusFound)
-		default:
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			_ = appChooseProvider.Execute(w, appChooseData(d, providers))
+			return
 		}
+		page := appChooseData(d, providers)
+		if only := page.only(); only != "" {
+			http.Redirect(w, r, only, http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = appChooseProvider.Execute(w, page)
 	}
 }
 
@@ -413,6 +414,14 @@ func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
 	return c
 }
 
+// only is the one provider's address where there is nothing to choose: no other provider and no account to create.
+func (c appChoose) only() string {
+	if len(c.Providers) == 1 && c.CreateHref == "" {
+		return c.Providers[0].Href
+	}
+	return ""
+}
+
 // appTrialLine is "30 days free, no card." with the server's own trial length, or "" where an account made now gets no trial.
 func appTrialLine(p entitlements.Policy, now time.Time) string {
 	days := int(p.Trial / (24 * time.Hour))
@@ -423,8 +432,8 @@ func appTrialLine(p entitlements.Policy, now time.Time) string {
 }
 
 // appChooseProvider is the first page of the app's sign-in sheet on a server
-// with more than one sign-in provider (rivolt.dev): existing accounts pick
-// theirs, a new person can create one by email. Colours as on the consent
+// with more than one sign-in provider (rivolt.dev) or with open sign-ups:
+// existing accounts pick theirs, a new person can create one by email. Colours as on the consent
 // page. html/template escapes the names and links.
 var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -122,9 +122,9 @@ describe("the email form across a restart or reload", () => {
   it("points a new person back to Create an account, only for Rivolt's own sign-in", async () => {
     form();
     expect(await screen.findByText("New here? Go back and choose Create an account.")).toBeTruthy();
-    for (const other of ["Grafana", "Rivolt admin"]) {
+    for (const other of [{ client_name: "Grafana" }, { client_name: "Rivolt admin" }, { client_name: "Rivolt", fresh: true }]) {
       cleanup();
-      form({ client_id: "x", client_name: other });
+      form({ client_id: "x", ...other });
       await screen.findByLabelText(/password/i);
       await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByText(/New here/)).toBeNull();

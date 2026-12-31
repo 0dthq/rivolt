@@ -1435,6 +1435,8 @@ export const backend = {
       login_hint?: string;
       // Whether this install lets the person sign in with a passkey (absent: no).
       passkeys?: boolean;
+      // An existing account signs in again to confirm an action (absent: an ordinary sign-in).
+      fresh?: boolean;
     }>(`/api/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}`),
   // hydraLoginPost authenticates the user against Kratos via
   // Rivolt's backend and asks Hydra to accept the login. The

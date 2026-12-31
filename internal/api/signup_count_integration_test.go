@@ -90,13 +90,18 @@ func TestTokenSignupFromAppIsCountedAsTheApp(t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `DELETE FROM signup_requests`); err != nil {
 		t.Fatal(err)
 	}
+	// The first user of an empty install becomes its admin (migration 0015): make that one here, so the accounts below are ordinary ones.
+	if _, err := db.EnsureUser(ctx, pool, "first@example.com"); err != nil {
+		t.Fatal(err)
+	}
 	store := signuprequests.New(pool)
 	h := handleSignup(pool, store, &refusingIdP{}, nil, nil, nil, func(context.Context) (bool, error) { return true, nil })
-	for from, want := range map[string]signupsource.Info{
-		"app":     {Client: signupsource.ClientIOSApp, Source: "app_store"},
-		"":        {Client: signupsource.ClientWebMobile, Source: signupsource.Unknown},
-		"ios_app": {Client: signupsource.ClientWebMobile, Source: signupsource.Unknown},
-	} {
+	web := signupsource.Info{Client: signupsource.ClientWebMobile, Source: signupsource.Unknown}
+	for _, c := range []struct {
+		from string
+		want signupsource.Info
+	}{{"app", signupsource.Info{Client: signupsource.ClientIOSApp, Source: "app_store"}}, {"", web}, {"ios_app", web}} {
+		from, want := c.from, c.want
 		email := "from-" + from + "@example.com"
 		req, err := store.Create(ctx, email, "")
 		if err != nil {

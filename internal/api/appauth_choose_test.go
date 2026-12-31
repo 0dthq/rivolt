@@ -84,3 +84,19 @@ func TestAppChoosePageHasLightAndDarkColours(t *testing.T) {
 		}
 	}
 }
+
+// A server with one provider sends the app straight to it, unless a new person can create an account: then the page is shown.
+func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
+	email := chooseProviders[2:]
+	t.Setenv("RIVOLT_SIGNUP_DISABLED", "")
+	open := Deps{SignupRequests: &signuprequests.Store{}}
+	if got := appChooseData(open, email).only(); got != "" {
+		t.Errorf("sign-ups open: skipped to %q, a new person never sees Create an account", got)
+	}
+	if got := appChooseData(Deps{}, email).only(); got != "/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
+		t.Errorf("one provider, no sign-ups: %q", got)
+	}
+	if got := appChooseData(Deps{}, chooseProviders).only(); got != "" {
+		t.Errorf("three providers: skipped to %q", got)
+	}
+}
