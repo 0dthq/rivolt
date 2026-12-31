@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AppButton, AppField, AppLoading, AppNewPassword, AppSheet, EmailChoice, EmailSignInLink, useStepFocus } from "../components/AppSheet";
 import { Icon, doneIcon, emailIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
+import { APP_EMAIL_SIGNIN, appNav, rememberAppSheet } from "../lib/appSheet";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
 import { apiMessage } from "../lib/signupForm";
@@ -38,6 +39,23 @@ export default function AppSignup() {
   useSystemTheme(true); // the app's sign-in page before this one follows the phone
   const [search] = useSearchParams();
   const token = search.get("token") ?? "";
+  return search.get("open") === "signin" && !token ? <ToSignIn /> : <Signup token={token} />;
+}
+
+// &open=signin: no account can be made by email here (appauth.go), so there is nothing to choose and the sign-in form takes this page's place.
+function ToSignIn() {
+  useEffect(() => {
+    rememberAppSheet();
+    appNav.replace(APP_EMAIL_SIGNIN);
+  }, []);
+  return (
+    <AppSheet back>
+      <AppLoading>Loading…</AppLoading>
+    </AppSheet>
+  );
+}
+
+function Signup({ token }: { token: string }) {
   const signupEnabled = useSignupEnabled();
   const [step, setStep] = useState<Step>({ at: "checking" });
 

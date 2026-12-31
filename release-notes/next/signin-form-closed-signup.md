@@ -1,0 +1,1 @@
+- iPhone app on a server with sign-ups closed: the email sign-in form has the same look as the page before it, with a way back.

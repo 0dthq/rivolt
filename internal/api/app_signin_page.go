@@ -9,8 +9,8 @@ import "html/template"
 const (
 	// appPageStyle opens the style element; the page closes it.
 	appPageStyle = `<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
-:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--ink:#171717;--soft:#525252;--mark:#007a55;--glow:oklch(80% .12 168/.28);--card:#fff;--edge:0 1px 2px rgba(0,0,0,.05),0 10px 28px -16px oklch(30% .03 262/.22);--b:#fff;--bl:#747775;--bi:#1f1f1f;--ap:#000;--ai:#fff;--track:rgba(0,0,0,.1);--car-body:oklch(68% .01 250);--car-line:oklch(40% .01 250)}
-@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--ink:#f5f5f5;--soft:#a1a1a1;--mark:#00d492;--glow:oklch(78% .15 168/.15);--card:oklch(17.5% .011 262/.6);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07),0 8px 24px -12px oklch(0% 0 0/.5);--b:#131314;--bl:#8e918f;--bi:#e3e3e3;--ap:#fff;--ai:#000;--track:rgba(255,255,255,.12);--car-body:#8b9398;--car-line:#4a5256}}
+:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--ink:#171717;--soft:#525252;--mark:#007a55;--glow:oklch(80% .12 168/.28);--card:#fff;--edge:0 1px 2px rgba(0,0,0,.05),0 10px 28px -16px oklch(30% .03 262/.22);--b:#fff;--bl:#747775;--bi:#1f1f1f;--ap:#000;--ai:#fff;--track:rgba(0,0,0,.1)}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--ink:#f5f5f5;--soft:#a1a1a1;--mark:#00d492;--glow:oklch(78% .15 168/.15);--card:oklch(17.5% .011 262/.6);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07),0 8px 24px -12px oklch(0% 0 0/.5);--b:#131314;--bl:#8e918f;--bi:#e3e3e3;--ap:#fff;--ai:#000;--track:rgba(255,255,255,.12)}}
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(120% 30rem at 50% -4rem,var(--glow),transparent 75%) no-repeat var(--bg);color:var(--ink);font:16px/1.45 Geist,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:26rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:max(1.5rem,env(safe-area-inset-top)) 1.5rem max(1.25rem,env(safe-area-inset-bottom));display:flex;flex-direction:column}
@@ -51,7 +51,7 @@ var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype ht
 </head><body><main>
 ` + appPageBrand + `
 <div class="space"></div>
-<div class="now" role="img" aria-label="Example: an R1S charging, 62 percent, 192 miles of range, reaches 80 percent at 6:10 AM">
+<div class="now" role="img" aria-label="Example: a truck charging, 62 percent, 192 miles of range, reaches 80 percent at 6:10 AM">
 <div class="row"><b>Charging</b>Example</div>
 <div class="mid"><div class="foot"><strong>192 mi</strong> range<br>Reaches 80% at 6:10 AM</div><div class="ring"><svg viewBox="0 0 120 108"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(78% .15 168)"/><stop offset="1" stop-color="oklch(70% .13 190)"/></linearGradient></defs><path d="M14.97 86A52 52 0 1 1 105.03 86" fill="none" stroke="var(--track)" stroke-width="7" stroke-linecap="round"/><path d="M14.97 86A52 52 0 1 1 105.03 86" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="62 100"/></svg><span>62<small>%</small></span></div></div></div>
 <div class="space"></div>
