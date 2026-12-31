@@ -389,8 +389,13 @@ export function DriveMap({
         Promise.all(lanesOf.map((l) => snapToRoads(pinned(l), ac.signal))).then((plans) => {
           if (ac.signal.aborted || mapRef.current !== map) return;
           let filled = 0, all = 0;
-          // A split drive's halves hold the turning point both (the same fix): they are joined again after each is matched.
-          const turned = lanesOf.map((l, n) => n > 0 && valid[l.idx[0]].t === valid[lanesOf[n - 1].idx[lanesOf[n - 1].idx.length - 1]].t);
+          // A split drive's halves hold the turning point both (the same fix, at the same place): they are joined again after each is matched.
+          // Legs that lie apart are never joined: nothing was recorded between them.
+          const turned = lanesOf.map((l, n) => {
+            if (n === 0) return false;
+            const a = valid[lanesOf[n - 1].idx[lanesOf[n - 1].idx.length - 1]], b = valid[l.idx[0]];
+            return a.t === b.t && a.lat === b.lat && a.lon === b.lon;
+          });
           lanesOf = lanesOf.map((l, n) => {
             const plan = plans[n];
             const road = plan && plan.parts.length > 0 ? matched(plan, [...new Set(l.idx)]) : null;

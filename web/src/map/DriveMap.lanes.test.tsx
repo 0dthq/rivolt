@@ -65,3 +65,13 @@ it("a split drive's two halves still meet at the turn once each is matched to th
   r.unmount();
   h.valhalla = "";
 });
+it("two legs with no times that lie apart are not joined after the match: nothing was recorded between them", async () => {
+  h.valhalla = "/valhalla";
+  const bare = [...out, ...back].map(({ lat, lon, leg }) => ({ lat, lon, leg }));
+  const r = render(<DriveMap points={bare} ways={["out", "back"]} />);
+  const line = (i: number) => (M.last?.src.get(`rivolt-way-${i}`) as { data: { features: { geometry: { coordinates: [number, number][] } }[] } }).data.features[0].geometry.coordinates;
+  await waitFor(() => expect(Math.abs(line(0)[0][1])).toBeGreaterThan(0.0001));
+  expect(line(1)[0][1]).toBeGreaterThan(0.0005); // the second leg still starts on its own road, not at the first one's end
+  r.unmount();
+  h.valhalla = "";
+});
