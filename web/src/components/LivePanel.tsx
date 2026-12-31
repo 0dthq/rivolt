@@ -16,9 +16,7 @@ import { chargePulseState, PulseBolt, withGlow } from "./ChargePulse";
 import { PlugPicture } from "./PlugPicture";
 import { LiveDrivingView } from "./LiveDriving";
 import { LiveStillView } from "./LiveStill";
-import { LiveChargeGraph } from "./LiveChargeGraph";
-import { rangeAtLimit } from "../lib/nowAnswer";
-import { formatDistanceMi } from "./useOutside";
+import { LiveChargeDig } from "./LiveDig";
 import { LiveDriveTrail } from "./LiveDriveTrail";
 import { formatDriveMode } from "../lib/driveMode";
 import { useChargingSettings, useHomeLocation, useVehicleNow } from "../lib/useNowInputs";
@@ -168,30 +166,21 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
 
   const server = useVehicleNow(vehicle.id).data ?? null;
   const homeQ = useHomeLocation();
-  // asleepSinceMs 0: as on the Now card's first look, a truck already asleep reads asleep at once (the 2-minute debounce is for a watched change).
-  const kind = s ? computeNow({ state: s, nowMs: Date.now(), asleepSinceMs: 0, socAtChargeStart: null, peakKw: null, server, packKwh: vehicle.pack_kwh || null, homeRate: null, home: homeQ.data?.set ? homeQ.data : null }).kind : null;
-
   // Design "live_v2": every mode has its own view of the details Now leaves out.
   if (liveV2 && s) {
     const driving = isDriving(s) && !isCharging(s);
     const lostMs = driving ? driveLostSinceMs(s.at, [s.location_fix_at], Date.now()) : null;
     const lost = lostMs != null ? seenWhen(lostMs, Date.now()) : null;
+    // asleepSinceMs 0: as on the Now card's first look, a truck already asleep reads asleep at once, so the two pages agree.
+    const kind = computeNow({ state: s, nowMs: Date.now(), asleepSinceMs: 0, socAtChargeStart: null, peakKw: null, server, packKwh: vehicle.pack_kwh || null, homeRate: null, home: homeQ.data?.set ? homeQ.data : null }).kind;
     // Plugged in with no power (waiting for a schedule, or finished) is not "charging".
     const flowing = s.charger_state === "charging_active" || s.charger_power_kw > 0;
-    // The Now card's own word for the truck, so the two pages agree (a sleeping truck is "asleep" on both).
     const pill = lost ? "offline" : driving ? "driving" : kind === "asleep" ? "asleep" : isCharging(s) && flowing ? "charging" : isPluggedIn(s) ? "plugged in" : "parked";
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h2 className="text-base font-medium text-neutral-200">{name}</h2>
-          <div className="flex items-center gap-2">
-            {(
-              <span data-testid="live-battery" className="text-sm tabular-nums text-neutral-300">
-                {[s.battery_level_pct > 0 && !isCharging(s) ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
-              </span>
-            )}
-            <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving && !lost ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
-          </div>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving && !lost ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
         </div>
         {lost && (
           <p data-testid="live-last-seen" className="text-sm text-amber-300">
@@ -208,9 +197,9 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             {String(state.error)}. These are the last known values.
           </p>
         )}
-        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} kind={kind} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
+        {driving ? <LiveDrivingView vehicle={vehicle} state={s} untilMs={lostMs} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) && flowing ? <LiveCharge vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
-          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, lost ? null : `Updated ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
+          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${lost ?? new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
         </p>
       </div>
     );
@@ -595,6 +584,12 @@ export function isPluggedIn(s: Pick<VehicleState, "charger_status">): boolean {
 // power, rate, range added, energy delivered, ETA, price. Polls
 // /api/live-session every 10 s while visible. Hidden when the
 // session is inactive or hasn't started reporting yet.
+// The Live view of a charge: the Rivian session (when there is one) for what the Now card does not say.
+function LiveCharge({ vehicle, state }: { vehicle: Vehicle; state: VehicleState }) {
+  const session = useQuery<LiveSession>({ queryKey: ["rivian", "live-session", vehicle.id], queryFn: () => backend.liveSession(vehicle.id), refetchInterval: 10_000, retry: 1 });
+  return <LiveChargeDig vehicle={vehicle} state={state} session={session.data ?? null} />;
+}
+
 function ChargingDetail({
   vehicle,
   state,
@@ -623,8 +618,7 @@ function ChargingDetail({
   // Prefer live-session power when available, fall back to state.
   const powerKw = ls && ls.power_kw > 0 ? ls.power_kw : state.charger_power_kw;
   const targetPct = state.charge_target_pct;
-  // The truck's own battery first, as the Now card's ring reads it: the session can be a percent behind, and the two pages say one figure.
-  const soc = state.battery_level_pct > 0 ? state.battery_level_pct : (ls?.soc_pct ?? 0);
+  const soc = ls && ls.soc_pct > 0 ? ls.soc_pct : state.battery_level_pct;
   const toTarget = Math.max(0, targetPct - soc);
 
   // Session kind derived from state first, then live-session. Home AC
@@ -654,7 +648,6 @@ function ChargingDetail({
   // charging per vehicleState) but swap in an explanation block
   // instead of a grid full of em-dashes.
   const priceText = livePriceText(ls, flavor);
-  const liveV2 = useDesignPreview("live_v2");
   // The figures the Now card works out from the truck's own readings fill every cell the Rivian session leaves empty (a home or third-party
   // charge has no session at all): the same computation, the same queries, the same estimate marks.
   const view = useMemo(
@@ -679,54 +672,37 @@ function ChargingDetail({
     ls?.time_remaining_seconds ?? 0,
   )
     .filter((x) => !(free && x.k === "Cost so far"));
-  // The finish time, the time left, what was added and what it costs are the Now card's: the rate and the time so far stay.
-  if (liveV2) stats.splice(0, stats.length, ...stats.filter((x) => x.k === "Rate" || x.k === "Elapsed"));
   // The server's own estimate (the energy recorded so far at the home rate) when /now has no priced charge to show.
-  if (!liveV2 && !free && !stats.some((x) => x.k === "Cost so far") && ls?.estimated_cost && ls.estimated_cost > 0) {
+  if (!free && !stats.some((x) => x.k === "Cost so far") && ls?.estimated_cost && ls.estimated_cost > 0) {
     stats.push({ k: "Cost so far", v: formatMoney(ls.estimated_cost, ls.estimated_currency || "USD"), note: "estimate · at your home rate", est: true });
   }
   stats.sort((a, b) => LIVE_ORDER.indexOf(a.k) - LIVE_ORDER.indexOf(b.k));
   const allEst = allEstimated(stats);
   const haveCost = stats.some((x) => x.k === "Cost so far");
-  // With live_v2 the charge so far is also a graph, only while energy is actually flowing (not plugged in and waiting).
   // Design "charge_pulse": a pulse while power flows, a still plug badge while plugged in and waiting.
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, cs === "charging_ready" || cs === "charging_complete");
 
-  const rangeMi = state.distance_to_empty > 0 ? state.distance_to_empty * 0.6213711922 : null;
-  const whenDone = liveV2 && powerKw > 0 ? rangeAtLimit(soc, rangeMi, targetPct) : null;
-  // With the page's own "charging" pill and the big figure above, the status line only repeats them.
-  const statusLine = liveV2 && powerKw > 0 ? null : liveStatusLine(state.charger_state, powerKw);
-
-  const chargerName = (
-    <>
-      {pulse === "plugged" && <PulseBolt state={pulse} />}
-      {sess.isLoading ? "…" : liveV2 && kind === "Charging" ? "" : kind}
-    </>
-  );
-
   return (
-    <div data-testid="live-session-card" className={liveV2 ? undefined : "rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3"}>
-      {!liveV2 && (
-        <div className="mb-2 flex items-center justify-between">
-          <div className="text-[11px] uppercase tracking-wide text-emerald-300">Charging session</div>
-          <div className="text-[11px] text-neutral-500">{chargerName}</div>
+    <div data-testid="live-session-card" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="text-[11px] uppercase tracking-wide text-emerald-300">
+          Charging session
         </div>
-      )}
+        <div className="text-[11px] text-neutral-500">
+          {pulse === "plugged" && <PulseBolt state={pulse} />}
+          {sess.isLoading ? "…" : kind}
+        </div>
+      </div>
       {/* Top row: big readout of the current power + SoC progress */}
       <div className="mb-3 flex items-baseline gap-4">
-        {/* Under live_v2 the power's figure is the Now card's; here it is the graph. */}
-        {!liveV2 && (
-          <div className="tabular-nums text-3xl font-semibold text-emerald-200">
-            {powerKw > 0 ? powerKw.toFixed(1) : "0.0"}
-            <span className="ml-1 text-sm font-normal text-emerald-400/70">kW</span>
-            {pulse === "charging" && <PulseBolt state={pulse} />}
-          </div>
-        )}
+        <div className="tabular-nums text-3xl font-semibold text-emerald-200">
+          {powerKw > 0 ? powerKw.toFixed(1) : "0.0"}
+          <span className="ml-1 text-sm font-normal text-emerald-400/70">kW</span>
+          {pulse === "charging" && <PulseBolt state={pulse} />}
+        </div>
         <div className="flex-1">
           <div className="mb-0.5 flex justify-between text-[11px] text-neutral-400">
             <span>{pct(soc, 0)}</span>
-            {/* Under live_v2 the charger's name sits on the bar's line: no line of its own. */}
-            {liveV2 && <span className="text-neutral-500">{chargerName}</span>}
             <span>→ {pct(targetPct, 0)}</span>
           </div>
           {withGlow(pulse, soc, (
@@ -748,13 +724,7 @@ function ChargingDetail({
             ) : null}
           </div>
           ))}
-          {liveV2 ? (
-            whenDone != null && (
-              <div data-testid="live-when-done" className="mt-0.5 text-right text-[11px] text-neutral-500">
-                {formatDistanceMi(whenDone, distanceUnit)} when done
-              </div>
-            )
-          ) : toTarget > 0 ? (
+          {toTarget > 0 ? (
             <div className="mt-0.5 text-[11px] text-neutral-500">
               {pct(toTarget, 0)} to target
             </div>
@@ -763,9 +733,9 @@ function ChargingDetail({
       </div>
       {haveLiveData || stats.length > 0 ? (
         <>
-        {!haveLiveData && statusLine && (
+        {!haveLiveData && (
           <div className="mb-2 text-[11px] font-medium text-neutral-300" data-testid="live-status-line">
-            {statusLine}
+            {liveStatusLine(state.charger_state, powerKw)}
           </div>
         )}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4">
@@ -775,9 +745,9 @@ function ChargingDetail({
             </div>
           )}
           {stats.map((x) => (
-            <Figure key={x.k} stat={x} all={allEst} stacked={liveV2} />
+            <Figure key={x.k} stat={x} all={allEst} />
           ))}
-          {!liveV2 && priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
+          {priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
         </div>
         </>
       ) : (
@@ -788,11 +758,9 @@ function ChargingDetail({
         // seconds, so verbose copy adds noise more often than help.
         <div className="text-[11px] text-neutral-400">
           {/* No Rivian session (a home AC charge, another network, or before its first frame): say what the truck's own state shows, and wait only when it shows nothing yet. */}
-          {statusLine && (
-            <span className="font-medium text-neutral-300" data-testid="live-status-line">
-              {statusLine}
-            </span>
-          )}
+          <span className="font-medium text-neutral-300" data-testid="live-status-line">
+            {liveStatusLine(state.charger_state, powerKw)}
+          </span>
           {/* A home charge has no Rivian frames or price, but the server still estimates its cost from the energy recorded so far. */}
           {ls && ls.estimated_cost && ls.estimated_cost > 0 ? (
             <div data-testid="live-est-cost" className="mt-1">
@@ -810,7 +778,6 @@ function ChargingDetail({
           Live-session fetch failed: {String(sess.error)}
         </p>
       ) : null}
-      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} packShown={!!state.pack_temp_avg_c} /> : null}
     </div>
   );
 }
@@ -1096,7 +1063,7 @@ function formatPrice(price: string, currency: string): string {
 const LIVE_ORDER = ["Rate", "Range added", "Added", "Elapsed", "Remaining", "Cost so far"];
 
 // One figure: a worked-out one reads "estimated" to a screen reader, and carries a small "est." only in a mixed group (all estimated: the heading says it once).
-function Figure({ stat: x, all, stacked }: { stat: Stat; all: boolean; stacked: boolean }) {
+function Figure({ stat: x, all }: { stat: Stat; all: boolean }) {
   const label = x.k === "Added" ? "Energy" : x.k;
   return (
     <div data-testid={`live-${label.toLowerCase().replace(/ /g, "-")}`}>
@@ -1105,7 +1072,7 @@ function Figure({ stat: x, all, stacked }: { stat: Stat; all: boolean; stacked: 
         {x.est && <span className="sr-only">estimated </span>}
         {x.v}
         {x.est && !all && x.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-[11px] text-neutral-500">est.</span>}
-        {x.note && <span className={stacked ? "block whitespace-nowrap text-[11px] text-neutral-500" : "ml-1.5 text-[11px] text-neutral-500"}>{x.note}</span>}
+        {x.note && <span className="ml-1.5 text-[11px] text-neutral-500">{x.note}</span>}
       </div>
     </div>
   );

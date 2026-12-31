@@ -18,7 +18,7 @@ describe("closureLine", () => {
   });
   it("names only what is known open", () => {
     expect(closureLine(state({ frunk_closed: false, locked: false, closures_complete: false }))).toBe("Open: frunk · Unlocked");
-    expect(closureLine(state({ window_front_left_closed: "open" }))).toBe("Open: front left window");
+    expect(closureLine(state({ window_front_left_closed: "open" }))).toBe("Open: a window");
     expect(closureLine(state({ locked: false, doors_closed: false, closures_unreported: ["locked", "doors"], closures_complete: false }))).toBeNull();
   });
 });

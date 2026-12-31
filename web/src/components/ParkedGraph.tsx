@@ -102,7 +102,7 @@ function useTextScale(): number {
   return (typeof document !== "undefined" ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16) / 16;
 }
 
-export function ParkedGraph({ series, unit, nowPct, oldAt = null, chipMs = null, plugged = false }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null; oldAt?: number | null; chipMs?: number | null; plugged?: boolean }) {
+export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null; oldAt?: number | null }) {
   const [ref, { w, h }] = useBox();
   const light = useIsLight();
   const ink = useSoftInk();
@@ -157,7 +157,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null, chipMs = null,
   const under = Math.min(Math.max(ly + 22, ...line.filter((q) => q.x > lx - 56 && q.x < lx).map((q) => q.y + 18)), sleepBase - 14);
   // With the line low, under it is where the sleeps say how long they were: there the value is lifted just clear of those labels, never
   // above the line, so it stays by its dot whatever the line did before it.
-  const valueW = `${Math.round(last.soc)}%`.length * 8.4 * scale;
+  const valueW = `${last.soc.toFixed(1)}%`.length * 8.4 * scale;
   const valueL = valueLeft ? lx - 10 - valueW : lx + 10;
   const onSleepLabel =
     under > sleepBase - 7 - 16 * scale &&
@@ -170,21 +170,20 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null, chipMs = null,
   const overLine = Math.max(ly, ...line.filter((q) => q.x >= valueL && q.x <= valueL + valueW).map((q) => q.y)) + 13;
   const valueY = onSleepLabel ? Math.max(base - BAR - 10 - 17 * scale, overLine) : under;
   // The "Parked 5:20 PM" pill is the one place the parked time always shows, so near an edge it is moved inside, never left out.
-  const pillW = labelWidth(parkedMs != null && chipMs != null && Math.abs(parkedMs - chipMs) < 10 * 60_000 ? "Parked" : (parkedLabel ?? ""));
+  const pillW = labelWidth(parkedLabel ?? "");
   // Near the right edge (a short parked stretch) the pill ends at the card edge instead of being left out; the marker line still points at the time.
   const pillEnd = parkedX != null && parkedX + pillW / 2 > w - PAD.r;
-  // The chip over the graph already says this time: the marker then needs only its name.
-  const pill = parkedX == null || plugged ? null : parkedMs != null && chipMs != null && Math.abs(parkedMs - chipMs) < 10 * 60_000 ? "Parked" : parkedLabel;
+  const pill = parkedX != null ? parkedLabel : null;
   // An old reading's edge names its time, where that time stands on the axis (left out before the labels at the left).
   const oldX = oldAt != null ? Math.min(sx(oldAt), w - PAD.r) : null;
   const showMid = w >= 240 * scale && (oldX == null || oldX - 70 * scale > (PAD.l + w - PAD.r) / 2 + 20);
-  const ariaLabel = `Battery while ${plugged ? "plugged in" : "parked"}, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% ${oldAt != null ? "last known" : "now"}, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
+  const ariaLabel = `Battery while parked, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% ${oldAt != null ? "last known" : "now"}, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
 
   return (
     <div data-testid="now-parked-graph" className="flex min-w-0 flex-col min-[900px]:h-full">
       {/* The loss since parking is the card's answer, above; the header row holds the legend. */}
       <GraphHead
-        title={plugged ? "Battery while plugged in" : "Battery while parked"}
+        title="Battery while parked"
         change={null}
         right={
           <LegendRoom>
@@ -257,10 +256,10 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null, chipMs = null,
             <HaloDot id={id} x={lx} y={ly} color={ink.line} big />
             {pill && parkedX != null && <Pill x={pillEnd ? w - PAD.r : Math.max(parkedX, PAD.l + pillW / 2)} y={12} text={pill} w={pillW} anchor={pillEnd ? "end" : "middle"} />}
             {showStart && <text x={startX + (startRight ? -4 : 2)} textAnchor={startRight ? "end" : "start"} y={sinceIn != null ? sy(start.soc) + 20 : Math.max(sy(start.soc) - 14, 12)} className="fill-neutral-300 text-xs">
-              {`${Math.round(start.soc)}%`}
+              {`${start.soc.toFixed(1)}%`}
             </text>}
             <text x={valueLeft ? lx - 10 : lx + 10} y={valueY} textAnchor={valueLeft ? "end" : "start"} className="fill-neutral-100 text-sm font-semibold">
-              {`${Math.round(last.soc)}%`}
+              {`${last.soc.toFixed(1)}%`}
             </text>
             <text x={PAD.l} y={h - 6} className="fill-neutral-500 text-xs">
               24 h ago

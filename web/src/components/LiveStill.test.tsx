@@ -44,10 +44,10 @@ describe("the Live page while parked", () => {
     expect(document.body.textContent).not.toContain("—");
   });
 
-  it("marks what is open on the truck, names it once at the top, with the tires under the wheels", () => {
+  it("marks what is open on the truck and names it, with the tires under the wheels", () => {
     show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, front left window · Unlocked");
-    expect(screen.getByTestId("live-truck-view").textContent).not.toMatch(/frunk|window/i);
+    expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, a window · Unlocked");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("FrunkFront left window");
     expect(screen.getByTestId("live-open-front-window")).toBeTruthy();
     expect(screen.getByTestId("live-open-frunk")).toBeTruthy();
     expect(screen.queryByTestId("live-open-front-door")).toBeNull();
@@ -57,22 +57,30 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-tires").textContent).toBe("Front tires, psiL 42");
   });
 
-  it("outlines the open door and says one line when everything is shut", () => {
+  it("names the open door and says one line when everything is shut", () => {
     show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 12 });
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: rear left door");
-    expect(screen.getByTestId("live-open-rear-door")).toBeTruthy();
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Rear left door");
     cleanup();
     show({ closures_unreported: [], locked: true, closures_complete: true, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
     expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
+    expect(screen.queryByTestId("live-open-names")).toBeNull();
     expect(screen.queryByTestId("live-problems")).toBeNull();
   });
 
-  it("draws on the owner's own side picture, in the page's theme, and marks a right door without turning it round", () => {
+  it("gives a door and a window of one row one name", () => {
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 10, window_front_left_closed: "open" });
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Front left door, window");
+    cleanup();
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 12, window_rear_right_closed: "open" });
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Rear left door, rear right window");
+  });
+
+  it("draws on the owner's own side picture, in the page's theme, and names a right door without turning it round", () => {
     show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 11 });
     const picture = screen.getByTestId("live-truck-picture");
     expect(picture.getAttribute("src")).toBe("https://pictures.invalid/side_dark.webp");
     expect(picture.className).not.toContain("scale-x");
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: front right door");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Front right door");
     expect(screen.getByTestId("live-open-front-door")).toBeTruthy();
     cleanup();
     document.documentElement.setAttribute("data-theme", "light");
@@ -85,22 +93,22 @@ describe("the Live page while parked", () => {
     const over = { closures_unreported: [], locked: true, frunk_closed: false, tire_pressure_fl_bar: 2.9 };
     for (const truck of [{ images: undefined }, { images: images.filter((i) => i.placement !== "side") }]) {
       show(over, null, truck);
-      expect(screen.getByTestId("live-truck-rows").textContent).toBe("Front tires, psiL 42");
+      expect(screen.getByTestId("live-truck-rows").textContent).toBe("Front tires, psiL 42FrunkOpen");
       for (const id of ["live-truck-view", "live-truck-picture"]) expect(screen.queryByTestId(id)).toBeNull();
       cleanup();
     }
     show(over);
     fireEvent.error(screen.getByTestId("live-truck-picture"));
-    expect(screen.getByTestId("live-truck-rows").textContent).toBe("Front tires, psiL 42");
+    expect(screen.getByTestId("live-truck-rows").textContent).toContain("FrunkOpen");
     expect(screen.queryByTestId("live-truck-view")).toBeNull();
   });
 
-  it("outlines nothing on a model whose picture was not measured", () => {
+  it("only names the parts of a model whose picture was not measured", () => {
     show({ closures_unreported: [], locked: true, frunk_closed: false, tonneau_closed: false, tire_pressure_fl_bar: 2.9 }, <p>session</p>, { model: "R1T" });
     // Its tire figures are a row under the picture, not set by where its wheels might be.
     expect(screen.getByTestId("live-tires").textContent).toBe("Front tires, psiL 42");
     expect(screen.getByTestId("live-tires").querySelector("[style]")).toBeNull();
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, tonneau");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("FrunkTonneau");
     for (const id of ["live-open-frunk", "live-open-tonneau", "live-charge-port"]) expect(screen.queryByTestId(id)).toBeNull();
   });
 
@@ -115,7 +123,7 @@ describe("the Live page while parked", () => {
     cleanup();
     // A tailgate that is reported open still shows.
     show({ ...shut, closures_unreported: [], locked: false, tailgate_closed: false });
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: tailgate");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Tailgate");
     expect(screen.queryByTestId("live-closures")).toBeNull();
   });
 
@@ -127,9 +135,10 @@ describe("the Live page while parked", () => {
     expect(screen.queryByTestId("live-charge-port")).toBeNull();
   });
 
-  it("marks only the rear parts the model has, and marks an R1S tailgate", () => {
+  it("names only the rear parts the model has, and marks an R1S tailgate", () => {
     show({ closures_unreported: [], locked: true, tailgate_closed: false, tonneau_closed: false });
     expect(screen.getByTestId("live-problems").textContent).toBe("Open: tailgate");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Tailgate");
     expect(screen.getByTestId("live-open-tailgate")).toBeTruthy();
     cleanup();
     show({ closures_unreported: [], locked: true, window_front_left_closed: "ajar", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
@@ -178,9 +187,8 @@ describe("the Live page while parked", () => {
   it("does not repeat the limit, the plug or the charger while charging", () => {
     const over = { charge_target_pct: 80, charger_status: "chrgr_sts_connected_charging", charger_power_kw: 11, pack_temp_avg_c: 27 };
     show(over, <div>session</div>);
-    const card = screen.getByTestId("live-charging-card").textContent;
-    expect(card).toContain("Battery temperature");
-    for (const word of ["Charge limit", "Plug", "Charger"]) expect(card).not.toContain(word);
+    // The Now card has the battery's temperature while it charges.
+    for (const word of ["Battery temperature", "Charge limit", "Plug", "Charger"]) expect(document.body.textContent).not.toContain(word);
     cleanup();
     show(over);
     for (const word of ["Charge limit", "Plug", "Charger"]) expect(screen.getByTestId("live-charging-card").textContent).toContain(word);
@@ -190,7 +198,8 @@ describe("the Live page while parked", () => {
     show({ closures_unreported: ["tailgate", "tonneau"], locked: true, charger_status: "chrgr_sts_not_connected", power_state: "ready" });
     expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate closed · Locked");
     expect(screen.getByTestId("live-charging-card").textContent).toContain("PlugNot connected");
-    expect(screen.getByTestId("live-truck-card").textContent).toContain("PowerAwake");
+    // Awake or asleep is the header's one word, not a row.
+    expect(screen.queryByTestId("live-truck-card")).toBeNull();
   });
 
   // jsdom has no layout: this pins the column the truck sits in; the pictures show the two layouts.
@@ -217,6 +226,13 @@ describe("the Live page while parked", () => {
     expect(card()).toContain("Charge port");
     cleanup();
     show({ ...over, charger_status: "chrgr_sts_connected_charging" }, <p>session</p>);
-    expect(card()).not.toContain("Charge port");
+    expect(document.body.textContent).not.toContain("Charge port");
+  });
+
+  it("leaves the cabin and the air outside to the Now card", () => {
+    show({ cabin_temp_c: 21, outside_temp_c: 12, pack_temp_avg_c: 27 });
+    const card = screen.getByTestId("live-charging-card").textContent;
+    expect(card).toContain("Battery temperature");
+    for (const word of ["Cabin", "Outside"]) expect(document.body.textContent).not.toContain(word);
   });
 });

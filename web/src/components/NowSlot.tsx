@@ -1,9 +1,7 @@
 import { clock, type ChargeFlavor, type NowView } from "../lib/nowState";
 import { formatMoney } from "../lib/ledger";
 import { formatTemperature, type DistanceUnit, type TemperatureUnit } from "../lib/preferences";
-import type { LiveDrive, LiveSession } from "../lib/api";
-import { secondsUpTo } from "../lib/vehicleSamples";
-import type { NowSnapshot } from "../lib/api";
+import type { LiveSession } from "../lib/api";
 import { ParkedMap } from "../map/ParkedMap";
 import { inDemo } from "../lib/demo";
 import { Icon, placeIcon } from "../icons";
@@ -36,27 +34,11 @@ export type SlotInput = {
   noMap?: boolean;
   // Design "now_charge_graph": the figures as rows (the graph sits beside them), the target said once, and no plug-in time (the graph's start says it).
   soft?: boolean;
-  // Charging or driving with the Live view to go to: only this card's share of the figures.
-  shared?: boolean;
 };
 export type SlotFix = { lat: number; lon: number };
 export type SlotWeather = { temp_c: number; condition?: string; wind_kph?: number };
 
 const KM_PER_MI = 1.609344;
-
-// The drive so far, for the Now card and the Live page alike. /now's drive (the recorder's open row) first; the Live read stands in for a
-// server that does not send it, its distance clamped to the odometer's, and its efficiency the distance shown over the energy shown.
-export function driveSoFar(sd: NowSnapshot["drive"], dq: LiveDrive | null, odoMi: number, startedMs: number, untilMs: number | null): SlotDrive | null {
-  if (sd) return { tripMi: sd.distance_mi, elapsed_sec: secondsUpTo(sd.duration_s, startedMs, untilMs), energy_used_kwh: sd.energy_kwh, effMiPerKwh: sd.efficiency_mi_per_kwh };
-  if (!dq) return null;
-  const tripMi = Math.max(0, odoMi - dq.start_odometer_mi, dq.distance_mi);
-  return {
-    tripMi,
-    elapsed_sec: secondsUpTo(dq.elapsed_sec, startedMs, untilMs),
-    energy_used_kwh: dq.energy_used_kwh,
-    effMiPerKwh: dq.soc_used_pct >= 1 && dq.energy_used_kwh > 0 && tripMi >= 1 ? tripMi / dq.energy_used_kwh : null,
-  };
-}
 // `est`: a figure we worked out ourselves (not the truck's own). The keyed card says so in words once instead of marking each with a sign; the unkeyed card marks each derived cell "est." and has no heading.
 export type Stat = { k: string; v: string; note?: string; est?: boolean };
 
@@ -83,16 +65,6 @@ function timeLeft(hours: number, up = false): string {
 function duration(sec: number): string {
   const m = Math.max(0, Math.round(sec / 60));
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
-}
-
-// The drive so far.
-export function driveStats(d: SlotDrive, unit: DistanceUnit): Stat[] {
-  const out: Stat[] = [];
-  if (d.tripMi > 0) out.push({ k: "Distance", v: `${(unit === "km" ? d.tripMi * KM_PER_MI : d.tripMi).toFixed(unit === "km" || d.tripMi < 100 ? 1 : 0)} ${unit}` });
-  if (d.elapsed_sec > 0) out.push({ k: "Time", v: duration(d.elapsed_sec) });
-  if (d.effMiPerKwh != null && d.effMiPerKwh > 0) out.push({ k: "Efficiency", v: unit === "km" ? `${(d.effMiPerKwh * KM_PER_MI).toFixed(1)} km/kWh` : `${d.effMiPerKwh.toFixed(1)} mi/kWh` });
-  if (d.energy_used_kwh != null && d.energy_used_kwh > 0) out.push({ k: "Energy used", v: `${d.energy_used_kwh.toFixed(1)} kWh` });
-  return out;
 }
 
 export function slotStats(i: SlotInput): Stat[] {
@@ -127,7 +99,13 @@ export function slotStats(i: SlotInput): Stat[] {
       out.push({ k: "Cost so far", v: formatMoney(c.cost, c.currency || i.currency), note: [est ? "estimate" : "", costNote(c.cost_source, est)].filter(Boolean).join(" · ") || undefined, est });
     }
     if (Number.isFinite(startedMs) && !i.soft) out.push({ k: "Plugged in", v: clock(startedMs) });
-  } else if (v.kind === "driving" && i.drive) out.push(...driveStats(i.drive, unit));
+  } else if (v.kind === "driving" && i.drive) {
+    const d = i.drive;
+    if (d.tripMi > 0) out.push({ k: "Distance", v: dist(d.tripMi) });
+    if (d.elapsed_sec > 0) out.push({ k: "Time", v: duration(d.elapsed_sec) });
+    if (d.effMiPerKwh != null && d.effMiPerKwh > 0) out.push({ k: "Efficiency", v: unit === "km" ? `${(d.effMiPerKwh * KM_PER_MI).toFixed(1)} km/kWh` : `${d.effMiPerKwh.toFixed(1)} mi/kWh` });
+    if (d.energy_used_kwh != null && d.energy_used_kwh > 0) out.push({ k: "Energy used", v: `${d.energy_used_kwh.toFixed(1)} kWh` });
+  }
   return out;
 }
 
@@ -264,9 +242,7 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
 export default function NowSlot(i: SlotInput) {
   const { view } = i;
   if (isParkedKind(view.kind)) return i.fix ? <ParkedSlot fix={i.fix} kind={view.kind} placeLabel={i.placeLabel ?? null} placeText={i.placeText ?? null} noMap={i.noMap ?? false} /> : null;
-  // Sharing with Live, the rate, the times and the energy used are said there.
-  const onLive = i.shared ? ["Rate", "Elapsed", "Time", "Energy used"] : [];
-  const stats = slotStats({ ...i, soft: true }).filter((s) => !onLive.includes(s.k));
+  const stats = slotStats({ ...i, soft: true });
   if (stats.length === 0) return null;
   return (
     <div data-testid="now-slot" data-kind={view.kind} className={TIDY_ROOT}>

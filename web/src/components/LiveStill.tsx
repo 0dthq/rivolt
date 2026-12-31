@@ -1,8 +1,7 @@
-// The Live page while charging or parked (design_preview "live_v2"): the details the Now card leaves out, in the driving view's two
-// columns. A value the truck does not report has no row.
+// The Live page while charging or parked (design_preview "live_v2"): only what the Now card does not show, with the history to dig into.
+// A value the truck does not report has no row.
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { backend, type LiveSession, type Vehicle, type VehicleState } from "../lib/api";
+import type { Vehicle, VehicleState } from "../lib/api";
 import { Card } from "./ui";
 import { num, pct } from "../lib/format";
 import { formatTemperature, usePreferences } from "../lib/preferences";
@@ -10,15 +9,13 @@ import { fieldHidden, fieldLabel } from "../lib/fieldSupport";
 import { formatDriveMode } from "../lib/driveMode";
 import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth";
 import { isOn } from "../lib/comfort";
-import { cellsText, chargerWarning, ChargerWarning, closureLine, EnergySplit } from "./LiveFacts";
+import { cellsText, chargerWarning, ChargerWarning, closureLine } from "./LiveFacts";
 import {
-  chargingFieldsVisible, formatAlarm, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
+  chargingFieldsVisible, formatAlarm, formatChargeDuration, formatChargerState, formatOpenClosed, formatOtaAvailable,
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
-import { useOutside } from "./useOutside";
-import { LiveWaiting } from "./LiveWaiting";
-import type { NowKind } from "../lib/nowState";
+import { EarlierCharges, LastTimes, ParkedLoss, SleepWeek } from "./LiveDig";
 
 type Row = { k: string; v: string | null | false | undefined };
 
@@ -57,31 +54,24 @@ function problems(s: VehicleState, model: string): string[] {
   return out;
 }
 
-export function LiveStillView({ vehicle, state: s, charging, kind = null }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode; kind?: NowKind | null }) {
+export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode }) {
   const { temperatureUnit } = usePreferences();
-  const session = useQuery<LiveSession>({ queryKey: ["rivian", "live-session", vehicle.id], queryFn: () => backend.liveSession(vehicle.id), enabled: charging != null, refetchInterval: 10_000, retry: 1 });
   const step = otaStepFromState(s);
   const temp = (c: number | null | undefined) => (c ? formatTemperature(c, temperatureUnit, 0) : null);
   const cells = cellsText(s, temperatureUnit);
-  const warning = chargerWarning(charging != null ? "charging" : "parked", s);
+  const warning = charging != null ? null : chargerWarning("parked", s);
   const miles = (km: number) => (km > 0 ? `${Math.round(km * 0.6213711922).toLocaleString()} mi` : null);
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
   const wrong = problems(s, vehicle.model);
-  const outside = useOutside(vehicle, s);
-  // Parked or asleep, the cabin and the weather are on the Now card. Charging, driving and waiting it leaves them to this page.
-  const onNow = charging == null && (kind === "parked" || kind === "asleep");
-  // A fact the problems box already says is not said again below it.
-  const said = (start: string) => wrong.some((w) => w.startsWith(start));
   const truck = <LiveTruck vehicle={vehicle} state={s} charging={charging != null} small={charging != null} />;
   const battery = (
     <Facts
-      title="Battery and cabin"
+      title="Battery and comfort"
       testid="live-charging-card"
       rows={[
-        { k: "Battery temperature", v: temp(s.pack_temp_avg_c) },
-        { k: "Cells", v: cells && cells.replace(/^cells /, "") },
-        { k: "Cabin", v: !onNow && temp(s.cabin_temp_c) },
-        { k: "Outside", v: !onNow && outside },
+        // While it charges the Now card has the battery's temperature and the session view the cells. Cabin and outside are on Now.
+        { k: "Battery temperature", v: charging == null && temp(s.pack_temp_avg_c) },
+        { k: "Cells", v: charging == null && cells && cells.replace(/^cells /, "") },
         { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
         { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
         { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
@@ -103,19 +93,16 @@ export function LiveStillView({ vehicle, state: s, charging, kind = null }: { ve
       title="Truck"
       testid="live-truck-card"
       rows={[
-        { k: "12V battery", v: !said("12V battery") && formatTwelveVolt(s.twelve_volt_battery_health) },
-        { k: "Wiper fluid", v: !said("Wiper fluid") && s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
+        { k: "12V battery", v: formatTwelveVolt(s.twelve_volt_battery_health) },
+        { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
         { k: "Odometer", v: miles(s.odometer_km) },
         { k: "Software", v: s.ota_current_version },
         { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
         { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
         { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
         { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
-        { k: "Alarm", v: !said("Alarm") && formatAlarm(s.alarm_sound_status) },
-        { k: "Power", v: s.power_state && (["sleep", "standby"].includes(s.power_state) ? "Asleep" : "Awake") },
+        { k: "Alarm", v: formatAlarm(s.alarm_sound_status) },
         { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
-        { k: "Heading", v: s.heading_deg > 0 && formatHeading(s.heading_deg) },
-        { k: "Altitude", v: s.altitude_m !== 0 && s.altitude_m != null && num(s.altitude_m * 3.2808399, 0, "ft") },
         { k: "Driver", v: s.active_driver_name?.trim() },
       ]}
     />
@@ -130,31 +117,30 @@ export function LiveStillView({ vehicle, state: s, charging, kind = null }: { ve
       ))}
     </div>
   );
-  // Parked, the truck is the page's centre, over two even cards. Charging, the session leads and the truck is small beside the details.
+  const plugged = isPluggedIn(s);
+  // Parked, the truck is the page's centre, then what has happened to it lately. Charging, the session leads.
   if (charging == null) {
     return (
       <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
         {alert}
         <div className="py-1 empty:hidden lg:col-span-2">{truck}</div>
-        <LiveWaiting vehicle={vehicle} state={s} />
-        {battery}
-        {rest}
+        <div className="space-y-3 empty:hidden">
+          {plugged && <EarlierCharges vehicle={vehicle} state={s} />}
+          <ParkedLoss vehicle={vehicle} />
+          <SleepWeek vehicle={vehicle} />
+        </div>
+        <div className="space-y-3 empty:hidden">
+          <LastTimes vehicle={vehicle} />
+          {battery}
+          {rest}
+        </div>
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
       {alert}
-      {/* On a phone one column: the session, its battery and limits, the truck, then the rest. Wide, those three are the side column, the truck last. */}
-      <div className="order-1">
-        <Card>
-          {charging}
-          {session.data && <EnergySplit session={session.data} />}
-        </Card>
-        <div className="mt-3 empty:hidden">
-          <LiveWaiting vehicle={vehicle} state={s} />
-        </div>
-      </div>
+      <div className="order-1">{charging}</div>
       <div data-testid="live-side" className="contents lg:order-2 lg:flex lg:flex-col lg:gap-3">
         <div className="order-2 empty:hidden">{battery}</div>
         <div className="order-3 empty:hidden lg:order-5">{truck}</div>

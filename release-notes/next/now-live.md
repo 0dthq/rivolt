@@ -1,3 +1,3 @@
-- Now says what your truck is doing and the one figure that matters. While it charges, drives or waits to charge, the graphs and the other figures are on Live, each said once.
-- Live: speed and the speed graph while driving, and the same word for the truck's state as Now.
-- Live names which window is open at the top of the page, and the truck picture marks the place without repeating it.
+- The Live page no longer repeats what Now shows. While charging it draws power against battery level over your earlier charges at this charger, and the minutes each 10% took.
+- While driving it adds your usual time and efficiency on this route, and outside temperature along the way.
+- Parked, it shows battery lost each day, sleep this week, and your last drive and charge.
