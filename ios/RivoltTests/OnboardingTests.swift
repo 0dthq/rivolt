@@ -107,7 +107,8 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(Onboarding.rightAway.contains("right away"))
         XCTAssertEqual(Onboarding.trialLine(for: .trial(endsOn: nil, endsDay: nil)), "30 days free, no card.")
         for plan in [PlanState.off, .free, .pro(source: "grant", periodEnd: nil), .trial(endsOn: Date(), endsDay: "2027-01-30"), .paused(endedOn: nil),
-                     .lapsed(endedOn: nil, source: nil)] {
+                     .lapsed(endedOn: nil, source: nil), .cancelled(source: "stripe", until: nil), .paymentFailed(source: "stripe", until: nil),
+                     .grace(endsDay: "2027-02-06", from: "trial")] {
             XCTAssertNil(Onboarding.trialLine(for: plan), "\(plan)")
         }
     }

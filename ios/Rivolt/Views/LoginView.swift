@@ -79,7 +79,7 @@ struct LoginView: View {
         } label: {
             ZStack {
                 Text(FirstScreen.start).opacity(isWorking ? 0 : 1)
-                if isWorking { ProgressView() }
+                if isWorking { ProgressView().tint(Theme.textSecondary) }
             }
             .frame(maxWidth: .infinity)
         }

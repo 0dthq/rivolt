@@ -14,7 +14,7 @@ Builds are uploaded from tagged releases (`ios-v*`).
 
 ## Signing in
 
-Tap **Sign in** and a browser sheet opens on **rivolt.dev**, signing in the way
+Tap **Create account or sign in** and a browser sheet opens on **rivolt.dev**, signing in the way
 the web app does (Rivolt's own sign-in; the app doesn't see that
 password; it asks for it only when you add a passkey). Rivolt then asks one more thing on a confirmation page, "Sign in to
 the Rivolt iPhone app?": tap **Continue** and the sheet closes and you are in.

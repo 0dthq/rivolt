@@ -65,7 +65,7 @@ Pricing: recording a vehicle is part of Rivolt Pro. A new account gets a 30-day 
 
 WHERE TO FIND DATA: tap "Try the demo truck" on the first screen. No account is needed; all screens with drives, charges, costs and trips are there. The review account below has no vehicle, so it shows no data.
 
-TO SIGN IN with the review account (its sign-in details are in App Review Information): tap "Create account or sign in" on the first screen, then "Continue with Email" in the browser sheet, enter those details, and tap "Sign in". If a Terms screen appears, accept it. The account has no Rivian, so the app shows "Connect your Rivian". This account has complimentary Pro; you can still subscribe in the sandbox.
+TO SIGN IN with the review account (its sign-in details are in App Review Information): tap "Create account or sign in" on the first screen, then "Continue with email" in the browser sheet. The page opens on "Create account": tap "Sign in" at the top, enter those details, and tap "Sign in". If a Terms screen appears, accept it. The account has no Rivian, so the app shows "Connect your Rivian". This account has complimentary Pro; you can still subscribe in the sandbox.
 
 TO SEE THE SUBSCRIPTION: on that screen tap "Rivolt Pro" (the same sheet is in Settings, the round button at the top right, then Rivolt Pro): it shows the yearly and monthly price, renewal terms, Restore purchases, and Terms and Privacy links. Tap a price: the button below changes from "Choose a plan" to "Subscribe: ..." and opens Apple's purchase sheet. Purchases use the sandbox environment.
 
