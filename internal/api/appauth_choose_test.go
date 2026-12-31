@@ -2,6 +2,7 @@ package api
 
 import (
 	"html"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -31,7 +32,7 @@ func choosePage(t *testing.T, d Deps) string {
 }
 
 // The iPhone app's sign-in page has one set of buttons for old and new accounts: every provider once, Apple first, and one email button. While
-// accounts can be made by email that button opens the page that does both; else the sign-in form.
+// accounts can be made by email that button opens the page that does both; else the same page, which goes on to the sign-in form at once.
 func TestAppChoosePageOneSetOfButtons(t *testing.T) {
 	const finish = "?return=%2Fapi%2Fauth%2Fapp%2Ffinish"
 	providers := []oidc.ProviderListing{
@@ -46,8 +47,8 @@ func TestAppChoosePageOneSetOfButtons(t *testing.T) {
 		email, heading string
 	}{
 		{"sign-ups open", "", Deps{SignupRequests: &signuprequests.Store{}}, "/signup?from=app", "Sign in or create your account"},
-		{"sign-ups closed", "true", Deps{SignupRequests: &signuprequests.Store{}}, "/s/hydra" + finish, "Sign in to Rivolt"},
-		{"no sign-up by email", "", Deps{}, "/s/hydra" + finish, "Sign in or create your account"},
+		{"sign-ups closed", "true", Deps{SignupRequests: &signuprequests.Store{}}, "/signup?from=app&open=signin", "Sign in to Rivolt"},
+		{"no sign-up by email", "", Deps{}, "/signup?from=app&open=signin", "Sign in or create your account"},
 	} {
 		t.Setenv("RIVOLT_SIGNUP_DISABLED", c.disabled)
 		var b strings.Builder
@@ -112,7 +113,7 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 	if got := appChooseData(open, email).only(); got != "" {
 		t.Errorf("sign-ups open: skipped to %q, a new person never sees Create an account", got)
 	}
-	if got := appChooseData(Deps{}, email).only(); got != "/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
+	if got := appChooseData(Deps{}, email).only(); got != "/signup?from=app&open=signin" {
 		t.Errorf("one provider, no sign-ups: %q", got)
 	}
 	if got := appChooseData(open, chooseProviders[1:2]).only(); got != "/api/auth/oidc/google/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
@@ -161,13 +162,13 @@ func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
 	}
 }
 
-// The email page links straight to the sign-in form, without asking the server first: the address in the web code is the one this page would use.
+// The email page links straight to the sign-in form, without asking the server first: the address in the web code comes back to the app.
 func TestAppEmailSignInAddressMatchesTheWebCode(t *testing.T) {
 	src, err := os.ReadFile("../../web/src/lib/appSheet.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := appChooseData(Deps{}, chooseProviders).EmailHref; !strings.Contains(string(src), `"`+want+`"`) {
+	if want := chooseProviders[2].StartURL + "?return=" + url.QueryEscape(appFinishPath); !strings.Contains(string(src), `"`+want+`"`) {
 		t.Errorf("web/src/lib/appSheet.ts lacks %q", want)
 	}
 }

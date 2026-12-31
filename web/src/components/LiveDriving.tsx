@@ -73,6 +73,7 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
     cost ? { k: "Cost so far", v: cost, note: "estimate, at your home rate" } : null,
     state.pack_temp_avg_c ? { k: "Battery temperature", v: formatTemperature(state.pack_temp_avg_c, temperatureUnit, 0), note: "" } : null,
     state.trailer_state === "present" ? { k: "Trailer", v: "Connected", note: "" } : null,
+    d?.avg_speed_mph ? { k: "Average speed", v: km ? `${Math.round(d.avg_speed_mph / MI_PER_KM)} km/h` : `${Math.round(d.avg_speed_mph)} mph`, note: "" } : null,
   ].flatMap((r) => (r ? [r] : []));
   const showClimb = climb.length > 1;
   const showEff = eff.values.length > 1;
@@ -117,7 +118,7 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
             </Card>
           )}
           {showEff && (
-            <Card title={`Efficiency every ${eff.size} ${km ? "km" : "miles"}, ${km ? "km" : "mi"}/kWh`}>
+            <Card title={`Efficiency every ${eff.size === 1 ? (km ? "km" : "mile") : `${eff.size} ${km ? "km" : "miles"}`}, ${km ? "km" : "mi"}/kWh`}>
               <BarChart
                 ariaLabel="Efficiency along this drive"
                 height={130}

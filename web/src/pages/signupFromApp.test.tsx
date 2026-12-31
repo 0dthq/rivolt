@@ -6,8 +6,9 @@ import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // /signup?from=app: the page the iPhone app's sign-in sheet opens for a new person, and the page their mailed link opens in Safari.
 // Everything on it must lead back to the app, never on into the website.
-async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean; requestStatus?: number; preview?: string[] } = {}) {
+async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean; requestStatus?: number; preview?: string[]; replace?: (to: string) => void } = {}) {
   vi.resetModules();
+  if (opts.replace) vi.spyOn((await import("../lib/appSheet")).appNav, "replace").mockImplementation(opts.replace);
   const fetch = stubFetchRoutes({
     "/api/config": { body: { features: { signup_enabled: true, demo_enabled: true, design_preview: opts.preview ?? ["signup_v2"], terms_version: "2026-12-28" } } },
     "/api/auth/oidc": { body: [{ name: "google", display_name: "Google", start_url: "/auth/google" }] },
@@ -93,6 +94,17 @@ describe("/signup?from=app", () => {
     expect(signIn.getAttribute("aria-busy")).toBe("true");
     expect(window.sessionStorage.getItem("rivolt.signin.email")).toBe("me@example.com");
     expect(window.sessionStorage.getItem("rivolt.signin.app")).toBe("1");
+  });
+
+  // The server's first page links here where no account can be made by email (appauth_choose_test.go).
+  it("open=signin goes on to the sign-in form in the app's look, with the way back", async () => {
+    vi.spyOn(document, "referrer", "get").mockReturnValue(`${window.location.origin}/api/auth/app/start?code_challenge=x`);
+    const replace = vi.fn();
+    await mount("/signup?from=app&open=signin", { replace });
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish"));
+    expect(window.sessionStorage.getItem("rivolt.signin.app")).toBe("1");
+    expect(window.sessionStorage.getItem("rivolt.signin.app.back")).toBe("1");
+    expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
   it("the way back leads only to the app's sign-in page, never to another page that linked here", async () => {

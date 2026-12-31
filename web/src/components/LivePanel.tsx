@@ -310,10 +310,6 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             ) : null}
             <Field label="Plug" value={formatChargerStatus(s.charger_status)} />
             <Field label="Port" value={formatOpenClosed(s.charge_port_state)} />
-            <Field
-              label="Remote charging"
-              value={formatBoolish(s.remote_charging_available)}
-            />
             {/* Fault chips: derate (station throttled below nameplate)
                 and disabled-all (car refuses to charge). Each renders
                 only when truthy so the section stays clean when
@@ -443,7 +439,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             {s.ota_install_progress > 0 ? (
               <Field label="Install" value={pct(s.ota_install_progress, 0)} />
             ) : null}
-            <Field label="Alarm" value={formatBoolish(s.alarm_sound_status)} />
+            <Field label="Alarm" value={formatAlarm(s.alarm_sound_status) || "—"} />
             <Field label="12V" value={formatTwelveVolt(s.twelve_volt_battery_health)} />
             <Field
               label="Wiper fluid"
@@ -1188,6 +1184,13 @@ function isTruthyFlag(s: string): boolean {
   if (!s) return false;
   const v = s.toLowerCase().trim();
   return v === "true" || v === "on" || v === "active" || v === "1";
+}
+
+// The truck's alarm word says whether the alarm is sounding now; a word that says neither is not shown.
+export function formatAlarm(s: string): string {
+  const v = (s || "").toLowerCase();
+  if (v === "true" || v === "on" || v === "active" || v === "1") return "Sounding";
+  return v === "false" || v === "off" || v === "inactive" || v === "0" ? "Off" : "";
 }
 
 export function formatBoolish(s: string): string {

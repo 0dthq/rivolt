@@ -4,6 +4,9 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import PasswordResetPage from "./PasswordResetPage";
 
+const signup = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../lib/config", async (real) => ({ ...(await real<object>()), useSignupEnabled: () => signup.enabled }));
+
 // "Forgot password?": /reset-password asks for the mail, /reset-password#<token> is what the mail opens.
 type Stub = { status?: number; body: unknown };
 function mount(path: string, opts: { check?: Stub; reset?: Stub; request?: Stub } = {}) {
@@ -59,6 +62,15 @@ describe("/reset-password", () => {
     expect(sent("/api/auth/password-reset")).toEqual([{ token: "T1", new: NEW }]);
     expect(document.body.textContent).toContain("Open the Rivolt app and sign in");
     expect(document.querySelector('a[href="/login"]')).toBeNull();
+    expect(document.body.textContent).toContain("then “Sign in”, and use me@example.com with the new password");
+    cleanup();
+    signup.enabled = false; // no Create account beside it, so nothing to choose
+    mount("/reset-password?from=app#T1");
+    await setPassword();
+    await screen.findByText(/^Use/);
+    expect(document.body.textContent).toContain("Use me@example.com with the new password");
+    expect(document.body.textContent).not.toContain("then “Sign in”");
+    signup.enabled = true;
     cleanup();
     mount("/reset-password#T1");
     await setPassword();
