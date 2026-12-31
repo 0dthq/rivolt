@@ -115,6 +115,8 @@ struct LedgerMonth: Decodable, Equatable {
         let unpricedFastSessions: Int?
         let billedTotal: Double?
         let estimatedTotal: Double?
+        var confirmedTotal: Double? = nil
+        var confirmedSessions: Int? = nil
     }
 
     struct Energy: Decodable, Equatable {

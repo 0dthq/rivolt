@@ -29,7 +29,7 @@ enum ChargePricing {
         case "rivian": return "Billed"
         case "home_rate": return c.costSourceDerived == true ? "Home rate (worked out, not recorded)" : "Home rate"
         case "network_estimate": return c.networkState == "confirmed" ? "Your network rate, confirmed" : "Estimate"
-        case "observed_estimate": return "Estimate from typical observed prices"
+        case "observed_estimate": return c.networkState == "confirmed" ? "Typical observed price, confirmed" : "Estimate from typical observed prices"
         case "user": return c.cost == 0 ? "Free · entered by you" : "Entered by you"
         case "home_rate_misapplied": return "Estimate pending · a fast charge was priced at your home rate"
         default: return "Price unknown"
@@ -124,7 +124,8 @@ struct ChargePricingContent: View {
     private var rateNote: String? {
         guard let r = model.row else { return nil }
         if r.costSourceEffective == "observed_estimate" {
-            return r.estimateMonth.flatMap { $0.isEmpty ? nil : "Estimate: typical price seen in \($0)." } ?? "Estimate: typical price seen for this kind of charger."
+            let word = r.networkState == "confirmed" ? "Typical" : "Estimate: typical"
+            return r.estimateMonth.flatMap { $0.isEmpty ? nil : "\(word) price seen in \($0)." } ?? "\(word) price seen for this kind of charger."
         }
         if r.needsRate == true {
             let who = (charge.network ?? "").isEmpty ? "this network" : charge.network ?? ""

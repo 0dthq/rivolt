@@ -259,6 +259,11 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(ob.value, .estimated("$23.41"))
         XCTAssertEqual(MoneyLogic.sourceLabel(observed, currency: "USD"), "Estimate: typical price seen by DCFC Tracker, Oct 2026 · $0.33/kWh")
         XCTAssertEqual(ob.rateAction, "Set your rate")
+        let agreed = try receipt(2, ["cost_source": "observed_estimate", "estimate_month": "2026-10", "network_state": "confirmed"],
+                                 session: ["cost_source": "observed_estimate", "network_state": "confirmed"])
+        XCTAssertEqual(MoneyReceiptLine(agreed, currency: "USD").value, .recorded("$23.41"), "a confirmed typical price is not an estimate")
+        XCTAssertTrue(MoneyReceiptLine(agreed, currency: "USD").rateQuiet)
+        XCTAssertEqual(MoneyLogic.sourceLabel(agreed, currency: "USD"), "Confirmed · typical price seen by DCFC Tracker, Oct 2026 · $0.33/kWh")
         let undated = try receipt(2, ["cost_source": "observed_estimate", "estimate_month": "2026-13"])
         XCTAssertEqual(MoneyLogic.sourceLabel(undated, currency: "USD"), "Estimate (typical observed price, date unknown) · $0.33/kWh")
 

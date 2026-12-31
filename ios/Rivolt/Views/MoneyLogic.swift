@@ -138,20 +138,22 @@ enum MoneyLogic {
             || r.sessions.contains { $0.cost == nil || $0.costSource == "unknown" || $0.costSource == "home_rate_misapplied" }
     }
 
+    /// Priced from a network's or a typical rate: an estimate until confirmed.
+    static func fromRate(_ source: String?) -> Bool { source == "network_estimate" || source == "observed_estimate" }
+
     static func isConfirmedNetwork(_ r: Priceable) -> Bool {
         if r.networkState == "confirmed" { return true }
-        let est = (r.sessions ?? []).filter { $0.costSource == "network_estimate" }
-        return r.costSource == "network_estimate" && !est.isEmpty && est.allSatisfy { $0.networkState == "confirmed" }
+        let est = (r.sessions ?? []).filter { fromRate($0.costSource) }
+        return fromRate(r.costSource) && !est.isEmpty && est.allSatisfy { $0.networkState == "confirmed" }
     }
 
     static func grammar(_ r: Priceable) -> Grammar {
         if r.costSource == "home_rate_misapplied" { return .pending }
         if r.cost == nil || r.costSource == "unknown" { return r.flags.contains("estimate_pending") ? .pending : .unknown }
         if r.costSource == "user" && r.cost == 0 { return .free }
-        if r.costSource == "observed_estimate" { return .estimated }
-        if r.costSource == "network_estimate" { return isConfirmedNetwork(r) ? .recorded : .estimated }
-        // A mixed row is an estimate while part of it is: a typical price, or a network price not yet confirmed.
-        if r.costSource == "mixed", r.sessions?.contains(where: { $0.costSource == "observed_estimate" || ($0.costSource == "network_estimate" && $0.networkState != "confirmed") }) == true {
+        if fromRate(r.costSource) { return isConfirmedNetwork(r) ? .recorded : .estimated }
+        // A mixed row is an estimate while part of it is: a typical or network price not yet confirmed.
+        if r.costSource == "mixed", r.sessions?.contains(where: { fromRate($0.costSource) && $0.networkState != "confirmed" }) == true {
             return .estimated
         }
         if isSuspect(r) { return .suspect }
@@ -172,6 +174,10 @@ enum MoneyLogic {
             return "\(word)\(net)\(rate)"
         case "observed_estimate":
             let m = monthShort(r.estimateMonth)
+            // Confirmed, it still says it is a typical price, not the person's own rate.
+            if !hasOpenNetworkState(r), isConfirmedNetwork(Priceable(r)) {
+                return "Confirmed · \(m.isEmpty ? "typical observed price (date unknown)" : "typical price seen by DCFC Tracker, \(m)")\(net)\(rate)"
+            }
             return "\(m.isEmpty ? "Estimate (typical observed price, date unknown)" : "Estimate: typical price seen by DCFC Tracker, \(m)")\(net)\(rate)"
         case "user":
             return r.cost == 0 ? "Free · entered by you" : "Entered by you\(rate)"
@@ -458,6 +464,8 @@ struct MoneyStatement: Equatable {
     let zero: (sessions: Int, kwh: Double, noRate: Bool)?
     let toConfirm: Int?
     let billed: (billed: Double, billedSessions: Int?, estimated: Double, estimatedSessions: Int?)?
+    /// Confirmed network and typical prices on an account with Rivian receipts: not billed, not estimates.
+    let confirmed: (cost: Double, sessions: Int)?
     let observed: (cost: Double, sessions: Int)?
     let unpricedFast: Int?
     let estimatedPercent: Int?
@@ -523,10 +531,11 @@ struct MoneyStatement: Equatable {
         let noRate = s.unpricedHomeRateEstimate == nil && s.unpricedKwh > 0
         zero = headline == 0 && s.unpricedSessions > 0 ? (s.unpricedSessions, s.unpricedKwh, noRate) : nil
         if let b = s.billedTotal, let e = s.estimatedTotal {
-            billed = (b, m.billedSessions, e, m.estimatedSessions)
+            billed = (b, m.billedSessions, e - (s.confirmedTotal ?? 0), m.estimatedSessions.map { $0 - (s.confirmedSessions ?? 0) })
         } else {
             billed = nil
         }
+        confirmed = (s.confirmedSessions ?? 0) > 0 ? (s.confirmedTotal ?? 0, s.confirmedSessions ?? 0) : nil
         let obs = s.observedEstimateSessions ?? 0
         observed = obs > 0 ? (s.observedEstimateCost ?? 0, obs) : nil
         let fast = s.unpricedFastSessions ?? 0
@@ -577,6 +586,8 @@ struct MoneyReceiptLine {
     let label: Label
     /// "Set your rate for Electrify America" (to the network rates in Settings) or "Add price" and its kin (to the charge); the view draws the arrow.
     let rateAction: String?
+    /// The price is confirmed: setting a rate is an option, not something left to do.
+    let rateQuiet: Bool
     let action: (label: String, to: MoneyLink)?
     let notes: [String]
     let extra: Int
@@ -610,6 +621,7 @@ struct MoneyReceiptLine {
             label = .partly(L.money(billedPart, cur))
         } else {
             let prefix = billedMode && r.costSource != "rivian" && g != .unknown && g != .pending && g != .free
+                && !(g == .recorded && L.isConfirmedNetwork(L.Priceable(r)))
             label = .plain(prefix: prefix, text: L.sourceLabel(r, currency: currency), amber: g == .suspect || g == .pending)
         }
 
@@ -621,6 +633,7 @@ struct MoneyReceiptLine {
         let rateName = [r.network, rateSession?.network].compactMap { $0 }.first { !$0.isEmpty }
         let observed = r.costSource == "observed_estimate" || r.sessions.contains { $0.costSource == "observed_estimate" }
         rateAction = needsRate ? "Set your rate\(rateName.map { " for \($0)" } ?? "")" : observed ? "Set your rate" : nil
+        rateQuiet = !needsRate && L.isConfirmedNetwork(L.Priceable(r))
         let parent = r.sessions.first?.chargeId ?? String(r.receiptId.trimmingPrefix("rcpt_"))
         let target = addPrice
             ? r.sessions.first { $0.cost == nil || $0.costSource == "unknown" || $0.costSource == "home_rate_misapplied" }

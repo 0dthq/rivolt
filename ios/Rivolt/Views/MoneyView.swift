@@ -398,9 +398,16 @@ struct MoneyContent: View {
                     (Text("\(MoneyLogic.money(b.billed, st.currency)) billed by Rivian").foregroundStyle(Theme.accent)
                         + Text(b.billedSessions.map { " · \($0) \(MoneyLogic.plural($0, "session", "sessions"))" } ?? "").foregroundStyle(Theme.textTertiary))
                         .themeText(.subline, color: nil)
-                    (Text("\(MoneyLogic.money(b.estimated, st.currency)) estimated").foregroundStyle(Theme.textSecondary)
-                        + Text(b.estimatedSessions.map { " · \($0) \(MoneyLogic.plural($0, "session", "sessions"))" } ?? "").foregroundStyle(Theme.textTertiary))
-                        .themeText(.subline, color: nil)
+                    if b.estimatedSessions != 0 {
+                        (Text("\(MoneyLogic.money(b.estimated, st.currency)) estimated").foregroundStyle(Theme.textSecondary)
+                            + Text(b.estimatedSessions.map { " · \($0) \(MoneyLogic.plural($0, "session", "sessions"))" } ?? "").foregroundStyle(Theme.textTertiary))
+                            .themeText(.subline, color: nil)
+                    }
+                    if let c = st.confirmed {
+                        (Text("\(MoneyLogic.money(c.cost, st.currency)) confirmed").foregroundStyle(Theme.textSecondary)
+                            + Text(" · \(c.sessions) \(MoneyLogic.plural(c.sessions, "session", "sessions"))").foregroundStyle(Theme.textTertiary))
+                            .themeText(.subline, color: nil)
+                    }
                 }
             }
             if let o = st.observed {
@@ -890,8 +897,11 @@ private struct MoneyReceiptRow: View {
                 MoneyFlow(spacing: 12, lineSpacing: 2) {
                     priceLabel(line.label)
                     if let a = line.rateAction, let u = url(.networkRates) {
-                        Link(destination: u) { Text("\(a) \(AppIcon.arrowTo.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
-                            .accessibilityLabel(a)
+                        Link(destination: u) {
+                            if line.rateQuiet { Text(a).underline().themeText(.caption, color: Theme.textSecondary) }
+                            else { Text("\(a) \(AppIcon.arrowTo.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                        }
+                        .accessibilityLabel(a)
                     }
                     if let a = line.action, case .charge(let ref) = a.to, let openCharge {
                         Button { openCharge(ref) } label: { Text("\(a.label) \(AppIcon.arrowTo.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
