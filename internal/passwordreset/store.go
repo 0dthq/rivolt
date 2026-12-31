@@ -79,6 +79,12 @@ func (s *Store) Release(ctx context.Context, token string) error {
 	return err
 }
 
+// Cancel ends the account's pending link, if any: its password was just changed another way.
+func (s *Store) Cancel(ctx context.Context, uid uuid.UUID) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM password_resets WHERE user_id = $1`, uid)
+	return err
+}
+
 // Purge deletes the rows a day after they expired and returns how many.
 func (s *Store) Purge(ctx context.Context) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`)

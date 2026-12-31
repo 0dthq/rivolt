@@ -164,7 +164,7 @@ func resetMail(baseURL, to, from, token string) email.Message {
 	text := "Hi,\n\n" +
 		"Someone, probably you, asked to reset the password of your Rivolt account.\n\n" +
 		"Set a new password here:\n\n    " + link + "\n\n" +
-		"The link works once, for 30 minutes. After that, every device is signed out and you sign in with the new password.\n\n" +
+		"The link works once, for 30 minutes. Setting a new password signs you out on every device.\n\n" +
 		"If you didn't ask for this, you can ignore this email. Your password stays as it is.\n\n" +
 		"— Rivolt (support@rivolt.dev)\n"
 	return email.Message{To: to, Subject: subject, Text: text, HTML: emailshell.FromTextCTA(subject, text, "Set a new password", link)}

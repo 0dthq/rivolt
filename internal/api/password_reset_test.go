@@ -48,6 +48,40 @@ func (l *resetLinks) Claim(ctx context.Context, t string) (uuid.UUID, error) {
 }
 func (l *resetLinks) Release(context.Context, string) error { l.used = false; return nil }
 
+// cancelLinks counts the accounts whose pending link was ended.
+type cancelLinks struct {
+	n    int
+	fail bool
+}
+
+func (c *cancelLinks) Cancel(context.Context, uuid.UUID) error {
+	if c.fail {
+		return errors.New("db down")
+	}
+	c.n++
+	return nil
+}
+
+// A link mailed before the owner changed the password, or before support secured the account, must not undo that.
+func TestAPasswordChangeEndsAPendingResetLink(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		want := http.StatusOK
+		if fail {
+			want = http.StatusBadGateway // said, not skipped
+		}
+		own, links := newSecEnv(t), &cancelLinks{fail: fail}
+		own.api.ResetLinks = links
+		if rec := own.post(own.api.change, `{"current":"old-pw","new":"a-better-pw-9"}`, nil); rec.Code != want || links.n == 0 != fail {
+			t.Errorf("owner, failing %v: %d %s, ended %d", fail, rec.Code, rec.Body, links.n)
+		}
+		support, links := newSecureEnv(t), &cancelLinks{fail: fail}
+		support.a.ResetLinks = links
+		if rec := support.post(uuid.NewString()); rec.Code != want || links.n == 0 != fail || fail && strings.Contains(rec.Body.String(), "temporary_password") {
+			t.Errorf("support, failing %v: %d %s, ended %d", fail, rec.Code, rec.Body, links.n)
+		}
+	}
+}
+
 type revokeAll struct {
 	n    int
 	fail bool

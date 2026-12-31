@@ -93,7 +93,7 @@ func linkify(s string) string {
 		}
 		b.WriteString(escapeLines(s[last:start]))
 		u := s[start:end]
-		b.WriteString(`<a href="` + html.EscapeString(u) + `" style="color:` + Link + `">` + html.EscapeString(u) + `</a>`)
+		b.WriteString(`<a href="` + html.EscapeString(u) + `" style="color:` + Link + `;word-break:break-word;overflow-wrap:anywhere">` + html.EscapeString(u) + `</a>`)
 		last = end
 	}
 	b.WriteString(escapeLines(s[last:]))

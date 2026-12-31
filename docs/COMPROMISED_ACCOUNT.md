@@ -1,7 +1,7 @@
 # A compromised account
 
 When someone other than the owner has hold of a Rivolt account (a known password, a hijacked session, a passkey the owner did not
-add), there are two ways back. The owner does it themselves, or support does it for them.
+add), there are two ways back. The owner does it themselves (signed in, or with a mailed link), or support does it for them.
 
 ## The owner, from a browser they are signed in on
 
@@ -14,6 +14,13 @@ ten per fifteen minutes) and email the address on file every time.
 
 The "a passkey was added" email points here.
 
+## The owner, signed out, with their mailbox
+
+**Forgot password?** on the email sign-in page mails a link to the address on the account (`internal/api/password_reset.go`: once, 30 minutes,
+a newer link ends the older one). It sets a new password, signs every browser and app out, forgets the remembered sign-in, and emails "Your
+Rivolt password was changed". It does **not** remove passkeys, so after a break-in the owner looks at them in Settings → Security next. Both
+actions above and support's below end a link that is still pending.
+
 ## Support, when the owner cannot sign in
 
 Use the admin site (admin.rivolt.dev, behind Access): Users → the account → **Reset this account's access…** (support's own button; the audit list shows it as "Reset account access")
@@ -22,7 +29,7 @@ Use the admin site (admin.rivolt.dev, behind Access): Users → the account → 
 1. sets a new random password through Kratos;
 2. forgets the identity provider's remembered logins and Kratos sessions (without this a remembered browser signs straight back in);
 3. revokes every Rivolt session and iPhone app token;
-4. deletes every passkey;
+4. deletes every passkey, and a pending "Forgot password?" link;
 5. emails the account "Rivolt support secured your account".
 
 The password is changed **first**, on purpose: it kills the one the other person knows before anything else. If a later step fails, the

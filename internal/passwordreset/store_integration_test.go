@@ -93,6 +93,10 @@ func TestResetLinks(t *testing.T) {
 	if n, err := s.Purge(ctx); n != 1 || err != nil {
 		t.Errorf("purged %d %v, want 1", n, err)
 	}
+	tok = create()
+	if err := s.Cancel(ctx, uid); err != nil || works(tok) {
+		t.Errorf("a cancelled link works: %v", err)
+	}
 	create()
 	exec(`DELETE FROM users WHERE id = $1`, uid)
 	var left int
