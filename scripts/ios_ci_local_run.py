@@ -37,8 +37,10 @@ JOB_IF_OK = "github.event.action != 'labeled'"
 # The full-suite jobs (UI shards, iOS 26 compat): main, manual runs and PRs labelled full-ci on GitHub. A local run is asked for by
 # name, so it runs them like the PR jobs.
 JOB_IF_FULL = ("github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && "
-               "(github.event.action != 'labeled' || github.event.label.name == 'full-ci'))")
-JOB_IFS = (None, JOB_IF_OK, JOB_IF_FULL)
+               "github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))")
+# Main skips them while the merged PR's own run tests the same files (ios.yml, gate); never so for a PR.
+JOB_IF_FULL_NEEDS = f"needs.gate.outputs.skip != 'true' && ({JOB_IF_FULL})"
+JOB_IFS = (None, JOB_IF_OK, JOB_IF_FULL, JOB_IF_FULL_NEEDS)
 
 
 class Unsupported(Exception):
