@@ -33,6 +33,55 @@ type liveDestinationBody struct {
 	RoutePrecision int      `json:"route_precision,omitempty"`
 	// NextStop is the stop before the destination that the truck reaches next; omitted on the last leg.
 	NextStop *liveDestinationStop `json:"next_stop,omitempty"`
+	// Arrival is the battery expected on arrival; omitted until the drive is long enough to say.
+	Arrival *liveArrival `json:"arrival,omitempty"`
+}
+
+// liveArrival is an estimate of the battery on arrival, in percent. Low and High are one figure near the destination and a range far out.
+type liveArrival struct {
+	LowPct  int `json:"low_pct"`
+	HighPct int `json:"high_pct"`
+}
+
+// arrivalOf is the mean of what this drive has used per mile and the truck's own range figure; with no range figure, the drive's own use
+// alone. nil without the distance left, before 10 miles and 3 points of battery, without a battery reading, or when the whole estimate is
+// below empty (a 0 would read as a sure arrival on nothing). With a charging stop ahead the caller does not ask.
+func arrivalOf(socNow, rangeMi float64, milesLeft *float64, driveMi, socUsed float64) *liveArrival {
+	if milesLeft == nil || socNow <= 0 || driveMi < 10 || socUsed < 3 {
+		return nil
+	}
+	left := *milesLeft
+	pct := socNow - left*socUsed/driveMi
+	if rangeMi > 0 {
+		pct = (pct + socNow*(rangeMi-left)/rangeMi) / 2
+	}
+	off := 0.0
+	if left > 60 {
+		off = 8
+		if left >= 100 {
+			off = 10
+		}
+	}
+	if pct+off < 0 {
+		return nil
+	}
+	at := func(v float64) int { return int(math.Min(100, math.Max(0, math.Round(v)))) }
+	return &liveArrival{LowPct: at(pct - off), HighPct: at(pct + off)}
+}
+
+// liveDestinationFor is the monitor's trip for the vehicle with the arrival estimate from its own drive and state.
+func liveDestinationFor(mon *rivian.StateMonitor, vehicleID string) liveDestinationWire {
+	t, ok := mon.NavDestination(vehicleID)
+	wire := liveDestinationOf(t, ok)
+	if wire.Trip == nil || t.ChargeAhead {
+		return wire
+	}
+	d := mon.ActiveDrive(vehicleID)
+	st, _ := mon.Latest(vehicleID)
+	if d != nil && st != nil {
+		wire.Trip.Arrival = arrivalOf(st.BatteryLevelPct, st.DistanceToEmpty*1000/metresPerMile, wire.Trip.MilesLeft, d.DistanceMi, d.SoCUsedPct)
+	}
+	return wire
 }
 
 type liveDestinationStop struct {
@@ -84,7 +133,7 @@ func ServeLiveDestination(mon *rivian.StateMonitor, vehicleID string) forward.Re
 	if mon == nil {
 		return forward.Result{Status: http.StatusServiceUnavailable, Class: forward.ClassUnavailable, Body: json.RawMessage(`{}`)}
 	}
-	raw, err := json.Marshal(liveDestinationOf(mon.NavDestination(vehicleID)))
+	raw, err := json.Marshal(liveDestinationFor(mon, vehicleID))
 	if err != nil {
 		return forward.Result{Status: http.StatusBadGateway, Class: forward.ClassInternal}
 	}
@@ -147,7 +196,7 @@ func handleLiveDestination(c rivian.Client, mon *rivian.StateMonitor, sf *stateF
 			if mon == nil {
 				return liveDestinationWire{}
 			}
-			return liveDestinationOf(mon.NavDestination(id))
+			return liveDestinationFor(mon, id)
 		}
 		var wire liveDestinationWire
 		if rivian.IsUnheld(c) && sf != nil && sf.fw != nil && sf.groupOf != nil {
