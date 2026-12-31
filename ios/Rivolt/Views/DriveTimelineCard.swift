@@ -202,7 +202,7 @@ struct DriveTimelineCard: View {
         .chartYScale(domain: 0...top)
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks(values: [top / 2]) { _ in AxisGridLine().foregroundStyle(Theme.border.opacity(0.55)) } }
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         .frame(height: Self.speedHeight)
         .panelTitled("Speed · \(speedUnit) · max \(NumberText.fixed(drive.maxSpeedMph * k, 0))")
     }
@@ -229,7 +229,7 @@ struct DriveTimelineCard: View {
         .chartYScale(domain: -floor...peak)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         // The sign in words, not colour alone: "Draw" above the zero line, "Regen" below it, at the left edge.
         .overlay(alignment: .leading) {
             VStack(alignment: .leading, spacing: 0) {
@@ -265,7 +265,7 @@ struct DriveTimelineCard: View {
                 }
             }
         }
-        .chartXSelection(value: $cursor)
+        .chartScrub($cursor)
         .frame(height: Self.batteryHeight + 5 * Theme.unit)
         .panelTitled("Battery · % · \(NumberText.fixed(lo, 0))–\(NumberText.fixed(hi, 0))")
     }

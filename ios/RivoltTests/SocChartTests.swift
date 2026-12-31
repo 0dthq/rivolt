@@ -101,7 +101,7 @@ final class SocChartTests: XCTestCase {
             let page = ChartsSection(model: charts, month: month, limit: 70, now: now, calendar: utc)
                 .padding(16).frame(width: 390).background(ThemePageBackground())
             for scheme in [ColorScheme.light, .dark] {
-                let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
+                let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
                 renderer.scale = 3
                 let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
                 let png = try XCTUnwrap(image.testPNG())

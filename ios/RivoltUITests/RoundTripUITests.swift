@@ -43,4 +43,36 @@ final class RoundTripUITests: XCTestCase {
         legs.lifetime = .keepAlways
         add(legs)
     }
+
+    /// The drive's timeline has the charge curve's touch (`chartScrub`): a swipe up that starts on it is the page's.
+    func testASwipeThatStartsOnTheTimelineScrollsThePage() {
+        let app = XCUIApplication()
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
+                                                          here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launchArguments += ["-uitest-round-trip"]
+        app.launch()
+        let tab = app.buttons["Activity"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drive,' AND label CONTAINS 'Round trip'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let timeline = app.descendants(matching: .any)["Drive timeline: speed, power and battery"].firstMatch
+        XCTAssertTrue(timeline.waitForExistence(timeout: 20), "the timeline is drawn")
+        // Only as far as the timeline's top being well up: it ends the page, so further down there is nothing left to scroll.
+        for _ in 0..<20 {
+            if timeline.isHittable && timeline.frame.minY < app.frame.height * 0.6 { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.55)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(timeline.isHittable)
+        // Let the page come to rest: a touch on a page that is still coasting is the page's, whatever lies under it.
+        Thread.sleep(forTimeInterval: 4)
+        let before = timeline.frame.minY
+        let from = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -250)), withVelocity: .default, thenHoldForDuration: 0.2)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "after-swipe"; shot.lifetime = .keepAlways; add(shot)
+        XCTAssertLessThan(timeline.frame.minY, before - 100, "the page moved with the finger")
+    }
 }
