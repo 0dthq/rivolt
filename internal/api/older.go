@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"time"
+
+	"github.com/apohor/rivolt/internal/drives"
 )
 
 // The drive and charge lists answer the newest `limit` rows. ?before=<RFC 3339> asks for the rows that started before that time, and
@@ -28,6 +30,11 @@ func listBefore(w http.ResponseWriter, r *http.Request) (before *time.Time, ok b
 // dropped from it; oldest is the last one's start. The next read takes that instant again (rows that share it are not lost;
 // the caller drops the ones it already has).
 func noteOlder(w http.ResponseWriter, rows, limit int, oldest func() time.Time) {
+	// The limit the store applied, not the one asked for (its default, and its most).
+	if limit <= 0 {
+		limit = 50
+	}
+	limit = min(limit, drives.MaxListRows+1)
 	if limit > 1 && rows == limit {
 		w.Header().Set(olderBeforeHeader, oldest().Add(time.Microsecond).UTC().Format(time.RFC3339Nano))
 	}

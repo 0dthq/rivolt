@@ -388,13 +388,13 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 			}
 		}
 		if ds != nil {
-			rows, err := ds.ListWindow(ctx, vehicleID, &since, &until, maxRows+1, false)
+			rows, err := ds.ListWindow(ctx, vehicleID, &since, &until, activityMaxRows+1, false)
 			if err != nil {
 				http.Error(w, "could not read drives", http.StatusInternalServerError)
 				return
 			}
-			if len(rows) > maxRows {
-				rows, out.OlderLeftOut = rows[:maxRows], true
+			if len(rows) > activityMaxRows {
+				rows, out.OlderLeftOut = rows[:activityMaxRows], true
 			}
 			rows = drives.FilterReparking(rows)
 			cfg, _ := settings.GetChargingConfig(ctx, settingsStore)
@@ -417,6 +417,11 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 				win = collapseRoundTripsLikeWeb(win, radiusM, maxGap)
 			}
 			for _, rt := range win {
+				// Cut after re-parking rows are dropped and round trips merged: what a build is sent, not what is read.
+				if len(out.Drives) >= maxRows {
+					out.OlderLeftOut = true
+					break
+				}
 				d := rt.d
 				a := activityDrive{
 					ID: d.ID, VehicleID: d.VehicleID, StartedAt: d.StartedAt, EndedAt: d.EndedAt,
@@ -437,14 +442,14 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 		if cs != nil {
 			// Classified and clustered over the latest charges of every truck, as the web
 			// does, then narrowed to the window and truck.
-			rows, err := cs.ListRecent(ctx, maxRows+1)
+			rows, err := cs.ListRecent(ctx, activityMaxRows+1)
 			if err != nil {
 				http.Error(w, "could not read charges", http.StatusInternalServerError)
 				return
 			}
 			// The oldest charges were not read, and the period reaches back to them.
-			if len(rows) > maxRows {
-				rows = rows[:maxRows]
+			if len(rows) > activityMaxRows {
+				rows = rows[:activityMaxRows]
 				if !rows[len(rows)-1].StartedAt.Before(since) {
 					out.OlderLeftOut = true
 				}
@@ -453,6 +458,10 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 			for _, c := range decorateCharges(ctx, rows, settingsStore, billed != nil && billed(ctx)) {
 				if c.StartedAt.Before(since) || !c.StartedAt.Before(until) || (vehicleID != "" && c.VehicleID != vehicleID) {
 					continue
+				}
+				if len(out.Charges) >= maxRows {
+					out.OlderLeftOut = true
+					break
 				}
 				var kind, place, costSrc string
 				if c.Classification != nil {

@@ -69,9 +69,9 @@ func windowWithin(w http.ResponseWriter, r *http.Request, widest time.Duration, 
 func handleChartPoints(ds *drives.Store, cs *charges.Store, fullFrom int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		window := chartWindow
+		window, maxDrives, maxCharges := chartWindow, drives.MaxChartRows, charges.MaxChartRows
 		if appBuildAtLeast(r, fullFrom) {
-			window = periodWindow
+			window, maxDrives, maxCharges = periodWindow, drives.MaxListRows, charges.MaxListRows
 		}
 		since, until, vehicleID, ok := window(w, r)
 		if !ok {
@@ -80,9 +80,11 @@ func handleChartPoints(ds *drives.Store, cs *charges.Store, fullFrom int) http.H
 		out := struct {
 			Drives  []drives.ChartDrive   `json:"drives"`
 			Charges []charges.ChartCharge `json:"charges"`
+			// OlderLeftOut: the window holds more than one answer carries, and its oldest rows are not here.
+			OlderLeftOut bool `json:"older_left_out,omitempty"`
 		}{Drives: []drives.ChartDrive{}, Charges: []charges.ChartCharge{}}
 		if ds != nil {
-			rows, err := ds.ListChartPoints(r.Context(), since, until, vehicleID)
+			rows, cut, err := ds.ListChartPoints(r.Context(), since, until, vehicleID, maxDrives)
 			if err != nil {
 				http.Error(w, "could not read drives", http.StatusInternalServerError)
 				return
@@ -90,9 +92,10 @@ func handleChartPoints(ds *drives.Store, cs *charges.Store, fullFrom int) http.H
 			if rows != nil {
 				out.Drives = rows
 			}
+			out.OlderLeftOut = cut
 		}
 		if cs != nil {
-			rows, err := cs.ListChartPoints(r.Context(), since, until, vehicleID)
+			rows, cut, err := cs.ListChartPoints(r.Context(), since, until, vehicleID, maxCharges)
 			if err != nil {
 				http.Error(w, "could not read charges", http.StatusInternalServerError)
 				return
@@ -100,6 +103,7 @@ func handleChartPoints(ds *drives.Store, cs *charges.Store, fullFrom int) http.H
 			if rows != nil {
 				out.Charges = rows
 			}
+			out.OlderLeftOut = out.OlderLeftOut || cut
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
