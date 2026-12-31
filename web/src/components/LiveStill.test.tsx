@@ -1,0 +1,55 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { backend, type Vehicle, type VehicleState } from "../lib/api";
+import { LiveStillView } from "./LiveStill";
+
+const vehicle = { id: "v", model: "R1S" } as Vehicle;
+const silent = {
+  at: "2026-01-01T00:00:00Z", charger_state: "", charger_status: "", charge_port_state: "", charger_power_kw: 0, charge_target_pct: 0,
+  remote_charging_available: "", charging_disabled_all: "", charger_derate_status: "", charging_time_estimation_validity: "", time_to_end_mins: 0, trip_target_soc_pct: 0,
+  closures_unreported: ["locked", "doors", "frunk", "liftgate", "tailgate", "tonneau"], locked: false, doors_closed: true, frunk_closed: true, liftgate_closed: true, tailgate_closed: true, tonneau_closed: true,
+  window_front_left_closed: "", window_front_right_closed: "", window_rear_left_closed: "", window_rear_right_closed: "", gear_guard_locked: "", alarm_sound_status: "",
+  pack_temp_avg_c: 0, pack_temp_min_c: 0, pack_temp_max_c: 0, cabin_temp_c: 0, outside_temp_c: 0, cabin_preconditioning_status: "", pet_mode_status: "", cabin_hold_status: "",
+  tire_pressure_fl_bar: 0, tire_pressure_fr_bar: 0, tire_pressure_rl_bar: 0, tire_pressure_rr_bar: 0, odometer_km: 0, twelve_volt_battery_health: "", wiper_fluid_state: "",
+  ota_current_version: "", ota_available_version: "", ota_status: "", ota_install_progress: 0, power_state: "", gear: "", drive_mode: "", heading_deg: 0, altitude_m: 0, active_driver_name: "",
+} as unknown as VehicleState;
+
+function show(over: Partial<VehicleState>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={null} picture={null} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(backend, "drives").mockResolvedValue([]);
+  vi.spyOn(backend, "charges").mockResolvedValue([]);
+});
+
+afterEach(cleanup);
+
+describe("the Live page while parked", () => {
+  it("has no row and no card for what the truck does not report", () => {
+    show({});
+    for (const id of ["live-closures-card", "live-tires", "live-charging-card"]) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByTestId("live-truck-card").textContent).toBe("R1S");
+    expect(document.body.textContent).not.toContain("—");
+  });
+
+  it("shows what is open first, then each reported thing", () => {
+    show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
+    expect(screen.getByTestId("live-closures").textContent).toBe("Open: frunk, a window · Unlocked");
+    expect(screen.getByTestId("live-closures-card").textContent).toContain("FrunkOpen");
+    expect(screen.getByTestId("live-closures-card").textContent).toContain("Window, front leftOpen");
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("12V batteryNormal");
+    expect(screen.getByTestId("live-tires").textContent).toContain("42 psi");
+  });
+});

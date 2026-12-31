@@ -69,11 +69,14 @@ describe("LiveDrivingView", () => {
 });
 
 describe("LivePanel with live_v2", () => {
-  it("goes to Now when no truck is driving", async () => {
+  it("stays for a parked truck and shows its details", async () => {
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
-    vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ gear: "P", speed_kph: 0 }));
+    vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ gear: "P", speed_kph: 0, charger_state: "", charger_status: "", charger_power_kw: 0, odometer_km: 16_093.44, charging_disabled_all: "", charger_derate_status: "" }));
+    vi.spyOn(backend, "drives").mockResolvedValue([]);
+    vi.spyOn(backend, "charges").mockResolvedValue([]);
     show(<LivePanel />);
-    expect(await screen.findByText("Now page")).toBeTruthy();
+    expect((await screen.findByTestId("live-truck-card")).textContent).toContain("Odometer10,000 mi");
+    expect(screen.queryByText("Now page")).toBeNull();
   });
   it("stays while a truck is driving", async () => {
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);

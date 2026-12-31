@@ -1,1 +1,1 @@
-- Live is now a page for your drive: the map leads, with the battery on arrival, the climb, efficiency along the way and the cost so far. The Live button shows only while driving.
+- Live now has its own page in every mode: the map and the drive figures while driving, the charge in detail while charging, and doors, windows, tires and the truck itself while parked.

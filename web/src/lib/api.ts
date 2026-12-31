@@ -349,6 +349,8 @@ export type VehicleState = {
   tailgate_closed: boolean;
   tonneau_closed: boolean;
   // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
+  // Every door, closure and lock this model has was reported.
+  closures_complete?: boolean;
   closures_unreported?: string[];
   cabin_temp_c: number;
   outside_temp_c: number;

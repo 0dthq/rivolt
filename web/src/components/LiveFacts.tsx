@@ -1,7 +1,7 @@
 import { formatTemperature, type TemperatureUnit } from "../lib/preferences";
 import type { LiveSession, VehicleState } from "../lib/api";
 
-// The few things the truck says that nothing else on the Now card does. A line is here only when it says something.
+// The pieces of the Live page's charging and parked views that only say something when the truck does.
 
 // Below this share of the energy going elsewhere than the battery, a bar would say nothing.
 const MIN_ELSEWHERE = 0.05;
@@ -40,8 +40,8 @@ export function cellsText(s: VehicleState, unit: TemperatureUnit): string | null
 
 export function chargerWarning(kind: string, s: VehicleState): { id: string; text: string } | null {
   if (kind === "driving") return null;
-  if (s.charger_status === "chrgr_sts_fault") return { id: "now-charger-fault", text: "Charger fault" };
-  if (kind === "charging" && s.charger_derate_status === "active") return { id: "now-charger-slow", text: "Charger is running below full power" };
+  if (s.charger_status === "chrgr_sts_fault") return { id: "live-charger-fault", text: "Charger fault" };
+  if (kind === "charging" && s.charger_derate_status === "active") return { id: "live-charger-slow", text: "Charger is running below full power" };
   return null;
 }
 
@@ -53,12 +53,12 @@ export function ChargerWarning({ warning, className = "" }: { warning: { id: str
   );
 }
 
-// Beside "At Home": quiet when everything is shut, amber when something is open or unlocked.
+// The status line first: quiet green when everything is shut, amber when something is open or unlocked.
 export function ClosureNote({ state }: { state: VehicleState }) {
   const line = closureLine(state);
   if (!line) return null;
   return (
-    <p data-testid="now-closures" className={`text-sm ${line === ALL_SHUT ? "text-neutral-300" : "text-amber-300"}`}>
+    <p data-testid="live-closures" className={`text-lg font-semibold ${line === ALL_SHUT ? "text-emerald-200" : "text-amber-300"}`}>
       {line}
     </p>
   );
@@ -77,7 +77,7 @@ export function EnergySplit({ session }: { session: LiveSession }) {
   const elsewhere = parts.reduce((sum, p) => (p.name === "Battery" ? sum : sum + p.kwh), 0);
   if (!parts.some((p) => p.name === "Battery") || elsewhere < total * MIN_ELSEWHERE) return null;
   return (
-    <div data-testid="now-energy-split" className="mt-3">
+    <div data-testid="live-energy-split" className="mt-3">
       <p className="ui-label mb-1">Where the energy went</p>
       <div aria-hidden className="flex h-2 gap-px overflow-hidden rounded-full">
         {parts.map((p) => (
