@@ -252,9 +252,11 @@ function partNames(columns: DeployColumn[], all: DeployColumn[], shown: DeployCo
 function releases(reports: DeployReport[], onePlace: boolean): DeployRelease[] {
   const byVersion = new Map<string, DeployReport[]>();
   for (const r of reports) byVersion.set(r.version, [...(byVersion.get(r.version) ?? []), r]);
-  const inOrder = [...byVersion]
+  const all = [...byVersion]
     .map(([version, rs]) => ({ version, since: rs.reduce((a, r) => (t(r.started_at) < t(a) ? r.started_at : a), rs[0].started_at), parts: group(rs) }))
     .sort((a, b) => t(a.since) - t(b.since));
+  // A dev build is not a release: what it changed is counted to the next one. The build started last stays, being what runs now.
+  const inOrder = all.filter((r, i) => i === all.length - 1 || !/-dev\b/.test(r.version));
   const out: DeployRelease[] = [];
   for (let i = 1; i < inOrder.length; i++) {
     const changes = new Map<string, DeployChange & { of: Part[] }>();

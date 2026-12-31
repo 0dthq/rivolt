@@ -132,8 +132,30 @@ test("search finds a setting by name or by value", async ({ page }) => {
 
 test("what a release changed, with earlier releases folded", async ({ page }) => {
   await open(page);
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["What changed in v1.5.50", "Settings"]);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["What changed", "Settings"]);
   await expect(page.locator("[data-deploy-changes] li")).toHaveText([/^Removed RIVOLT_GONE \(/, /^Added RIVOLT_RADAR: 1 \(/]);
+});
+
+test("only releases that changed a setting are listed, five of them, the rest under one line", async ({ page }) => {
+  // 1.5.41 to 1.5.49, each adding one setting to the one before it, but 1.5.48, which changes nothing.
+  const has = [1, 2, 3, 4, 5, 6, 7, 7, 8];
+  const older = has.map((n, i) => {
+    const extra = Array.from({ length: n }, (_, k) => v(`RIVOLT_N${k + 1}`, "1"));
+    return report(`rivolt-api-${i}`, "api", { version: `1.5.${41 + i}`, running: false, started_at: ago((100 - i) * H), vars: vars("api", "lab", [v("RIVOLT_RADAR", "1"), ...extra]) });
+  });
+  await open(page, (p) => answer(p, config([...HEALTHY, ...older])));
+  const names = page.locator("[data-deploy-changes] [data-deploy-release] p:first-child span");
+  const earlier = page.locator("[data-deploy-changes] details");
+  await expect(names.filter({ visible: true })).toHaveText(["v1.5.50", "v1.5.49", "v1.5.47", "v1.5.46", "v1.5.45"]);
+  await expect(earlier.locator("summary")).toHaveText(["Earlier releases"]);
+  await earlier.locator("summary").click();
+  await expect(earlier.locator("[data-deploy-release] p:first-child span")).toHaveText(["v1.5.44", "v1.5.43", "v1.5.42"]);
+  await axe(page);
+});
+
+test("when no release changed a setting, one line says so", async ({ page }) => {
+  await open(page, (p) => answer(p, config(HEALTHY)));
+  await expect(page.locator("[data-deploy-changes]")).toHaveText("No setting changed in the releases kept here.");
 });
 
 test("a fault is named at the top and its cell is marked", async ({ page }) => {

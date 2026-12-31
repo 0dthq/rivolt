@@ -65,6 +65,14 @@ describe("settingRows", () => {
     const changes = view([old("ingest"), old("api"), now("ingest"), now("api")], [E("cloud", "api")]).releases[0].changes;
     expect(changes.map((c) => [c.name, c.parts.join(", ")])).toEqual([["RIVOLT_RADAR", "lab"]]);
   });
+  it("leaves a dev build out of what releases changed, unless it is the one started last", () => {
+    const at = (version: string, day: number, extra: DeployVar[]) => part("api", extra, { pod: `api-${version}`, version, running: false, started_at: `2026-12-0${day}T00:00:00Z` });
+    const radar = V("RIVOLT_RADAR", "1");
+    const listed = (reports: DeployReport[]) => view(reports, []).releases.map((r) => [r.version, r.changes.map((c) => c.name).join()]);
+    const released = [at("1.5.49", 1, []), at("1.5.50-dev.2+sha-abc1234", 2, [radar]), at("1.5.50", 3, [radar])];
+    expect(listed(released)).toEqual([["1.5.50", "RIVOLT_RADAR"]]);
+    expect(listed(released.slice(0, 2))).toEqual([["1.5.50-dev.2+sha-abc1234", "RIVOLT_RADAR"]]);
+  });
   it("does not call a Secret's setting unset on the standby, which Git does not render", () => {
     const row = find(rows(reports(), expected()), "RIVOLT_KEK");
     expect(say(row)).toEqual([["secret, set", "", ""]]);

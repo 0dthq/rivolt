@@ -19,6 +19,11 @@ export function isPreviewHost(hostname: string): boolean {
   return hostname === "preview.rivolt.dev";
 }
 
+// The preview's admin host: it has no cloud standby, so there is no failover state to show there.
+export function isPreviewAdminHost(hostname: string): boolean {
+  return hostname === "admin-preview.rivolt.dev";
+}
+
 // "reload": preview only, and only while the tab is hidden (the owner sees the new
 // build the moment he switches back). "prompt": everywhere else, never an
 // auto-reload (prod users decide). "none": versions match or are unknown.

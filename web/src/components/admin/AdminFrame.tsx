@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { drBadge, fetchDRStatus } from "../../lib/drStatus";
+import { isPreviewAdminHost } from "../../lib/versionCheck";
 import { backend } from "../../lib/api";
 import Logo from "../Logo";
 import { SignOutButton } from "../SignOutButton";
@@ -38,7 +39,7 @@ export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boo
           <span data-admin-where className="adm-chip" title="This host and the running version">
             {host || "admin"}{version ? ` · ${version}` : ""}
           </span>
-          {adminOnly && <FailoverChip />}
+          {adminOnly && !isPreviewAdminHost(host) && <FailoverChip />}
           <span className="flex-1" />
           {!adminOnly && (
             <Link to="/" className="text-sm text-[var(--adm-dim)] underline-offset-2 hover:text-[var(--adm-ink)] hover:underline">
