@@ -441,7 +441,9 @@ type StateMonitor struct {
 	lastVSFrame map[string]time.Time
 	// firstVSFrame is when this ownership's first vehicleState frame arrived (cleared with wsSeen when
 	// the vehicle is forgotten): the acquire-to-first-frame measurement reads it.
-	firstVSFrame   map[string]time.Time
+	firstVSFrame map[string]time.Time
+	// seedReadAt: see SeedReadAt (cleared with firstVSFrame).
+	seedReadAt     map[string]time.Time
 	restQuietSince map[string]time.Time
 	lastSafetyPoll map[string]time.Time
 
@@ -1722,6 +1724,7 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	delete(m.lastSessionFor, vehicleID)
 	delete(m.wsSeen, vehicleID)
 	delete(m.firstVSFrame, vehicleID)
+	delete(m.seedReadAt, vehicleID)
 	delete(m.wokeAt, vehicleID)
 	// Not logged yet: a truck taken back gets the whole wait again. Logged stays logged.
 	if !m.closuresLogAt[vehicleID].IsZero() {
@@ -1878,7 +1881,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// other subscription-only fields stay zero here and get filled
 	// in once the first push arrives.
 	m.takeoverWait(ctx, "seed", "", active, vehicleID)
-	m.seedStart(ctx, vehicleID)
+	m.seedStart(ctx, vehicleID, active)
 
 	// Periodic REST refresh: Rivian's subscription only pushes fields
 	// that *change*, and it doesn't replay static fields (odometer,
@@ -5030,15 +5033,28 @@ func (m *StateMonitor) takeoverActive(ctx context.Context, vehicleID string) boo
 	return false
 }
 
-// seedRetries and seedRetryStep bound how long a seed our own limiter refused is asked again: each wait grows by a step and is at most
-// infoRetryMaxWait, which spreads the vehicles of a roll over the budget's refill (about 50 s in all).
-const seedRetries = 12
+// seedRetries, seedRetryStep and seedIdleDelay shape how a seed our own limiter refused is asked again: a few times, each after the wait the
+// limiter named plus a random part that grows by a step, so the vehicles of a roll do not all come back together. Idle vehicles wait longer,
+// which leaves the refilling budget to driving and charging ones first.
+const seedRetries = 5
 
-var seedRetryStep = newTunable(time.Second)
+var (
+	seedRetryStep = newTunable(time.Second)
+	seedIdleDelay = newTunable(3 * time.Second)
+)
+
+func seedWait(try int, named time.Duration, active bool) time.Duration {
+	d := min(max(named, 0)+rand.N(time.Duration(try)*seedRetryStep.Load()), infoRetryMaxWait)
+	if !active {
+		d += seedIdleDelay.Load()
+	}
+	return d
+}
 
 // seedStart is the REST seed of a start. A roll starts every vehicle at once and our own limiter turns some of them away for a few hundred
-// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them.
-func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string) {
+// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them. A refused call never reaches
+// Rivian and nothing else is retried, so a takeover still costs Rivian at most one seed per vehicle. A pushed frame ends it.
+func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active bool) {
 	err := m.seedCache(ctx, vehicleID)
 	var rl *ErrRateLimited
 	if !errors.As(err, &rl) {
@@ -5047,12 +5063,15 @@ func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string) {
 	}
 	go func() {
 		for i := 1; i <= seedRetries && errors.As(err, &rl); i++ {
-			t := time.NewTimer(min(max(rl.RetryAfter, time.Duration(i)*seedRetryStep.Load()), infoRetryMaxWait))
+			t := time.NewTimer(seedWait(i, rl.RetryAfter, active))
 			select {
 			case <-ctx.Done():
 				t.Stop()
 				return
 			case <-t.C:
+			}
+			if !m.FirstFrameAt(vehicleID).IsZero() {
+				return
 			}
 			err = m.seedCache(ctx, vehicleID)
 		}
@@ -5099,9 +5118,20 @@ func (m *StateMonitor) seedCache(ctx context.Context, vehicleID string) error {
 	}
 	m.putCacheLocked(vehicleID, merged)
 	m.stamp[vehicleID] = m.clock()
+	if m.seedReadAt == nil {
+		m.seedReadAt = make(map[string]time.Time)
+	}
+	m.seedReadAt[vehicleID] = m.clock()
 	m.mu.Unlock()
 	m.record(ctx, vehicleID, prev, merged)
 	return nil
+}
+
+// SeedReadAt is when this ownership's REST seed for the vehicle was read, or the zero time.
+func (m *StateMonitor) SeedReadAt(vehicleID string) time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.seedReadAt[vehicleID]
 }
 
 // takeoverWait paces one Rivian call of a takeover. shareKey lets the calls of one Rivian session's shared socket count once. A call held up for
