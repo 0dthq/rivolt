@@ -73,6 +73,7 @@ import (
 	"github.com/apohor/rivolt/internal/launch"
 	"github.com/apohor/rivolt/internal/leaseguard"
 	"github.com/apohor/rivolt/internal/leases"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/leftopen"
 	"github.com/apohor/rivolt/internal/livekeys"
 	"github.com/apohor/rivolt/internal/logging"
@@ -1750,9 +1751,12 @@ func runServer() {
 					if flagsStore != nil && flagsStore.DCFCAutoNetwork().Enabled(uid.String()) {
 						if e, ok := networkConfirmFor(c); ok {
 							pending := 0
-							if cs := chargesFactory.For(uid); cs != nil {
+							if st := settingsFactory.For(uid); st != nil && pgPool != nil {
 								pctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-								pending, _, _ = cs.NetworkToConfirm(pctx)
+								if cfg, err := api.LedgerConfig(pctx, st); err == nil {
+									cfg.Billed = flagsStore.RivianReceipts().Enabled(uid.String()) && settingsFactory.RivianReceiptsOptIn(pctx, uid)
+									pending, _, _ = ledger.CountToConfirm(pctx, pgPool, uid, cfg)
+								}
 								cancel()
 							}
 							cctx, ccancel := context.WithTimeout(context.Background(), 3*time.Second)

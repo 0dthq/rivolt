@@ -1,0 +1,1 @@
+- Every estimated charge can now be confirmed, a stop of two charges confirms in one tap, and "est." goes once the price is settled.

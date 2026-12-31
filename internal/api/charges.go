@@ -328,17 +328,11 @@ func handleUndoApplyRate(store networkRateApplier) http.HandlerFunc {
 // DCFC rate table is USD; same as the close-time pricer).
 const networkCurrency = "USD"
 
-// chargeStaleAfter is how long an open-looking live row may go without a
-// sample before it counts as ended. Same rule as the web's isActiveCharge:
-// a row left open by a crash must stay editable.
-const chargeStaleAfter = 30 * time.Minute
-
 // chargeInProgress reports whether c is a live session still being
 // recorded: an open final_state, from the live recorder, whose last
 // update is recent.
 func chargeInProgress(c charges.Charge, now time.Time) bool {
-	return charges.IsOpenLiveFinalState(c.FinalState) && c.Source == "live" &&
-		now.Sub(c.EndedAt) <= chargeStaleAfter
+	return charges.InProgress(c.FinalState, c.Source, c.EndedAt, now)
 }
 
 func patchChargePricing(store chargePricer, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
@@ -487,6 +481,10 @@ func handleConfirmChargeNetwork(store networkConfirmer, settingsStore *settings.
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
+		if n == 0 && chargeInProgress(*c, time.Now()) {
+			http.Error(w, "charge still in progress", http.StatusConflict)
+			return
+		}
 		if n == 0 && c.NetworkState != "confirmed" {
 			http.Error(w, "no auto-detected network estimate to confirm", http.StatusConflict)
 			return
@@ -524,7 +522,7 @@ func handleUnconfirmChargeNetwork(store networkUnconfirmer, settingsStore *setti
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		if n == 0 && !isOpenNetworkState(c.NetworkState) {
+		if n == 0 && !isOpenNetworkState(dcfcrates.ShownState(c.NetworkState, c.CostSource)) {
 			http.Error(w, "no confirmed network estimate to undo", http.StatusConflict)
 			return
 		}
@@ -630,8 +628,8 @@ func decorateCharge(c charges.Charge, cfg settings.ChargingConfig, home rivian.H
 	// ledger's classification.
 	c.EstimateMonth, c.EstimateURL = charges.CleanEstimate(c.EstimateMonth, c.EstimateURL)
 	resp := chargeResponse{Charge: c, NetworkEvidenceOut: json.RawMessage("null"), PlaceAuto: rivian.PlaceOf(c.Lat, c.Lon, home)}
-	if c.NetworkState != "" {
-		st := c.NetworkState
+	// Nothing to confirm while it is still being recorded.
+	if st := dcfcrates.ShownState(c.NetworkState, c.CostSource); st != "" && !chargeInProgress(c, time.Now()) {
 		resp.NetworkStateOut = &st
 		resp.NetworkConfidenceOut = c.NetworkConfidence
 		if len(c.NetworkEvidence) > 0 {

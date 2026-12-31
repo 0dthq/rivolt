@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/histwin"
 )
 
@@ -224,7 +225,7 @@ func networkStateCols(have bool) string {
 // for verification, across all time and vehicles: open is both open
 // states, attention only needs_confirmation. Zero on a database
 // without migration 0051.
-func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, attention int, err error) {
+func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID, cfg Config) (open, attention int, err error) {
 	var have bool
 	if err := d.QueryRowContext(ctx, networkStateColumnsSQL).Scan(&have); err != nil || !have {
 		return 0, 0, err
@@ -235,9 +236,11 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 		since = &t
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT network_state, energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, '')
+		SELECT COALESCE(network_state, 'estimated'), energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, ''),
+		       receipt_cost::float8, COALESCE(receipt_currency, '')
 		FROM charges
-		WHERE user_id = $1 AND network_state IN ('estimated', 'needs_confirmation')
+		WHERE user_id = $1 AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
+		  AND `+charges.NotInProgressSQL+`
 		  AND ($2::timestamptz IS NULL OR started_at >= $2::timestamptz)`,
 		userID, since)
 	if err != nil {
@@ -246,11 +249,19 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 	defer rows.Close()
 	for rows.Next() {
 		var state, source, final string
-		var kwh, startSoC, endSoC, cost sql.NullFloat64
-		if err := rows.Scan(&state, &kwh, &startSoC, &endSoC, &cost, &source, &final); err != nil {
+		var billedCur string
+		var kwh, startSoC, endSoC, cost, billed sql.NullFloat64
+		if err := rows.Scan(&state, &kwh, &startSoC, &endSoC, &cost, &source, &final, &billed, &billedCur); err != nil {
 			return 0, 0, err
 		}
-		c := Charge{FinalState: final}
+		c := Charge{FinalState: final, BilledCurrency: billedCur}
+		if billed.Valid {
+			c.BilledCost = &billed.Float64
+		}
+		// Rivian billed it: the list shows it as paid, with nothing to confirm.
+		if _, ok := billedCost(c, cfg); ok {
+			continue
+		}
 		if kwh.Valid {
 			c.EnergyKWh = &kwh.Float64
 		}
