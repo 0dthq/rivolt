@@ -851,6 +851,26 @@ func (r *MonitorRegistry) FirstFrameAt(vehicleID string) time.Time {
 	return first
 }
 
+// SeedReadAt is the earliest REST seed read for the vehicle among the monitors, or the zero time (see StateMonitor.SeedReadAt).
+func (r *MonitorRegistry) SeedReadAt(vehicleID string) time.Time {
+	r.mu.RLock()
+	mons := make([]*StateMonitor, 0, len(r.monitors))
+	for _, e := range r.monitors {
+		mons = append(mons, e.monitor)
+	}
+	r.mu.RUnlock()
+	var first time.Time
+	for _, m := range mons {
+		if m == nil {
+			continue
+		}
+		if at := m.SeedReadAt(vehicleID); !at.IsZero() && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
+}
+
 // authParkedGrace is how long a run may wait for its client to sign in before it stops counting as streaming (one reconcile pass is 5 s,
 // plus the jitter): the lease heal and the unstreamed gauge then see it.
 const authParkedGrace = 10 * time.Second

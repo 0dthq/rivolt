@@ -2585,6 +2585,7 @@ func runServer() {
 				}
 				appMetrics.LeaseAcquireToFrame.WithLabelValues(state).Observe(seconds)
 			})
+			coord.SetSeedObserver(monitorRegistry.SeedReadAt)
 			coord.SetHandoffObserver(monitorRegistry.SessionKind,
 				func(reason string, wait time.Duration, hasWait bool) {
 					appMetrics.RolloutHandoffsTotal.WithLabelValues(reason).Inc()
