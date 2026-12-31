@@ -42,6 +42,15 @@ extension MoneyShareCard {
         return MoneyShareCard(eyebrow: "Trip", title: title, subtitle: d.startedAt.formatted(f), stats: stats, notes: [], routeSegments: routeSegments)
     }
 
+    /// Why a drive has no map to add, by what the server answered (409 no route, 422 too short); nil when the read just failed.
+    static func noMapReason(_ error: Error) -> String? {
+        switch error {
+        case APIError.server(409, _, _): return "This drive has no route to draw."
+        case APIError.server(422, _, _): return "This drive is too short for a map. The start and end are hidden, and too little is left."
+        default: return nil
+        }
+    }
+
     static func milestone(_ m: Milestone, calendar: Calendar) -> MoneyShareCard {
         var f = Date.FormatStyle(timeZone: calendar.timeZone).month(.wide).year()
         f.calendar = calendar
@@ -66,6 +75,8 @@ struct ShareCardSheet: View {
     var costHint: String?
     /// The map toggle's hint, or nil when there is no route to draw (then no toggle).
     var mapHint: String?
+    /// Why there is no map to add, said where the toggle would be.
+    var mapNote: String?
     let build: (_ includeCost: Bool, _ includeMap: Bool) -> MoneyShareCard
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var state
@@ -115,6 +126,10 @@ struct ShareCardSheet: View {
                             }
                         }
                         .tint(Theme.accentButton)
+                    }
+                    if mapHint == nil, let mapNote {
+                        Text(mapNote).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("share-no-map")
                     }
                     if mapUnavailable, includeMap {
                         Text("Map unavailable. The card shows the route as a line.").themeText(.subline, color: Theme.textTertiary)

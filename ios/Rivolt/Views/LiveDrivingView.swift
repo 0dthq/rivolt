@@ -95,6 +95,8 @@ struct LiveDrivingView: View {
     let state: VehicleState
     let liveDrive: LiveDrive?
     let destination: LiveDestination?
+    /// The truck is out of signal since then: drawn up to there, and no arrival or next stop is promised.
+    var lostAt: Date? = nil
 
     @Environment(\.tabActive) private var tabActive
     @Environment(\.scenePhase) private var scenePhase
@@ -106,12 +108,12 @@ struct LiveDrivingView: View {
     static let limit = 2000
 
     private var metric: Bool { NowFormat.usesMetric }
-    private var samples: [DriveSample] { rowsStart == liveDrive?.startedAt ? rows : [] }
+    private var samples: [DriveSample] { rowsStart == liveDrive?.startedAt ? LostContact.upToLastSeen(rows, until: lostAt) : [] }
 
     var body: some View {
         let trail = LiveDrivingLogic.trail(samples, truck: state.coordinate)
-        let arrival = LiveDrivingLogic.arrival(destination?.arrival)
-        let stop = LiveDrivingLogic.nextStop(destination?.nextStop, metric: metric)
+        let arrival = lostAt == nil ? LiveDrivingLogic.arrival(destination?.arrival) : nil
+        let stop = lostAt == nil ? LiveDrivingLogic.nextStop(destination?.nextStop, metric: metric) : nil
         let climb = LiveDrivingLogic.climb(samples, metric: metric)
         let pieces = LiveDrivingLogic.pieces(liveDrive, metric: metric)
         let low = LiveStillLogic.tireWarnings(state)

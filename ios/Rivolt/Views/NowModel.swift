@@ -1,5 +1,41 @@
 import Foundation
 
+/// A truck out of signal in the middle of a drive, by the web's rule (`driveLostSinceMs`): a drive with no new position for ten minutes was
+/// last seen then. The frame's own time cannot tell, since Rivian's cloud re-sends the last one under a new time.
+enum LostContact {
+    static let seconds: TimeInterval = 600
+    /// A sample stored this soon after the last position is that reading itself.
+    private static let arrivalSlack: TimeInterval = 30
+
+    /// When a truck that reads as driving was last heard from: its newest position's time, the frame's own when it has none (Go's zero time is
+    /// none). Nil while that is ten minutes old or less.
+    static func since(at: Date?, fixes: [Date?], now: Date) -> Date? {
+        guard let seen = fixes.compactMap({ $0 }).filter({ $0.timeIntervalSince1970 > 0 }).max() ?? at,
+              now.timeIntervalSince(seen) > seconds else { return nil }
+        return seen
+    }
+
+    /// "2:31 AM" today, with the weekday or the date before it otherwise.
+    static func when(_ date: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let time = date.formatted(style.hour().minute())
+        if calendar.isDate(date, inSameDayAs: now) { return time }
+        style = now.timeIntervalSince(date) < 6 * 86_400 ? style.weekday(.abbreviated) : style.month(.abbreviated).day()
+        return "\(date.formatted(style)) \(time)"
+    }
+
+    /// The drive's samples up to where it was last seen: what was stored later is the same snapshot again, not the drive.
+    static func upToLastSeen(_ rows: [DriveSample], until: Date?) -> [DriveSample] {
+        guard let until else { return rows }
+        return rows.compactMap { row in
+            if row.at > until.addingTimeInterval(arrivalSlack) { return nil }
+            guard row.at > until else { return row }
+            return DriveSample(at: until, lat: row.lat, lon: row.lon, speedMph: row.speedMph, shiftState: row.shiftState, locationFixAt: row.locationFixAt,
+                               batteryLevelPct: row.batteryLevelPct, altitudeM: row.altitudeM, driveMode: row.driveMode, odometerMi: row.odometerMi)
+        }
+    }
+}
+
 /// What the Now card says, worked out from `/state` and `/now` without any
 /// view code, so it can be unit-tested. Read-only: nothing here acts on the
 /// truck.
@@ -28,6 +64,8 @@ struct NowSummary: Equatable {
     let chargeAddedPct: Double?
     let chargePeakKw: Double?
     let lastSeen: Date?
+    /// Set when a drive has had no new position for a while (`LostContact`); `lastSeen` is then that time.
+    let lostSince: Date?
     let freshness: Freshness
     let outsideTempC: Double?
     /// The pack size, when the truck reports it.
@@ -53,6 +91,10 @@ struct NowSummary: Equatable {
     /// Set by the screen when the numbers are older than its last read of the server, so "Offline" would be our cache
     /// speaking, not the truck: the presence reads stale until the server has been asked again (see `NowFreshness`).
     var holdOffline = false
+    /// What the screens say "Last seen driving" about; never from cached numbers that are about to be asked for again.
+    var lastSeenDriving: Date? { holdOffline ? nil : lostSince }
+    /// Whether Live still shows the drive in progress and its destination.
+    var keepsDriveReads: Bool { freshness != .stale || lostSince != nil }
     /// Cabin temperature, preconditioning, pet mode and climate hold as the newest frame reports them.
     let comfort: NowComfort?
     let update: OtaStep?
@@ -86,10 +128,13 @@ struct NowSummary: Equatable {
         var update: OtaStep?
         var timeToEndMins: Double?
         var timeToEndValidity: String?
+        /// When the truck took its last position; nil where the caller does not decode it.
+        var locationFixAt: Date?
 
         init(socPct: Double?, rangeKm: Double?, chargeTargetPct: Double?, gear: String?, powerState: String?,
              chargerState: String?, chargerPowerKw: Double?, at: Date?, packKwh: Double? = nil, speedKph: Double? = nil,
-             comfort: NowComfort? = nil, update: OtaStep? = nil, timeToEndMins: Double? = nil, timeToEndValidity: String? = nil) {
+             comfort: NowComfort? = nil, update: OtaStep? = nil, timeToEndMins: Double? = nil, timeToEndValidity: String? = nil,
+             locationFixAt: Date? = nil) {
             self.socPct = socPct
             self.rangeKm = rangeKm
             self.chargeTargetPct = chargeTargetPct
@@ -104,6 +149,7 @@ struct NowSummary: Equatable {
             self.update = update
             self.timeToEndMins = timeToEndMins
             self.timeToEndValidity = timeToEndValidity
+            self.locationFixAt = locationFixAt
         }
 
         init(_ s: VehicleState) {
@@ -111,7 +157,8 @@ struct NowSummary: Equatable {
                       gear: s.gear, powerState: s.powerState, chargerState: s.chargerState,
                       chargerPowerKw: s.chargerPowerKw, at: s.at, packKwh: s.batteryCapacityKwh, speedKph: s.speedKph,
                       comfort: NowComfort(cabinTempC: s.cabinTempC, preconditioning: s.cabinPreconditioningStatus, petMode: s.petModeStatus, cabinHold: s.cabinHoldStatus),
-                      update: OtaStep(s), timeToEndMins: s.timeToEndMins, timeToEndValidity: s.chargingTimeEstimationValidity)
+                      update: OtaStep(s), timeToEndMins: s.timeToEndMins, timeToEndValidity: s.chargingTimeEstimationValidity,
+                      locationFixAt: s.locationFixAt)
         }
     }
 
@@ -138,7 +185,9 @@ struct NowSummary: Equatable {
         }
         chargePeakKw = now?.charge?.peakKw
 
-        lastSeen = [now?.at, input?.at].compactMap { $0 }.max()
+        let frameAt = [now?.at, input?.at].compactMap { $0 }.max()
+        lostSince = kind == .driving ? LostContact.since(at: frameAt, fixes: [input?.locationFixAt, now?.locationFixAt], now: clock) : nil
+        lastSeen = lostSince ?? frameAt
         ageSec = lastSeen.map { max(0, clock.timeIntervalSince($0)) }
         if let start = now?.socAtStateStart, let soc = input?.socPct, [.parked, .plugged, .asleep].contains(kind) {
             socChangeSinceState = soc - start
@@ -180,7 +229,8 @@ struct NowSummary: Equatable {
     /// The ages, in seconds, past which the newest frame reads stale and then offline, for what the truck is doing.
     var limits: (stale: TimeInterval, offline: TimeInterval) {
         switch kind == .plugged ? (sleeping ? NowSnapshot.State.asleep : .parked) : kind {
-        case .driving: return (30, 180)
+        // A drive is offline by `LostContact` alone.
+        case .driving: return (30, .infinity)
         case .charging: return (120, 600)
         case .asleep: return (1800, 2700)
         default: return (120, 900)
@@ -189,6 +239,7 @@ struct NowSummary: Equatable {
 
     var presence: Presence {
         guard let age = ageSec else { return holdOffline ? .stale : .offline }
+        if lostSince != nil { return holdOffline ? .stale : .offline }
         let limits = self.limits
         if age > limits.offline { return holdOffline ? .stale : .offline }
         return age > limits.stale ? .stale : .live

@@ -22,6 +22,8 @@ struct ActivityDetailView: View {
     @State private var sharing: ActivityDrive?
     /// The trimmed route for the share sheet's map, kept with the drive it belongs to (this screen is reused across drives).
     @State private var postcard: (id: String, segments: [String])?
+    /// The drive whose share card has no map, and why.
+    @State private var noMap: (id: String, why: String)?
     /// The moment the timeline's cursor is on (drag or a moment button): the route map shows where the truck was, with the readout.
     @State private var scrub: Date?
 
@@ -107,7 +109,8 @@ struct ActivityDetailView: View {
             let segments = postcard?.id == d.id ? postcard?.segments ?? [] : []
             ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "trip", date: d.startedAt, calendar: calendar),
                            costHint: (d.estimatedCost ?? 0) > 0 ? "Adds the estimated charging cost." : nil,
-                           mapHint: segments.isEmpty ? nil : "Adds a map of the area you drove through, without place names. The start and end are cut off, and so is the area around your saved home.") { cost, map in
+                           mapHint: segments.isEmpty ? nil : "Adds a map of the area you drove through, without place names. The start and end are cut off, and so is the area around your saved home.",
+                           mapNote: noMap?.id == d.id ? noMap?.why : nil) { cost, map in
                 MoneyShareCard.trip(d, includeCost: cost, routeSegments: map ? segments : [], calendar: calendar)
             }
             .followsAppearance()
@@ -163,12 +166,18 @@ struct ActivityDetailView: View {
         }
     }
 
-    /// The share sheet's map (design-preview key `share_map`): fetched when the sheet opens. A drive with no usable route, or a
-    /// failed call, simply has no toggle.
+    /// The share sheet's map (design-preview key `share_map`): fetched when the sheet opens. A drive with no usable route has no toggle
+    /// and says why; after a failed call there is just no toggle.
     private func loadPostcard(for d: ActivityDrive) async {
         postcard = nil
+        noMap = nil
         guard state.designPreview.contains("share_map") else { return }
-        guard let p = try? await state.client.drivePostcard(id: d.id), !p.route.segments.isEmpty else { return }
-        postcard = (d.id, p.route.segments)
+        do {
+            let p = try await state.client.drivePostcard(id: d.id)
+            guard !p.route.segments.isEmpty else { return }
+            postcard = (d.id, p.route.segments)
+        } catch {
+            noMap = MoneyShareCard.noMapReason(error).map { (d.id, $0) }
+        }
     }
 }

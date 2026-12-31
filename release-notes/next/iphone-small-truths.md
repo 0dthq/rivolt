@@ -1,0 +1,1 @@
+- iPhone: a truck that goes out of signal in the middle of a drive now reads "Last seen driving" with the time, on Now and Live; a drive too short for a map says why when you share it; the alarm reads Off or Sounding.
