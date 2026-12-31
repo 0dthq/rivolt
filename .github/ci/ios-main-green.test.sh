@@ -52,6 +52,16 @@ case_() { # name sha want-exit want-text runs...   (main's runs and the PRs' run
   if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
 }
 none="No full iOS run"
+own_() { # name sha want-exit want-text runs...   (manual runs listed under one commit, on any branch; main has none)
+  local name=$1 sha=$2 want=$3 text=$4; shift 4
+  local IFS=,; echo '{"workflow_runs":[]}' >"$t/none.json"; printf '{"workflow_runs":[%s]}' "$*" >"$t/own.json"
+  out=$(MAIN_REF=main RUNS_JSON="$t/none.json" PR_RUNS_JSON="$t/none.json" SHA_RUNS_JSON="$t/own.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" "$sha" 2>&1); code=$?
+  if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
+}
+own_ "a manual run on the tagged commit itself, on a release branch, passes" "$u" 0 "runs/4" "$(run 4 "$u" workflow_dispatch completed success)"
+own_ "a manual run on another commit with the same ios/ tree does not count" "$p" 1 "$none" "$(run 4 "$u" workflow_dispatch completed success)"
+own_ "a PR or push run listed under the commit does not count this way" "$u" 1 "$none" "$(run 4 "$u" pull_request completed success)" "$(run 5 "$u" push completed success)"
+own_ "a red manual run on the commit fails and is named" "$u" 1 "runs/2 (failure)" "$(run 2 "$u" workflow_dispatch completed failure)"
 case_ "green run of the same commit passes" "$c1" 0 "runs/1" "$(run 1 "$c1" push completed success)"
 case_ "green run of an earlier commit with the same ios/ tree passes" "$c2" 0 "runs/1" "$(run 1 "$c1" push completed success)"
 case_ "a manual run on main counts" "$c1" 0 "runs/4" "$(run 4 "$c1" workflow_dispatch completed success)"
