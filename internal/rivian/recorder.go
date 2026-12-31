@@ -746,6 +746,9 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// on the now-warm tile gets a real altitude. We never block
 		// the WS hot path on a network round trip.
 		s.AltitudeM = storedAltitude(m.elevation, curr)
+		if m.elevation != nil {
+			noteMovingAltitude(s)
+		}
 		// Tire pressure: persist the minimum of the four corners
 		// (in bar). Drop zeros — the gateway emits 0 when the
 		// TPMS sensor hasn't been polled recently or after a
@@ -2860,6 +2863,28 @@ func (m *StateMonitor) seedGearOnly(curr *State, s *liveSessions) bool {
 			"vehicle", shortVehicle(curr.VehicleID), "gear", curr.Gear)
 	}
 	return true
+}
+
+// AltitudeResults are the label values of the moving-sample altitude counter.
+var AltitudeResults = []string{"present", "missing"}
+
+// altitudeObserver counts moving samples by whether they got an altitude. Set at startup by SetAltitudeObserver; nil counts nothing.
+var altitudeObserver atomic.Pointer[func(result string)]
+
+// SetAltitudeObserver wires that counter (rivolt_recorder_moving_samples_total{altitude}).
+func SetAltitudeObserver(f func(result string)) { altitudeObserver.Store(&f) }
+
+// noteMovingAltitude counts a sample taken while moving: a parked truck's missing altitude draws no graph.
+func noteMovingAltitude(s samples.Sample) {
+	f := altitudeObserver.Load()
+	if f == nil || *f == nil || s.SpeedMph <= 0 || (s.Lat == 0 && s.Lon == 0) {
+		return
+	}
+	if s.AltitudeM == nil {
+		(*f)("missing")
+		return
+	}
+	(*f)("present")
 }
 
 // storedAltitude is the altitude a sample keeps: the terrain lookup's, or a simulated drive's own where the lookup has none. A truck's own
