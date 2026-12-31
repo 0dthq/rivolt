@@ -77,7 +77,7 @@ export function EnergySplit({ session }: { session: LiveSession }) {
   const elsewhere = parts.reduce((sum, p) => (p.name === "Battery" ? sum : sum + p.kwh), 0);
   if (!parts.some((p) => p.name === "Battery") || elsewhere < total * MIN_ELSEWHERE) return null;
   return (
-    <div data-testid="now-energy-split" className="mt-2">
+    <div data-testid="now-energy-split" className="mt-3">
       <p className="ui-label mb-1">Where the energy went</p>
       <div aria-hidden className="flex h-2 gap-px overflow-hidden rounded-full">
         {parts.map((p) => (
