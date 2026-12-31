@@ -335,7 +335,7 @@ func clusterPlace(c analytics.ClusterLabel) string {
 func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		since, until, vehicleID, ok := chartWindow(w, r)
+		since, until, vehicleID, ok := periodWindow(w, r)
 		if !ok {
 			return
 		}

@@ -9,9 +9,13 @@ import (
 	"github.com/apohor/rivolt/internal/histwin"
 )
 
-// maxChartWindow is the widest span a period may cover: far past any truck's history, so "All time" (the app asks from 2020)
-// is answered. The rows of one answer are bounded by the queries, not by the span.
-const maxChartWindow = 100 * 366 * 24 * time.Hour
+// maxChartWindow is the widest span one /api/chart-points answer covers. It stays short while app versions that freeze
+// drawing years of days are in use.
+const maxChartWindow = 400 * 24 * time.Hour
+
+// maxPeriodWindow is the widest span of the routes that answer rows or sums: far past any truck's history, so "All time" (the
+// app asks from 2020) is answered. Their rows are bounded by the queries, not by the span.
+const maxPeriodWindow = 100 * 366 * 24 * time.Hour
 
 // handleChartPoints: GET /api/chart-points?since=RFC3339&until=RFC3339&vehicle_id=...
 // returns what the iPhone's Home charts plot, as two compact lists, oldest first:
@@ -28,6 +32,15 @@ const maxChartWindow = 100 * 366 * 24 * time.Hour
 // they start in [since, until): the end is exclusive, like the web's period filter.
 // Writes a 400 and returns false for anything else.
 func chartWindow(w http.ResponseWriter, r *http.Request) (since, until time.Time, vehicleID string, ok bool) {
+	return windowWithin(w, r, maxChartWindow, "the window must be between 0 and 400 days")
+}
+
+// periodWindow is chartWindow for the routes that answer any period.
+func periodWindow(w http.ResponseWriter, r *http.Request) (since, until time.Time, vehicleID string, ok bool) {
+	return windowWithin(w, r, maxPeriodWindow, "the window must not end before it starts, or span more than a century")
+}
+
+func windowWithin(w http.ResponseWriter, r *http.Request, widest time.Duration, refusal string) (since, until time.Time, vehicleID string, ok bool) {
 	vehicleID, ok = vehicleFilter(w, r)
 	if !ok {
 		return
@@ -44,8 +57,8 @@ func chartWindow(w http.ResponseWriter, r *http.Request) (since, until time.Time
 			*dst = t
 		}
 	}
-	if until.Before(since) || until.Sub(since) > maxChartWindow {
-		http.Error(w, "the window must not end before it starts, or span more than a century", http.StatusBadRequest)
+	if until.Before(since) || until.Sub(since) > widest {
+		http.Error(w, refusal, http.StatusBadRequest)
 		return since, until, "", false
 	}
 	// A free account's window: the requested range is clamped to it, whatever the client asked for.
