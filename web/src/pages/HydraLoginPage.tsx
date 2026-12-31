@@ -46,7 +46,6 @@ export default function HydraLoginPage() {
 
   const [meta, setMeta] = useState<LoginMeta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
-  const [refused, setRefused] = useState(true); // the server knows no such sign-in (any more); false: it did not answer
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -87,7 +86,6 @@ export default function HydraLoginPage() {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setRefused(e instanceof ApiError && e.status < 500);
         if (e instanceof ApiError) {
           setMetaError(`Login challenge could not be loaded (${e.status}).`);
         } else {
@@ -165,9 +163,7 @@ export default function HydraLoginPage() {
         {signupEnabled === true && <EmailChoice open="signin" />}
         <h1>Sign in to Rivolt</h1>
         {metaError ? (
-          <p role="alert" className="as-lead">
-            {refused ? "This sign-in has expired. Close this page and start again in the app." : "This page couldn't load. Check your connection, then close it and start again in the app."}
-          </p>
+          <p role="alert" className="as-lead">This sign-in couldn't be loaded. It may have expired. Close this page and start again in the app.</p>
         ) : !ready ? (
           <AppLoading>Loading…</AppLoading>
         ) : (

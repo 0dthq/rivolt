@@ -151,17 +151,17 @@ describe("the email form across a restart or reload", () => {
     }
   });
 
-  it("in the app's sheet, only a sign-in the server refuses has expired; a lost connection or a server error is named as that", async () => {
+  it("in the app's sheet, a sign-in that cannot be loaded says it may have expired: the server answers 502 for that and for its own trouble", async () => {
     window.sessionStorage.setItem("rivolt.signin.app", "1");
-    for (const [status, words] of [[410, /This sign-in has expired/], [502, /This page couldn't load/], [0, /This page couldn't load/]] as const) {
-      stubFetchRoutes({ "/api/config": { body: {} }, "/api/auth/hydra/login": { status: status || 500, body: { error: "x" } } });
-      if (!status) vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    for (const offline of [false, true]) {
+      stubFetchRoutes({ "/api/config": { body: {} }, "/api/auth/hydra/login": { status: 502, body: "login challenge unavailable" } });
+      if (offline) vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
       render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <MemoryRouter initialEntries={["/auth/hydra/login?login_challenge=c1"]}><HydraLoginPage /></MemoryRouter>
         </QueryClientProvider>,
       );
-      expect((await screen.findByRole("alert")).textContent, String(status)).toMatch(words);
+      expect((await screen.findByRole("alert")).textContent).toBe("This sign-in couldn't be loaded. It may have expired. Close this page and start again in the app.");
       cleanup();
     }
   });
