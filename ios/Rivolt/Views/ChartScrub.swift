@@ -43,3 +43,8 @@ struct ChartScrub: UIViewRepresentable {
         }
     }
 }
+
+extension EnvironmentValues {
+    /// Whether charts take touches. Off for a picture rendered off screen: the renderer cannot draw a UIKit view and puts a sign in its place.
+    @Entry var chartScrubs = true
+}

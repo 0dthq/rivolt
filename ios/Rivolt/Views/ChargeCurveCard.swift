@@ -40,6 +40,7 @@ struct ChargeCurveView: View {
     /// The chart alone, without the chips and the touch readout (the Live page).
     var plain = false
 
+    @Environment(\.chartScrubs) private var scrubs
     @State private var showBattery = true
     @State private var showPower = true
     @State private var showPack: Bool
@@ -171,9 +172,11 @@ struct ChargeCurveView: View {
         // Not `chartXSelection`: it takes every drag that starts on the chart, a swipe meant for the page included (`ChartScrub`).
         .chartOverlay { proxy in
             GeometryReader { geo in
-                ChartScrub { x in
-                    guard let x, let plot = proxy.plotFrame else { cursor = nil; return }
-                    cursor = proxy.value(atX: x - geo[plot].minX, as: Date.self).map { min(max($0, first), last) }
+                if scrubs {
+                    ChartScrub { x in
+                        guard let x, let plot = proxy.plotFrame else { cursor = nil; return }
+                        cursor = proxy.value(atX: x - geo[plot].minX, as: Date.self).map { min(max($0, first), last) }
+                    }
                 }
             }
         }

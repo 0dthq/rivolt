@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import Rivolt
 
@@ -40,13 +41,28 @@ final class ChargeCurveSnapshotTests: XCTestCase {
         return (out, start.addingTimeInterval(18_000))
     }
 
+    /// How much of the picture is the yellow of `ImageRenderer`'s "cannot draw this" sign.
+    private func placeholderShare(_ image: UIImage) throws -> Double {
+        let cg = try XCTUnwrap(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        try pixels.withUnsafeMutableBytes { raw in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        var yellow = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) where pixels[i] > 230 && pixels[i + 1] > 180 && pixels[i + 2] < 60 { yellow += 1 }
+        return Double(yellow) / Double(cg.width * cg.height)
+    }
+
     private func render(_ name: String, _ content: some View) throws {
         Theme.registerFonts()
         for scheme in [ColorScheme.light, .dark] {
-            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
+            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             let png = try XCTUnwrap(image.testPNG())
+            XCTAssertLessThan(try placeholderShare(image), 0.05, "\(name): a view the renderer cannot draw stands where the curve should")
             let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

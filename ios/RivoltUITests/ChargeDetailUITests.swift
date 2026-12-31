@@ -88,7 +88,6 @@ final class ChargeDetailUITests: XCTestCase {
         let before = chart.frame.minY
         let from = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -250)), withVelocity: .default, thenHoldForDuration: 0.2)
-        print("CHART-DRAG before=\(before) after=\(chart.frame.minY) height=\(chart.frame.height) screen=\(app.frame.height)")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "after-swipe"; shot.lifetime = .keepAlways; add(shot)
         XCTAssertLessThan(chart.frame.minY, before - 100, "the page moved with the finger")
     }
