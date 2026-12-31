@@ -12,7 +12,7 @@ import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth"
 import { isOn } from "../lib/comfort";
 import { cellsText, chargerWarning, ChargerWarning, closureLine, EnergySplit } from "./LiveFacts";
 import {
-  chargingFieldsVisible, formatAlarm, formatBoolish, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
+  chargingFieldsVisible, formatAlarm, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
@@ -81,7 +81,6 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
         { k: "Charge limit", v: charging == null && s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
         { k: "Plug", v: charging == null && s.charger_status && (isPluggedIn(s) ? "Connected" : "Not connected") },
         { k: "Charge port", v: charging == null && s.charge_port_state && formatOpenClosed(s.charge_port_state) },
-        { k: "Remote charging", v: formatBoolish(s.remote_charging_available) },
         { k: "Charger", v: charging == null && (!s.charger_status || isPluggedIn(s)) && (s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state)) },
         { k: fieldLabel(vehicle, "charge_time_remaining", "Time to full"), v: charging == null && s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins) },
         {

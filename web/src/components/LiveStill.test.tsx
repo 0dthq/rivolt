@@ -173,6 +173,11 @@ describe("the Live page while parked", () => {
     expect(document.body.textContent).not.toContain("Alarm");
   });
 
+  it("has no Remote charging row: it says only whether a start could be sent this moment, and Rivolt sends none", () => {
+    show({ remote_charging_available: "true", cabin_temp_c: 20 });
+    expect(document.body.textContent).not.toContain("Remote charging");
+  });
+
   it("names a tire Rivian flags that sends no pressure", () => {
     show({ tire_pressure_status_rr: "warning_puncture" } as Partial<VehicleState>);
     expect(screen.getByTestId("live-problems").textContent).toBe("Rear right tire low");
