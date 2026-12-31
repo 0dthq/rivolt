@@ -3,6 +3,7 @@ package rivian
 import (
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // ClosureSet names closure fields of a State. State.ClosuresUnreported holds the ones the truck never reported: for those, the "closed" booleans
@@ -117,4 +118,30 @@ func mergeClosures(out, next *State) {
 	take(closureLiftgate, &out.LiftgateClosed, next.LiftgateClosed)
 	take(closureTailgate, &out.TailgateClosed, next.TailgateClosed)
 	take(closureTonneau, &out.TonneauClosed, next.TonneauClosed)
+}
+
+// closuresSettle is how long after a truck's first state its unreported closures are logged: the other feeds fill some in.
+const closuresSettle = 10 * time.Minute
+
+// logUnreportedClosuresLocked says once per truck and pod start which closures its model never reports: the model and the field names, nothing
+// that names the truck or its owner, no values. Live monitors only (a replay reports none at all). Caller holds mu.
+func (m *StateMonitor) logUnreportedClosuresLocked(vehicleID string, st *State) {
+	if !m.parallaxDriveDynamics || st == nil {
+		return
+	}
+	v := m.vehicleInfo[vehicleID]
+	if v == nil || v.Model == "" {
+		return
+	}
+	due, seen := m.closuresLogAt[vehicleID]
+	switch {
+	case !seen:
+		if m.closuresLogAt == nil {
+			m.closuresLogAt = map[string]time.Time{}
+		}
+		m.closuresLogAt[vehicleID] = m.clock().Add(closuresSettle)
+	case !due.IsZero() && !m.clock().Before(due):
+		m.closuresLogAt[vehicleID] = time.Time{}
+		m.logger.Info("closures never reported", "model", v.Model, "fields", strings.Join(st.ClosuresUnreported.names(), ","))
+	}
 }

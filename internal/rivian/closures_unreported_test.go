@@ -1,8 +1,12 @@
 package rivian
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 )
 
 func wsState(t *testing.T, fields string) *State {
@@ -69,4 +73,38 @@ func fmtList(s []string) string {
 		out += v
 	}
 	return out + "]"
+}
+
+// One line per truck and pod start says which closures its model never reports: model and field names only, after the other feeds had time
+// to fill them in.
+func TestUnreportedClosuresAreLoggedOncePerTruck(t *testing.T) {
+	var buf bytes.Buffer
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	m := &StateMonitor{
+		cache:                 map[string]*State{},
+		vehicleInfo:           map[string]*Vehicle{"secret-truck": {Model: "R2"}},
+		logger:                slog.New(slog.NewTextHandler(&buf, nil)),
+		now:                   func() time.Time { return now },
+		parallaxDriveDynamics: true,
+	}
+	put := func(unreported ClosureSet) {
+		m.mu.Lock()
+		m.putCacheLocked("secret-truck", &State{ClosuresUnreported: unreported})
+		m.mu.Unlock()
+	}
+	put(allClosures)
+	if buf.Len() != 0 {
+		t.Fatalf("logged before the other feeds had a chance: %s", buf.String())
+	}
+	now = now.Add(11 * time.Minute)
+	put(closureTailgate | closureTonneau)
+	now = now.Add(time.Hour)
+	put(closureTailgate | closureTonneau)
+	got := buf.String()
+	if strings.Count(got, "closures never reported") != 1 || !strings.Contains(got, "model=R2") || !strings.Contains(got, `fields=tailgate,tonneau`) {
+		t.Errorf("want one line with the model and the two fields, got:\n%s", got)
+	}
+	if strings.Contains(got, "secret-truck") {
+		t.Errorf("the line names the truck:\n%s", got)
+	}
 }

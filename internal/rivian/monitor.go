@@ -84,7 +84,9 @@ type StateMonitor struct {
 	// (our clock, like the action log's), which the sleep gate only
 	// sees on its next tick. Written by putCacheLocked; guarded by mu.
 	wokeAt map[string]time.Time
-	active map[string]context.CancelFunc
+	// closuresLogAt: when each vehicle's unreported closures are due to be logged; the zero time once logged. Guarded by mu.
+	closuresLogAt map[string]time.Time
+	active        map[string]context.CancelFunc
 	// activeCtx[vehicleID] is the context of the run goroutine that
 	// active[vehicleID] cancels, so a goroutine exiting after a quick
 	// release → re-acquire removes only its own entry, not its
@@ -4489,6 +4491,7 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 		m.wokeAt[vehicleID] = m.clock()
 	}
 	m.cache[vehicleID] = next
+	m.logUnreportedClosuresLocked(vehicleID, next)
 }
 
 // foldPeerGearAndPower fills the blank gear and power state of a freshly seeded state from the previous owner's published snapshot, when
