@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -205,12 +207,12 @@ func handlePatchChargePricing(store *charges.Store, settingsStore *settings.Stor
 	})
 }
 
-// handleApplyNetworkRate serves POST /api/charges/apply-rate {network_slug}:
-// the user's explicit "apply my rate to past sessions". Prices, at their own
-// rate for that network, only the past sessions that were estimated from a
-// typical public price or are still unpriced at that network (see
-// charges.Store.ApplyNetworkRate). 400 with no rate of theirs for the network
-// (a table rate is never applied); 200 {"priced": n, "network": "..."}.
+// handleApplyNetworkRate serves the user's own rate for one network over their past sessions:
+//   - GET /api/charges/apply-rate?network_slug=…: what a yes would change (charges.RatePreview, the rate and the network's name); nothing is written.
+//   - POST /api/charges/apply-rate {network_slug, token?, include_earlier?}: 200 {"priced","network","batch"}; 409 when the token no longer
+//     names the sessions shown. Without a token it prices the typical and unpriced ones, as app versions already out ask.
+//
+// 400 with no rate of theirs for the network (a table rate is never applied).
 func handleApplyNetworkRate(store *charges.Store, settingsStore *settings.Store) http.HandlerFunc {
 	if store == nil {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -229,20 +231,26 @@ func handleApplyNetworkRate(store *charges.Store, settingsStore *settings.Store)
 	})
 }
 
-// networkRateApplier is the slice of *charges.Store the handler uses.
+// networkRateApplier is the slice of *charges.Store the handlers use.
 type networkRateApplier interface {
-	ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64) (int64, error)
+	PreviewNetworkRate(ctx context.Context, slug, network string, pricePerKWh float64) (charges.RatePreview, error)
+	ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64, choice charges.RateChoice) (string, int64, error)
+	UndoNetworkRate(ctx context.Context, batch string) (int64, int64, error)
 }
 
 // applyRateRequest is the body of POST /api/charges/apply-rate.
 type applyRateRequest struct {
-	NetworkSlug string `json:"network_slug"`
+	NetworkSlug    string `json:"network_slug"`
+	Token          string `json:"token"`
+	IncludeEarlier bool   `json:"include_earlier"`
 }
 
 func applyNetworkRate(store networkRateApplier, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var b applyRateRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		if r.Method == http.MethodGet {
+			b.NetworkSlug = r.URL.Query().Get("network_slug")
+		} else if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
@@ -265,13 +273,54 @@ func applyNetworkRate(store networkRateApplier, overrides func(context.Context) 
 			http.Error(w, "unknown network or no rate for it", http.StatusBadRequest)
 			return
 		}
-		n, err := store.ApplyNetworkRate(r.Context(), slug, rr.DisplayName, networkCurrency, rr.UserRate)
+		if r.Method == http.MethodGet {
+			p, err := store.PreviewNetworkRate(r.Context(), slug, rr.DisplayName, rr.UserRate)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, struct {
+				Network string  `json:"network"`
+				Price   float64 `json:"price_per_kwh"`
+				charges.RatePreview
+			}{rr.DisplayName, rr.UserRate, p})
+			return
+		}
+		batch, n, err := store.ApplyNetworkRate(r.Context(), slug, rr.DisplayName, networkCurrency, rr.UserRate, charges.RateChoice{Token: b.Token, Earlier: b.IncludeEarlier})
+		if errors.Is(err, charges.ErrRateSetChanged) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		logSettingsWrite(r, "charges.apply_rate", "network_slug")
-		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName})
+		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName, "batch": batch})
+	}
+}
+
+// handleUndoApplyRate serves POST /api/charges/apply-rate/undo {batch}: 200 {"undone","left"}.
+func handleUndoApplyRate(store networkRateApplier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Batch string `json:"batch"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		if _, err := uuid.Parse(b.Batch); err != nil {
+			http.Error(w, "invalid batch", http.StatusBadRequest)
+			return
+		}
+		undone, left, err := store.UndoNetworkRate(r.Context(), b.Batch)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		logSettingsWrite(r, "charges.apply_rate_undo", "batch")
+		writeJSON(w, http.StatusOK, map[string]any{"undone": undone, "left": left})
 	}
 }
 

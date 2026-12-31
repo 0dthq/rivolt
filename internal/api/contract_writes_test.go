@@ -25,6 +25,7 @@ var appAllowedButNotYetSent = map[string]string{
 	"POST /api/push/apns/activity":        "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
 	"POST /api/push/apns/activity/end":    "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
 	"POST /api/push/apns/activity/test":   "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
+	"POST /api/charges/apply-rate/undo":   "Undo for the networks screen; the iPhone part of network-price-earlier sends it",
 	"PUT /api/charges/{id}/charger":       namingNotYetInApp,
 	"POST /api/charges/{id}/charger/skip": namingNotYetInApp,
 	"PATCH /api/own-chargers/{id}":        namingNotYetInApp,
