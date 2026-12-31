@@ -29,10 +29,10 @@ struct AppShell: View {
     @State private var plannerKnown = false
 
     private var tabs: [ThemeTabItem] {
-        [ThemeTabItem(id: "now", label: "Now", icon: "now"), ThemeTabItem(id: "activity", label: "Activity", icon: "activity"),
-         ThemeTabItem(id: "money", label: "Money", icon: "money")]
-            + (plannerOn ? [ThemeTabItem(id: "plan", label: "Plan", icon: "plan")] : [])
-            + [ThemeTabItem(id: "truck", label: "Truck", icon: "truck")]
+        [ThemeTabItem(id: "now", label: "Now", icon: .tabNow), ThemeTabItem(id: "activity", label: "Activity", icon: .tabActivity),
+         ThemeTabItem(id: "money", label: "Money", icon: .tabMoney)]
+            + (plannerOn ? [ThemeTabItem(id: "plan", label: "Plan", icon: .tabPlan)] : [])
+            + [ThemeTabItem(id: "truck", label: "Truck", icon: .tabVehicle)]
     }
 
     var body: some View {

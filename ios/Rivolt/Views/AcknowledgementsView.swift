@@ -3,7 +3,7 @@ import SwiftUI
 /// The licences of what the app bundles: the Geist and Geist Mono fonts (SIL Open Font License 1.1, `OFL.txt`), the map
 /// renderer MapLibre Native (BSD 2-Clause, `Map/LICENSE-MapLibre.txt`), the map style from @protomaps/basemaps (BSD
 /// 3-Clause, `Map/LICENSE-protomaps-basemaps.txt`), the map labels' Noto Sans glyphs (SIL OFL 1.1,
-/// `Map/glyphs/OFL.txt`) and the map data's attribution (OpenStreetMap, Protomaps). The licence texts ship in the app as
+/// `Map/glyphs/OFL.txt`), the MingCute icons (Apache 2.0, `LICENSE-MingCute.txt`) and the map data's attribution (OpenStreetMap, Protomaps). The licence texts ship in the app as
 /// the licences require.
 struct AcknowledgementsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -33,6 +33,14 @@ struct AcknowledgementsView: View {
         return text
     }
 
+    static func iconLicence(bundle: Bundle = .main) -> String {
+        guard let url = bundle.url(forResource: "LICENSE-MingCute", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "The licence text is at www.apache.org/licenses/LICENSE-2.0."
+        }
+        return text
+    }
+
     static func licenceText(bundle: Bundle = .main) -> String {
         guard let url = bundle.url(forResource: "OFL", withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
@@ -56,6 +64,17 @@ struct AcknowledgementsView: View {
                         .padding(.top, 2 * Theme.unit)
                 }
                 .padding(4 * Theme.unit)
+                ThemeSection(title: "MingCute Icons") {
+                    Text("The app's icons are MingCute (github.com/Richard9394/MingCute), used under the Apache License 2.0.")
+                        .themeText(.value)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(Self.iconLicence())
+                        .themeText(.caption)
+                        .textSelection(.enabled)
+                        .padding(.top, 2 * Theme.unit)
+                }
+                .padding(.horizontal, 4 * Theme.unit)
+                .padding(.bottom, 4 * Theme.unit)
                 ThemeSection(title: "MapLibre Native") {
                     Text("Maps are drawn with MapLibre Native (github.com/maplibre/maplibre-native), used under the BSD 2-Clause License.")
                         .themeText(.value)

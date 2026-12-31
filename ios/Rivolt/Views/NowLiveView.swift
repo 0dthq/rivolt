@@ -60,7 +60,7 @@ struct NowLiveView: View {
     private var backButton: some View {
         Button(action: onBack) {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
+                AppIconView(.back, size: 16, relativeTo: .footnote)
                 Text("Now").themeText(.value, color: Theme.textSecondary)
             }
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)

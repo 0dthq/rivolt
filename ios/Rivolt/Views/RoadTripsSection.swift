@@ -59,7 +59,7 @@ struct RoadTripRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "road.lanes").font(.system(size: ThemeTokens.typeSubline)).foregroundStyle(Theme.accent).accessibilityLabel("Trip")
+                        AppIconView(.roadTrip, size: ThemeTokens.typeSubline * 1.2, relativeTo: .subheadline).foregroundStyle(Theme.accent).accessibilityElement().accessibilityLabel("Trip")
                         Text(trip.shownName ?? WholeTripLogic.dates(trip, calendar: calendar)).themeText(.value, color: Theme.textPrimary)
                     }
                     Text(WholeTripLogic.listLine(trip, metric: NowFormat.usesMetric, calendar: calendar)).themeText(.subline)
@@ -85,7 +85,7 @@ struct RoadTripRow: View {
 /// The mark of a row that opens something.
 struct RowChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.system(size: ThemeTokens.typeCaption, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+        AppIconView(.forward, size: ThemeTokens.typeCaption * 1.2, relativeTo: .caption).foregroundStyle(Theme.textTertiary)
             .accessibilityHidden(true)
     }
 }

@@ -54,6 +54,25 @@ final class ThemeTokensTests: XCTestCase {
             "shareCardBackground": ThemeTokens.shareCardBackground, "shareCardMuted": ThemeTokens.shareCardMuted,
             "shareCardTitle": ThemeTokens.shareCardTitle, "shareCardValue": ThemeTokens.shareCardValue,
             "shareCardNote": ThemeTokens.shareCardNote, "shareCardFooter": ThemeTokens.shareCardFooter,
+            "receiptGround": ThemeTokens.receiptGround,
+            "receiptPaper": ThemeTokens.receiptPaper,
+            "receiptInk": ThemeTokens.receiptInk,
+            "receiptMuted": ThemeTokens.receiptMuted,
+            "receiptRule": ThemeTokens.receiptRule,
+            "receiptWayOut": ThemeTokens.receiptWayOut,
+            "receiptWayBack": ThemeTokens.receiptWayBack,
+            "receiptMapLand": ThemeTokens.receiptMapLand,
+            "receiptMapWater": ThemeTokens.receiptMapWater,
+            "receiptMapCountry": ThemeTokens.receiptMapCountry,
+            "receiptMapBorder": ThemeTokens.receiptMapBorder,
+            "receiptMapHighway": ThemeTokens.receiptMapHighway,
+            "receiptMapMajor": ThemeTokens.receiptMapMajor,
+            "receiptMapState": ThemeTokens.receiptMapState,
+            "receiptMapCity": ThemeTokens.receiptMapCity,
+            "receiptMapHalo": ThemeTokens.receiptMapHalo,
+            "receiptMapCasing": ThemeTokens.receiptMapCasing,
+            "receiptCreditGround": ThemeTokens.receiptCreditGround,
+            "receiptCreditInk": ThemeTokens.receiptCreditInk,
             "routeGlow": ThemeTokens.routeGlow,
             "routeLine": ThemeTokens.routeLine,
             "routeSpeedUnder5": ThemeTokens.routeSpeedUnder5,
@@ -124,7 +143,6 @@ final class ThemeTokensTests: XCTestCase {
         XCTAssertEqual(ThemeTokens.gaugeSize, n("gauge.size"))
         XCTAssertEqual(ThemeTokens.tabBarMinHeight, n("tabBar.minHeight"))
         XCTAssertEqual(ThemeTokens.tabBarIcon, n("tabBar.icon"))
-        XCTAssertEqual(ThemeTokens.tabBarIconStroke, n("tabBar.iconStroke"))
         XCTAssertEqual(ThemeTokens.mapRouteWidth, n("map.routeWidth"))
         XCTAssertEqual(ThemeTokens.mapRouteOpacity, n("map.routeOpacity"))
         XCTAssertEqual(ThemeTokens.mapDot, n("map.dot"))
@@ -136,21 +154,6 @@ final class ThemeTokensTests: XCTestCase {
         XCTAssertEqual(ThemeTokens.logoFrameOpacity, n("logo.frameOpacity"))
         XCTAssertEqual(ThemeTokens.logoWordmarkGap, n("logo.wordmarkGap"))
         XCTAssertEqual(ThemeTokens.logoWordmarkTracking, n("logo.wordmarkTracking"))
-    }
-
-    func testTheTabBarIconsMatchTheJSON() throws {
-        struct Icons: Decodable {
-            struct I: Decodable { let stroke: Double; let paths: [String: [String]] }
-            let icons: I
-        }
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "tokens", withExtension: "json"))
-        let icons = try JSONDecoder().decode(Icons.self, from: Data(contentsOf: url)).icons
-        XCTAssertEqual(ThemeTokens.iconStroke, icons.stroke)
-        XCTAssertEqual(ThemeTokens.iconPaths, icons.paths)
-        // Every path draws something, whatever commands it uses.
-        for (name, paths) in icons.paths {
-            XCTAssertFalse(SVGPath.path(paths).boundingRect.isEmpty, "\(name) icon drew nothing")
-        }
     }
 
     func testTheBundledFontsRegisterAndResolve() {

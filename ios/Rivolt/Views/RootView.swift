@@ -35,8 +35,7 @@ private struct SplashView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "bolt.car.fill")
-                .font(.system(size: 56, weight: .semibold))
+            AppIconView(.vehicleCharging, size: 64, relativeTo: nil)
                 .foregroundStyle(.tint)
             ProgressView()
             // A cold launch that could not reach the server (a switchover's maintenance window, no signal) keeps the session and

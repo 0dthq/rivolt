@@ -211,7 +211,7 @@ final class MoneyLogicTests: XCTestCase {
         let away = MoneyReceiptLine(rs[0], currency: "USD")
         XCTAssertEqual(away.value, .dash)
         XCTAssertEqual(away.label, .plain(prefix: false, text: "Price unknown", amber: false))
-        XCTAssertEqual(away.action?.label, "Add price →")
+        XCTAssertEqual(away.action?.label, "Add price")
         XCTAssertEqual(away.action?.to, .charge(ChargeRef(id: "chg-away-1", startedAt: rs[0].startedAt)))
         XCTAssertEqual(away.chip.label, "Away")
 
@@ -234,7 +234,7 @@ final class MoneyLogicTests: XCTestCase {
         let o = MoneyReceiptLine(open, currency: "USD")
         XCTAssertEqual(o.value, .estimated("$23.41"))
         XCTAssertEqual(o.label, .plain(prefix: false, text: "Estimated, confirm · Electrify America · $0.36/kWh", amber: false))
-        XCTAssertEqual(o.action?.label, "Confirm →")
+        XCTAssertEqual(o.action?.label, "Confirm")
         XCTAssertEqual(o.action?.to, .charge(ChargeRef(id: "chg-fast-1", startedAt: open.sessions[0].startedAt)))
 
         let confirmed = try receipt(2, ["cost_source": "network_estimate", "network": "Electrify America", "network_state": "confirmed"],
@@ -246,7 +246,7 @@ final class MoneyLogicTests: XCTestCase {
         let ob = MoneyReceiptLine(observed, currency: "USD")
         XCTAssertEqual(ob.value, .estimated("$23.41"))
         XCTAssertEqual(MoneyLogic.sourceLabel(observed, currency: "USD"), "Estimate: typical price seen by DCFC Tracker, Oct 2026 · $0.33/kWh")
-        XCTAssertEqual(ob.rateAction, "Set your rate →")
+        XCTAssertEqual(ob.rateAction, "Set your rate")
         let undated = try receipt(2, ["cost_source": "observed_estimate", "estimate_month": "2026-13"])
         XCTAssertEqual(MoneyLogic.sourceLabel(undated, currency: "USD"), "Estimate (typical observed price, date unknown) · $0.33/kWh")
 
@@ -254,13 +254,13 @@ final class MoneyLogicTests: XCTestCase {
         let w = MoneyReceiptLine(wrong, currency: "USD")
         XCTAssertEqual(w.value, .suspect("$5.21"))
         XCTAssertEqual(w.label, .plain(prefix: false, text: "Home rate, but away from home · $0.13/kWh · likely wrong", amber: true))
-        XCTAssertEqual(w.action?.label, "Fix price →")
+        XCTAssertEqual(w.action?.label, "Fix price")
         XCTAssertEqual(w.action?.to, .charge(ChargeRef(id: "chg-home-2", startedAt: try XCTUnwrap(wrong.sessions.first { $0.chargeId == "chg-home-2" }).startedAt)))
 
         let pending = try receipt(2, ["cost_source": "home_rate_misapplied", "flags": ["estimate_pending"]], session: ["cost_source": "home_rate_misapplied"])
         let p = MoneyReceiptLine(pending, currency: "USD")
         XCTAssertEqual(p.value, .pending)
-        XCTAssertEqual(p.action?.label, "Add price →")
+        XCTAssertEqual(p.action?.label, "Add price")
 
         let free = try receipt(1, ["cost_source": "user", "cost": 0])
         XCTAssertEqual(MoneyReceiptLine(free, currency: "USD").value, .free)
@@ -268,7 +268,7 @@ final class MoneyLogicTests: XCTestCase {
 
         let needsRate = try receipt(0, ["needs_rate": true, "rate_slug": "ionna"], session: ["network": "IONNA", "needs_rate": true])
         let n = MoneyReceiptLine(needsRate, currency: "USD")
-        XCTAssertEqual(n.rateAction, "Set your rate for IONNA →")
+        XCTAssertEqual(n.rateAction, "Set your rate for IONNA")
         XCTAssertNil(n.action)
         XCTAssertEqual(MoneyLogic.sourceLabel(needsRate, currency: "USD"), "Needs a price")
     }
