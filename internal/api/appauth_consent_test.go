@@ -38,14 +38,13 @@ func TestConsentPageButtonsAreReadableInLightAndDark(t *testing.T) {
 	page := b.String()
 	for _, want := range []string{
 		`<meta name="color-scheme" content="light dark">`,
-		":root{color-scheme:light dark;--bg:#fafafa;",
-		"--box:#f5f5f5;--ink:#171717;", // Cancel in light: dark text on the light button
+		"--ink:#171717;--soft:#525252;", // Cancel in light: dark text, no fill
 		"@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);",
-		"--box:oklch(17.5% .011 262);--ink:#f5f5f5;", // Cancel in dark: light text on the dark button
-		"background:var(--box);color:var(--ink);",
+		"--ink:#f5f5f5;--soft:#a1a1a1;", // Cancel in dark: light text
+		".quiet{background:transparent;border-color:var(--line);color:var(--ink)}",
 		".main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;",
-		`<button class="choice" type="submit" name="decision" value="deny">`,
-		`<button class="choice main" type="submit" name="decision" value="allow">Continue</button>`,
+		`<button class="b quiet" type="submit" name="decision" value="deny">`,
+		`<button class="b main" type="submit" name="decision" value="allow">Continue</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("consent page lacks %q", want)
@@ -68,6 +67,12 @@ func TestConsentPageLoadsOnlyTheFont(t *testing.T) {
 	}
 	if m := pageAsksOutside.FindString(page); m != "" {
 		t.Errorf("the page has %q", m)
+	}
+	// One look for the whole way: the same style as the first page, whose example truck is only there.
+	if first := choosePage(t, Deps{}); !strings.Contains(first, `class="now"`) || strings.Contains(page, `class="now"`) {
+		t.Error("the truck card belongs on the first page only")
+	} else if glow := "radial-gradient(120% 30rem at 50% -4rem,var(--glow)"; !strings.Contains(first, glow) || !strings.Contains(page, glow) {
+		t.Error("the two pages have different backgrounds")
 	}
 	w := httptest.NewRecorder()
 	consentPageHeaders(w)

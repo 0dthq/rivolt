@@ -2,10 +2,32 @@ package api
 
 import "html/template"
 
-// The first page of the app's sign-in sheet: one set of buttons for old and new accounts. It carries everything itself: no script, nothing
-// from another server.
+// The two pages of the app's sign-in sheet that the server writes itself: the first one, with one set of buttons for old and new accounts, and
+// the one that asks after signing in. The web pages between them have the same look (web/src/styles/app-sheet.css). They carry everything
+// themselves: no script, nothing from another server.
 
 const (
+	// appPageStyle opens the style element; the page closes it.
+	appPageStyle = `<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
+:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--ink:#171717;--soft:#525252;--mark:#007a55;--glow:oklch(80% .12 168/.28);--card:#fff;--edge:0 1px 2px rgba(0,0,0,.05),0 10px 28px -16px oklch(30% .03 262/.22);--b:#fff;--bl:#747775;--bi:#1f1f1f;--ap:#000;--ai:#fff;--track:rgba(0,0,0,.1);--car-body:oklch(68% .01 250);--car-line:oklch(40% .01 250)}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--ink:#f5f5f5;--soft:#a1a1a1;--mark:#00d492;--glow:oklch(78% .15 168/.15);--card:oklch(17.5% .011 262/.6);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07),0 8px 24px -12px oklch(0% 0 0/.5);--b:#131314;--bl:#8e918f;--bi:#e3e3e3;--ap:#fff;--ai:#000;--track:rgba(255,255,255,.12);--car-body:#8b9398;--car-line:#4a5256}}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(120% 30rem at 50% -4rem,var(--glow),transparent 75%) no-repeat var(--bg);color:var(--ink);font:16px/1.45 Geist,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:26rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:max(1.5rem,env(safe-area-inset-top)) 1.5rem max(1.25rem,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:.55rem;font-size:20px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
+h1{font-size:27px;line-height:1.12;letter-spacing:-.03em;font-weight:600;margin:0;text-wrap:balance}
+.lead{margin:.45rem 0 1rem;color:var(--soft);overflow-wrap:anywhere}.lead strong{color:var(--ink);font-weight:600}
+.b{position:relative;width:100%;font:inherit;-webkit-appearance:none;appearance:none;display:flex;align-items:center;justify-content:center;gap:.65rem;min-height:50px;margin-top:.65rem;padding:.5rem 1rem;border:1px solid var(--bl);border-radius:12px;background:var(--b);color:var(--bi);font-weight:500;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .12s,opacity .12s}
+.b:active{transform:scale(.98);opacity:.72}.b:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}.quiet{background:transparent;border-color:var(--line);color:var(--ink)}
+.mark{width:20px;height:20px;flex:none}.apple{background:var(--ap);color:var(--ai);border-color:var(--ap)}.apple .mark{margin-top:-3px}
+.or{display:flex;align-items:center;gap:.85rem;margin:1.1rem 0 .45rem;color:var(--soft);font-size:14px}.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
+.legal{margin:1.5rem 0 0;text-align:center;font-size:13px;color:var(--soft)}.legal a{color:inherit;text-decoration:none;display:inline-block;padding:.5rem}
+.space{flex:1 1 2rem}
+@media (prefers-reduced-motion:reduce){.b{transition:none}.b:active{transform:none}}`
+
+	appPageBrand = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
+
 	// Each provider's own mark. Apple: as in ProviderButton.tsx. Google: the G of its signin-assets.zip (April 2026; an older G is not
 	// allowed), drawn at 80 px because their file is a 10 kB stack of filters. GitHub: octicons mark-github.
 	appMarkApple  = `<svg class="mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>`
@@ -22,35 +44,19 @@ var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype ht
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sign in to Rivolt</title>
 <meta name="color-scheme" content="light dark">
-<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
-:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--ink:#171717;--soft:#525252;--mark:#007a55;--glow:oklch(80% .12 168/.28);--card:#fff;--edge:0 1px 2px rgba(0,0,0,.05),0 10px 28px -16px oklch(30% .03 262/.22);--b:#fff;--bl:#747775;--bi:#1f1f1f;--ap:#000;--ai:#fff;--track:rgba(0,0,0,.1);--car-body:oklch(68% .01 250);--car-line:oklch(40% .01 250)}
-@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--ink:#f5f5f5;--soft:#a1a1a1;--mark:#00d492;--glow:oklch(78% .15 168/.15);--card:oklch(17.5% .011 262/.6);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07),0 8px 24px -12px oklch(0% 0 0/.5);--b:#131314;--bl:#8e918f;--bi:#e3e3e3;--ap:#fff;--ai:#000;--track:rgba(255,255,255,.12);--car-body:#8b9398;--car-line:#4a5256}}
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(120% 30rem at 50% -4rem,var(--glow),transparent 75%) no-repeat var(--bg);color:var(--ink);font:16px/1.45 Geist,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
-main{max-width:26rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:max(1.5rem,env(safe-area-inset-top)) 1.5rem max(1.25rem,env(safe-area-inset-bottom));display:flex;flex-direction:column}
-.brand{display:flex;align-items:center;gap:.55rem;font-size:20px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
-h1{max-width:17rem;font-size:42px;line-height:1.06;letter-spacing:-.035em;font-weight:600;margin:0}
-.lead{margin:.6rem 0 1.6rem;color:var(--soft)}
-.b{position:relative;display:flex;align-items:center;justify-content:center;gap:.65rem;min-height:50px;margin-top:.65rem;padding:.5rem 1rem;border:1px solid var(--bl);border-radius:12px;background:var(--b);color:var(--bi);font-weight:500;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .12s,opacity .12s}
-.b:active{transform:scale(.98);opacity:.72}.b:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
-.mark{width:20px;height:20px;flex:none}.apple{background:var(--ap);color:var(--ai);border-color:var(--ap)}.apple .mark{margin-top:-3px}
-.or{display:flex;align-items:center;gap:.85rem;margin:1.1rem 0 .45rem;color:var(--soft);font-size:14px}.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
-.legal{margin:1.5rem 0 0;text-align:center;font-size:13px;color:var(--soft)}.legal a{color:inherit;text-decoration:none;display:inline-block;padding:.5rem}
-.space{flex:1 1 2rem}
-{{if .Truck}}h1{max-width:none;font-size:27px;line-height:1.12;letter-spacing:-.03em;text-wrap:balance}.lead{margin:.45rem 0 1rem}
+` + appPageStyle + `
 .now{margin:1.25rem 0 1.5rem;padding:1rem 1.15rem;border:1px solid oklch(78% .15 168/.42);border-radius:16px;background:radial-gradient(70% 90% at 14% 0,oklch(78% .15 168/.13),transparent 72%),var(--card);box-shadow:var(--edge),0 0 44px -10px oklch(78% .15 168/.4)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;font-size:14px;color:var(--soft)}.row b{color:var(--mark);font-weight:500;display:flex;align-items:center;gap:.45rem}.row b:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .mid{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.5rem}.mid>svg{width:172px;height:auto;flex:0 1 auto;min-width:0}
 .ring{position:relative;width:92px;flex:none}.ring svg{display:block;width:100%}.ring span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}.ring small{font-size:14px;font-weight:400;color:var(--soft);margin-left:1px}
 .foot{margin-top:.35rem;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}.foot strong{color:var(--ink);font-weight:600}
-@media (max-height:780px){.space{flex-basis:0}h1{font-size:23px}.lead{margin:.3rem 0 .5rem}.now{margin:.9rem 0 1.1rem;padding:.75rem 1rem}.mid{margin-top:.25rem}.mid>svg{width:140px}.ring{width:76px}.ring span{font-size:23px}.or{margin:.8rem 0 .15rem}.legal{margin-top:.6rem}}{{end}}
-@media (prefers-reduced-motion:reduce){.b{transition:none}.b:active{transform:none}}</style>
+@media (max-height:780px){.space{flex-basis:0}h1{font-size:23px}.lead{margin:.3rem 0 .5rem}.now{margin:.9rem 0 1.1rem;padding:.75rem 1rem}.mid{margin-top:.25rem}.mid>svg{width:140px}.ring{width:76px}.ring span{font-size:23px}.or{margin:.8rem 0 .15rem}.legal{margin-top:.6rem}}</style>
 </head><body><main>
-` + appPageBrandWide + `
-{{if .Truck}}<div class="now" role="img" aria-label="Example: an R1S charging, 62 percent, 192 miles of range, reaches 80 percent at 6:10 AM">
+` + appPageBrand + `
+<div class="now" role="img" aria-label="Example: an R1S charging, 62 percent, 192 miles of range, reaches 80 percent at 6:10 AM">
 <div class="row"><b>Charging</b>Example</div>
 <div class="mid">` + appTruck + `<div class="ring"><svg viewBox="0 0 120 108"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(78% .15 168)"/><stop offset="1" stop-color="oklch(70% .13 190)"/></linearGradient></defs><path d="M14.97 86A52 52 0 1 1 105.03 86" fill="none" stroke="var(--track)" stroke-width="7" stroke-linecap="round"/><path d="M14.97 86A52 52 0 1 1 105.03 86" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="62 100"/></svg><span>62<small>%</small></span></div></div>
-<div class="row foot"><span><strong>192 mi</strong> range</span><span>Reaches 80% at 6:10 AM</span></div></div>{{end}}
+<div class="row foot"><span><strong>192 mi</strong> range</span><span>Reaches 80% at 6:10 AM</span></div></div>
 <div class="space"></div>
 <h1>{{if .New}}Sign in or create your account{{else}}Sign in to Rivolt{{end}}</h1>
 <p class="lead">{{if .New}}New here? {{if .Trial}}{{.Trial}}{{else}}Any of these creates your account.{{end}}{{end}}</p>
@@ -58,4 +64,25 @@ h1{max-width:17rem;font-size:42px;line-height:1.06;letter-spacing:-.035em;font-w
 {{end}}{{if .EmailHref}}{{if .Providers}}<div class="or">or</div>
 {{end}}<a class="b" href="{{.EmailHref}}">` + appMarkEmail + `Continue with email</a>
 {{end}}<p class="legal"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></p>
+</main></body></html>`))
+
+// appConsentPage asks before handing the app a session. html/template
+// escapes the token; emailOff escapes the username.
+var appConsentPage = template.Must(template.New("consent").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in to the Rivolt app</title>
+<meta name="color-scheme" content="light dark">
+` + appPageStyle + `
+.note{margin:0 0 1.1rem;font-size:14px;color:var(--soft)}</style>
+</head><body><main>
+` + appPageBrand + `
+<div class="space"></div>
+<h1>Sign in to the Rivolt iPhone app?</h1>
+<p class="lead">The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
+<p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="consent" value="{{.Token}}">
+<button class="b main" type="submit" name="decision" value="allow">Continue</button>
+<button class="b quiet" type="submit" name="decision" value="deny">Cancel</button>
+</form>
 </main></body></html>`))

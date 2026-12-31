@@ -156,3 +156,14 @@ func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The email page links straight to the sign-in form, without asking the server first: the address in the web code is the one this page would use.
+func TestAppEmailSignInAddressMatchesTheWebCode(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/lib/appSheet.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := appChooseData(Deps{}, chooseProviders).EmailHref; !strings.Contains(string(src), `"`+want+`"`) {
+		t.Errorf("web/src/lib/appSheet.ts lacks %q", want)
+	}
+}

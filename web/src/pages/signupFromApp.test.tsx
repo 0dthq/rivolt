@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // /signup?from=app: the page the iPhone app's sign-in sheet opens for a new person, and the page their mailed link opens in Safari.
 // Everything on it must lead back to the app, never on into the website.
-async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean } = {}) {
+async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?: boolean; requestStatus?: number } = {}) {
   vi.resetModules();
   const fetch = stubFetchRoutes({
     "/api/config": { body: { features: { signup_enabled: true, demo_enabled: true, design_preview: ["signup_v2"], terms_version: "2026-12-28" } } },
@@ -14,7 +14,7 @@ async function mount(path: string, opts: { signedIn?: boolean; accountSignedIn?:
     "/api/auth/me": { body: opts.signedIn ? { user_id: "u1", username: "a@b.c", role: "user" } : { authenticated: false } },
     "/api/signup/token/T1": { body: { email: "new@example.com" } },
     "/api/signup/token": { status: 410, body: { error: "gone" } },
-    "/api/signup/request": { status: 201, body: { ok: true, auto_approved: true } },
+    "/api/signup/request": opts.requestStatus ? { status: opts.requestStatus, body: "error code: 1015" } : { status: 201, body: { ok: true, auto_approved: true } },
     "/api/signup": { status: 201, body: { ok: true, signed_in: opts.accountSignedIn !== false } },
     "/api/terms/accept": { body: { ok: true } },
     "/api/auth/logout": { body: {} },
@@ -55,6 +55,7 @@ describe("/signup?from=app", () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    window.sessionStorage.clear();
   });
 
   it("follows a light phone, and only when opened from the app", async () => {
@@ -76,32 +77,70 @@ describe("/signup?from=app", () => {
     expect(loginLinks()).toBe(0);
   });
 
-  it("someone with an account goes back to the app's sign-in page, and never to another page that linked here", async () => {
+  it("Create account is open first; Sign in goes to the email form of the app's sign-in and takes the typed address along", async () => {
+    await mount("/signup?from=app");
+    const choice = await screen.findByRole("navigation", { name: "Create account or sign in" });
+    expect(within(choice).getByText("Create account").getAttribute("aria-current")).toBe("page");
+    const signIn = within(choice).getByRole("link", { name: "Sign in" });
+    expect(signIn.getAttribute("href")).toBe("/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish");
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "me@example.com" } });
+    signIn.addEventListener("click", (e) => e.preventDefault()); // jsdom cannot leave the page
+    fireEvent.click(signIn);
+    expect(window.sessionStorage.getItem("rivolt.signin.email")).toBe("me@example.com");
+    expect(window.sessionStorage.getItem("rivolt.signin.app")).toBe("1");
+    expect(signIn.getAttribute("aria-busy")).toBe("true");
+    fireEvent(window, new Event("pageshow")); // the browser's back brought the page back as it was left
+    expect(signIn.getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("the way back leads only to the app's sign-in page, never to another page that linked here", async () => {
     const referrer = vi.spyOn(document, "referrer", "get");
-    vi.spyOn(window.history, "length", "get").mockReturnValue(2);
     for (const other of ["", "https://evil.example/api/auth/app/start", `${window.location.origin}/`]) {
       referrer.mockReturnValue(other);
       await mount("/signup?from=app");
-      expect(await screen.findByText(/Already have an account\?.*Close this page and tap “Sign in” in the app/)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
+      await screen.findByLabelText("Email");
+      expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
       cleanup();
     }
     referrer.mockReturnValue(`${window.location.origin}/api/auth/app/start?code_challenge=x&code_challenge_method=S256`);
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     await mount("/signup?from=app");
-    fireEvent.click(await screen.findByRole("button", { name: "Back to sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed request says why under the field and keeps the address; the next letter clears it", async () => {
+    await mount("/signup?from=app", { requestStatus: 429 });
+    const email = (await screen.findByLabelText("Email")) as HTMLInputElement;
+    fireEvent.change(email, { target: { value: "new@example.com" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Wait a minute and try again.");
+    expect(email.value).toBe("new@example.com");
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(email, { target: { value: "new@example.co" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a used or expired link asks for a new one, and sends someone with an account to the app, not to a sign-in in Safari", async () => {
+    await mount("/signup?token=USED&from=app");
+    expect(await screen.findByText(/This link was used or has expired/)).toBeTruthy();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByText(/Already have an account\? Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
   });
 
   it("sends the word with the request, and the confirmation says how to come back and what no mail means", async () => {
     const posted = await mount("/signup?from=app");
-    fireEvent.change(await screen.findByPlaceholderText("you@example.com"), { target: { value: "new@example.com" } });
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "new@example.com" } });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
-    expect(await screen.findByText("Check your inbox.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeTruthy();
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com", from: "app" }]);
     expect(screen.getByText(/After you set your password, close this page and tap “Sign in” in the app/)).toBeTruthy();
-    expect(screen.getByText(/No mail\? You may already have an account/)).toBeTruthy();
+    expect(screen.getByText(/No mail\?.*You may already have an account/).querySelector("a")?.getAttribute("href")).toMatch(/^\/api\/auth\/oidc\/hydra\/start/);
+    fireEvent.click(screen.getByRole("button", { name: "Use another email" }));
+    expect(((await screen.findByLabelText("Email")) as HTMLInputElement).value).toBe("new@example.com");
     expect(loginLinks()).toBe(0);
   });
 
@@ -113,7 +152,7 @@ describe("/signup?from=app", () => {
       expect(posted("/api/signup")).toEqual([{ signup_token: "T1", password: "Correct-Horse-9-Battery", from: "app" }]);
       expect(screen.getByText(/Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
-      expect(screen.getByText(/tap “Continue with Email” and use new@example.com with the password you just set/)).toBeTruthy();
+      expect(screen.getByText(/tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set/)).toBeTruthy();
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);
       expect(screen.queryAllByRole("link", { name: "carry on in this browser" })).toHaveLength(accountSignedIn ? 1 : 0);
     });

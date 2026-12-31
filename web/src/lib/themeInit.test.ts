@@ -6,12 +6,13 @@ import vm from "node:vm";
 // public/theme-init.js runs before first paint: on the admin hosts it never sets light.
 const src = fs.readFileSync(path.join(__dirname, "../../public/theme-init.js"), "utf8");
 
-function run(hostname: string, pathname = "/", { search = "", seen = true, phoneLight = true, choice = "light" as string | null } = {}) {
+function run(hostname: string, pathname = "/", { search = "", seen = true, phoneLight = true, choice = "light" as string | null, sheet = false } = {}) {
   const attrs: Record<string, string> = {};
   const meta = { setAttribute: () => {} };
   const ctx = {
     location: { hostname, pathname, search },
     localStorage: { getItem: (k: string) => ({ "rivolt.theme": choice, "rivolt.money_tab_enabled": seen ? "1" : null })[k] ?? null },
+    sessionStorage: { getItem: (k: string) => (k === "rivolt.signin.app" && sheet ? "1" : null) },
     window: { matchMedia: () => ({ matches: phoneLight }) },
     document: { documentElement: { setAttribute: (k: string, v: string) => (attrs[k] = v) }, querySelector: () => meta },
   };
@@ -29,6 +30,12 @@ describe("theme-init.js", () => {
     expect(run("rivolt.dev", "/signup", phone)).toBeUndefined();
     expect(run("rivolt.dev", "/signup", { ...phone, search: "?from=apple" })).toBeUndefined();
     expect(run("rivolt.dev", "/", { ...phone, search: "?from=app" })).toBeUndefined();
+  });
+  it("the email sign-in form follows the phone only after the app's email page", () => {
+    const phone = { seen: false, choice: null };
+    expect(run("rivolt.dev", "/auth/hydra/login", { ...phone, sheet: true })).toBe("light");
+    expect(run("rivolt.dev", "/auth/hydra/login", phone)).toBeUndefined();
+    expect(run("rivolt.dev", "/login", { ...phone, sheet: true })).toBeUndefined();
   });
   it("stays dark on the admin hosts", () => {
     expect(run("admin.rivolt.dev")).toBeUndefined();

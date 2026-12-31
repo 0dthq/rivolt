@@ -281,45 +281,6 @@ func emailOff(name string) template.HTML {
 	return template.HTML("<!--email_off-->" + template.HTMLEscapeString(name) + "<!--/email_off-->")
 }
 
-// appPageStyle and appPageBrand are the look of the two pages of the app's
-// sign-in sheet that the server writes itself: the card, colours (index.css)
-// and logo of the web sign-up page between them. They carry everything
-// themselves: no script, nothing from another server.
-const (
-	appPageStyle = `<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
-:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--box:#f5f5f5;--ink:#171717;--soft:#404040;--link:#007a55;--mark:#007a55;--glow:none;--sheen:none;--edge:0 1px 2px rgba(0,0,0,.06)}
-@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--box:oklch(17.5% .011 262);--ink:#f5f5f5;--soft:#a1a1a1;--link:#00bc7d;--mark:#00d492;--glow:radial-gradient(120% 60% at 50% -10%,oklch(40% .05 250/.18),transparent 70%);--sheen:linear-gradient(180deg,oklch(100% 0 0/.03),transparent 45%);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07)}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:2.5rem 1rem;background:var(--glow) var(--bg);color:var(--ink);font:14px/1.45 Geist,-apple-system,system-ui,sans-serif}
-main{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--sheen);box-shadow:var(--edge)}
-.brand{display:flex;align-items:center;gap:.5rem;margin-bottom:1.5rem;font-size:18px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
-h1,h2{font-size:16px;font-weight:600;margin:0 0 .75rem}h2{margin:1.5rem 0 .25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
-.choice{width:100%;font:inherit;display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;margin-top:.5rem;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--box);color:var(--ink);font-weight:500;text-decoration:none}
-.apple{background:#fff;color:#000;border-color:#a1a1a1}.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}
-p{margin:0 0 .75rem;overflow-wrap:anywhere}.note{color:var(--soft);margin:.75rem 0 0}h2+.note{margin:0 0 .75rem}.note a{color:var(--link);text-underline-offset:2px}</style>`
-	appPageBrandWide = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
-	appPageBrand     = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
-)
-
-// appConsentPage asks before handing the app a session. html/template
-// escapes the token; emailOff escapes the username.
-var appConsentPage = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sign in to the Rivolt app</title>
-<meta name="color-scheme" content="light dark">
-` + appPageStyle + `
-</head><body><main>
-` + appPageBrand + `
-<h1>Sign in to the Rivolt iPhone app?</h1>
-<p>The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
-<p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="consent" value="{{.Token}}">
-<button class="choice main" type="submit" name="decision" value="allow">Continue</button>
-<button class="choice" type="submit" name="decision" value="deny">Cancel</button>
-</form>
-</main></body></html>`))
-
 func (a *AppAuth) toCallback(w http.ResponseWriter, r *http.Request, key, value string) {
 	u, err := url.Parse(a.CallbackURL)
 	if err != nil {
@@ -419,8 +380,6 @@ type appChoose struct {
 	New bool
 	// Trial is the free-trial line, "" where new accounts get none.
 	Trial string
-	// Truck: variant with the example Now card (throwaway switch until the owner picks).
-	Truck bool
 	// Font is the address of the build's Geist file on this server, "" without one: then the system font.
 	Font string
 }

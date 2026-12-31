@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -119,15 +119,23 @@ describe("the email form across a restart or reload", () => {
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("hunter2");
   });
 
-  it("points a new person back to Create an account, only for Rivolt's own sign-in", async () => {
+  it("opened from the app's email page it is that page's Sign in side, for Rivolt's own sign-in only", async () => {
     form();
-    expect(await screen.findByText("New here? Go back and choose Create an account.")).toBeTruthy();
+    await screen.findByLabelText(/password/i);
+    expect(screen.queryByRole("navigation")).toBeNull(); // not from the app: the usual form
+    cleanup();
+    window.sessionStorage.setItem("rivolt.signin.app", "1");
+    form();
+    const choice = await screen.findByRole("navigation", { name: "Create account or sign in" });
+    expect(within(choice).getByText("Sign in").getAttribute("aria-current")).toBe("page");
+    expect(within(choice).getByRole("link", { name: "Create account" }).getAttribute("href")).toBe("/signup?from=app");
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByText(/requesting access|Scopes:/)).toBeNull();
     for (const other of [{ client_name: "Grafana" }, { client_name: "Rivolt admin" }, { client_name: "Rivolt", fresh: true }]) {
       cleanup();
       form({ client_id: "x", ...other });
-      await screen.findByLabelText(/password/i);
-      await new Promise((r) => setTimeout(r, 50));
-      expect(screen.queryByText(/New here/)).toBeNull();
+      expect(await screen.findByText(/requesting access to your Rivolt account/)).toBeTruthy();
+      expect(screen.queryByRole("navigation")).toBeNull();
     }
   });
 });
