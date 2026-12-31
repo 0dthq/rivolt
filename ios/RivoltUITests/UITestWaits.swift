@@ -15,14 +15,27 @@ extension XCUIElement {
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: self)], timeout: timeout) == .completed
     }
 
-    /// Taps once the element can be hit. Seven seconds into a first launch XCTest pressed the Activity tab at the wrong place with the tab bar in
-    /// view (hit point {-1, -1}, Dec 31): there was an element, not yet a place to press.
-    func tapWhenHittable(_ what: String = "", timeout: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
+    /// Presses a bottom tab, and sees that it was taken. Seconds into a first launch there is a button, not yet a place to press: XCTest has
+    /// pressed the Activity tab with a hit point of {-1, -1}, and at (40, 271) while the bar was at (101, 796), Now staying selected (Dec 31).
+    /// So it presses once the button can be hit and has stopped moving, then waits for the tab to read selected.
+    func tapTab(_ what: String = "", timeout: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date().addingTimeInterval(timeout)
         let p = NSPredicate(format: "exists == true AND hittable == true")
-        let ready = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: self)], timeout: timeout) == .completed
+        var ready = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: self)], timeout: timeout) == .completed
+        if ready {
+            var last = frame
+            repeat {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+                let now = frame
+                ready = now == last && isHittable
+                last = now
+            } while !ready && Date() < end
+        }
         XCTAssertTrue(ready, what.isEmpty ? "nothing to press: \(self)" : what, file: file, line: line)
         tap()
+        XCTAssertTrue(wait(for: \.isSelected, toEqual: true, timeout: 10), "the press did not select the tab: \(self)", file: file, line: line)
     }
+}
 }
 
 extension XCTestCase {

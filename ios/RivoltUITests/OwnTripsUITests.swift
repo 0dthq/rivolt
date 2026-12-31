@@ -13,7 +13,7 @@ final class OwnTripsUITests: XCTestCase {
                                 "-rivolt.period", "<\(Data(#"{"kind":"custom","offset":0,"from":"2026-05-01","to":"2026-06-30"}"#.utf8).map { String(format: "%02x", $0) }.joined())>"] + (own ? ["-uitest-own-trips"] : [])
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
-        tab.tapWhenHittable("the Activity tab is there")
+        tab.tapTab("the Activity tab is there")
         let trips = app.buttons["Trips"].firstMatch
         XCTAssertTrue(trips.waitForExistence(timeout: 20), "Trips is a choice")
         trips.tap()

@@ -43,7 +43,7 @@ final class ActivityRefreshUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_TRACE"] = trace.path
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
-        tab.tapWhenHittable("the Activity tab is there")
+        tab.tapTab("the Activity tab is there")
         pick("Map", in: app)
         _ = waitForReads(trace, 1)
         let opened = settledReads(trace)

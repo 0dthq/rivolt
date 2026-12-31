@@ -26,7 +26,7 @@ final class PlannerGatedUITests: XCTestCase {
 
         // The account buys Pro (in the app or on the web); the tab was visited, so it is kept alive: leaving and coming back reads /me again.
         XCTAssertTrue(FileManager.default.createFile(atPath: bought, contents: Data()))
-        app.buttons["Now"].firstMatch.tapWhenHittable()
+        app.buttons["Now"].firstMatch.tapTab()
         plan.tap()
         XCTAssertTrue(app.buttons["Plan the trip"].firstMatch.waitForExistence(timeout: 20), "the form is back without a restart")
         XCTAssertFalse(card.exists, "the tier fact is gone")
@@ -43,7 +43,7 @@ final class PlannerGatedUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_BOUGHT_PRO_FILE"] = bought
         app.launchArguments += ["-uitest-planner-gated"]
         app.launch()
-        app.buttons["Plan"].firstMatch.tapWhenHittable()
+        app.buttons["Plan"].firstMatch.tapTab()
         let card = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "part of the Pro tier")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         XCTAssertTrue(FileManager.default.createFile(atPath: bought, contents: Data()))
@@ -66,7 +66,7 @@ final class PlannerGatedUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_BOUGHT_PRO_FILE"] = bought
         app.launchArguments += ["-uitest-planner-gated", "-uitest-fake-purchase"]
         app.launch()
-        app.buttons["Plan"].firstMatch.tapWhenHittable()
+        app.buttons["Plan"].firstMatch.tapTab()
         app.buttons["settings-button"].firstMatch.tap()
         let row = app.buttons["Rivolt Pro"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the Rivolt Pro row is in Settings")

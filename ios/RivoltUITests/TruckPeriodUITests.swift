@@ -31,7 +31,7 @@ final class TruckPeriodUITests: XCTestCase {
         app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"] + dates
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
-        tab.tapWhenHittable(timeout: 30)
+        tab.tapTab(timeout: 30)
         let heading = app.staticTexts["Sleep and idle-awake"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20))
         bring(heading, up: app)
@@ -66,7 +66,7 @@ final class TruckPeriodUITests: XCTestCase {
         if let look = ProcessInfo.processInfo.environment["AX_APPEARANCE"] { app.launchArguments += ["-rivolt.appearance", look] }
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
-        tab.tapWhenHittable(timeout: 30)
+        tab.tapTab(timeout: 30)
 
         let heading = app.staticTexts["Sleep and idle-awake"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20), "the sleep card is there")

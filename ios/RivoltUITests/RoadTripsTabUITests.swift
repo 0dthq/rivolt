@@ -12,7 +12,7 @@ final class RoadTripsTabUITests: XCTestCase {
         app.launchArguments += ["-rivolt.appearance", appearance, "-rivolt.period", "<\(period)>"] + (on ? ["-uitest-whole-trip", "-uitest-own-trips"] : ["-uitest-now-v2"])
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
-        tab.tapWhenHittable("the Activity tab is there")
+        tab.tapTab("the Activity tab is there")
         return app
     }
 
