@@ -119,6 +119,14 @@ func TestMergeChainEnergyAndCost(t *testing.T) {
 	if m.d.EnergyUsedKWh != 0 || m.cost != nil || m.rate != nil {
 		t.Errorf("gated merge = energy %v cost %v rate %v", m.d.EnergyUsedKWh, m.cost, m.rate)
 	}
+	// A real leg with no energy and an unknown level may have dropped: it gates the same way.
+	for _, levels := range [][2]float64{{0, 75}, {0, 0}} {
+		u := c
+		u.d.StartSoCPct, u.d.EndSoCPct = levels[0], levels[1]
+		if m = mergeChainLikeWeb([]rtDrive{a, u}); m.d.EnergyUsedKWh != 0 {
+			t.Errorf("levels %v: energy %v, want 0", levels, m.d.EnergyUsedKWh)
+		}
+	}
 	// A tiny stub (0.05 mi, charge dropped, no energy) gates nothing.
 	stub := c
 	stub.d.DistanceMi = 0.05
