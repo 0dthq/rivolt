@@ -50,7 +50,7 @@ describe("the first minute of a drive", () => {
     expect(await tile("efficiency")).toContain("0 to 8 km/kWh");
     expect(await tile("speed")).toBe("80km/hSpeed0 to 160 km/hmark: this drive\'s top 80");
     expect(await tile("battery-temp")).toContain("-20 to 60°C");
-    expect(await tile("compass")).toBe("WHeading270° · 610 m");
+    expect(await tile("compass")).toBe("NWHeading270° · 610 m"); // the dial's own N, then the reading
   });
 });
 
