@@ -6,7 +6,6 @@ import { Card } from "./ui";
 import { num, pct } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { fieldHidden, fieldLabel } from "../lib/fieldSupport";
-import { formatDriveMode } from "../lib/driveMode";
 import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth";
 import { isOn } from "../lib/comfort";
 import { chargerWarning, ChargerWarning, closureLine } from "./LiveFacts";
@@ -15,28 +14,24 @@ import {
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
-import { CabinDay, EarlierCharges, LastTimes, ParkedLoss, SleepWeek } from "./LiveDig";
+import { CabinDay, EarlierCharges, LastTimes, Line, ParkedLoss, SleepWeek } from "./LiveDig";
 import { batteryGauge, cellsGauge, Gauges } from "./LiveGauges";
 import { seenWhen } from "../lib/nowState";
 
 type Row = { k: string; v: string | null | false | undefined };
 
-function Facts({ title, rows, testid }: { title: string; rows: Row[]; testid?: string }) {
-  const shown = rows.filter((r): r is Row & { v: string } => !!r.v && r.v !== "—");
-  if (shown.length === 0) return null;
+const known = (rows: Row[]) => rows.filter((r): r is Row & { v: string } => !!r.v && r.v !== "—");
+
+function Facts({ rows }: { rows: (Row & { v: string })[] }) {
   return (
-    <Card title={title}>
-      <div data-testid={testid}>
-        <dl className="space-y-2">
-          {shown.map((r) => (
-            <div key={r.k} className="flex items-baseline justify-between gap-3">
-              <dt className="text-sm text-neutral-400">{r.k}</dt>
-              <dd className="text-right text-sm font-medium tabular-nums text-neutral-100">{r.v.charAt(0).toUpperCase() + r.v.slice(1)}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </Card>
+    <dl className="space-y-2">
+      {rows.map((r) => (
+        <div key={r.k} className="flex items-baseline justify-between gap-3">
+          <dt className="text-sm text-neutral-400">{r.k}</dt>
+          <dd className="text-right text-sm font-medium tabular-nums text-neutral-100">{r.v.charAt(0).toUpperCase() + r.v.slice(1)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -64,13 +59,8 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
   const wrong = problems(s, vehicle.model);
   const twelve = formatTwelveVolt(s.twelve_volt_battery_health);
-  const truck = <LiveTruck vehicle={vehicle} state={s} charging={charging != null} small={charging != null} tires={false} />;
   const idle = charging == null;
-  const battery = (
-    <Facts
-      title="Battery and plug"
-      testid="live-charging-card"
-      rows={[
+  const facts = known([
         { k: "Capacity the truck reports", v: !!s.battery_capacity_kwh && `${Math.round(s.battery_capacity_kwh)} kWh` },
         // While it charges the plug is plainly in.
         { k: "Plug", v: idle && s.charger_status && (isPluggedIn(s) ? "Connected" : "Not connected") },
@@ -81,37 +71,38 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
           k: "Trip target",
           v: idle && s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && (s.trip_target_mins_remaining > 0 ? `${pct(s.trip_target_soc_pct, 0)} · ${formatChargeDuration(s.trip_target_mins_remaining)}` : pct(s.trip_target_soc_pct, 0)),
         },
-      ]}
-    />
-  );
-  const comfort = (
-    <Facts
-      title="Comfort and security"
-      testid="live-comfort-card"
-      rows={[
-        { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
-        { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
-        { k: "Pet Comfort temperature", v: isOn(s.pet_mode_status) && s.pet_mode_temperature_status && formatTitle(s.pet_mode_temperature_status) },
-        { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
-        { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
-        { k: "Alarm", v: formatAlarm(s.alarm_sound_status) },
-      ]}
-    />
-  );
-  const rest = (
-    <Facts
-      title="Truck"
-      testid="live-truck-card"
-      rows={[
         { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
         { k: "Odometer", v: miles(s.odometer_km) },
         { k: "Software", v: s.ota_current_version },
         { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
         { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
         { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
-        { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
         { k: "Driver", v: s.active_driver_name?.trim() },
-      ]}
+  ]);
+  const comfort = known([
+        { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
+        { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
+        { k: "Pet Comfort temperature", v: isOn(s.pet_mode_status) && s.pet_mode_temperature_status && formatTitle(s.pet_mode_temperature_status) },
+        { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
+        { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
+        { k: "Alarm", v: formatAlarm(s.alarm_sound_status) },
+  ]);
+  const truck = (
+    <LiveTruck
+      vehicle={vehicle}
+      state={s}
+      charging={!idle}
+      small={!idle}
+      rows={facts.length > 0 && <Facts rows={facts} />}
+      beside={
+        comfort.length > 0 && (
+          <Card title="Comfort and security">
+            <div data-testid="live-comfort-card">
+              <Facts rows={comfort} />
+            </div>
+          </Card>
+        )
+      }
     />
   );
   const alert = (warning || wrong.length > 0) && (
@@ -124,25 +115,17 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
       ))}
     </div>
   );
-  const groups = (
-    <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {battery}
-      {comfort}
-      {rest}
-    </div>
-  );
   // Charging, the session leads: its gauges, graphs and figures, then the truck.
   if (charging != null) {
     return (
       <div className="space-y-3">
         {alert}
         {charging}
-        <div className="empty:hidden">{truck}</div>
-        {groups}
+        {truck}
       </div>
     );
   }
-  // Parked: the gauges, the truck, what has happened to it lately, then the figures.
+  // Parked: the gauges, what has happened to the truck lately, then the truck and its figures.
   return (
     <div className="space-y-3">
       {alert}
@@ -155,15 +138,14 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
           !!twelve && twelve !== "—" && { id: "v12", title: "12V battery", value: twelve, fraction: null },
         ]}
       />
-      <div className="empty:hidden">{truck}</div>
-      <div className="grid items-start gap-3 empty:hidden lg:grid-cols-2">
-        {isPluggedIn(s) && <EarlierCharges vehicle={vehicle} state={s} />}
+      {isPluggedIn(s) && <EarlierCharges vehicle={vehicle} state={s} />}
+      <Line>
         <ParkedLoss vehicle={vehicle} />
-        <SleepWeek vehicle={vehicle} />
         <CabinDay vehicle={vehicle} />
-        <LastTimes vehicle={vehicle} />
-      </div>
-      {groups}
+      </Line>
+      <SleepWeek vehicle={vehicle} />
+      <LastTimes vehicle={vehicle} />
+      {truck}
     </div>
   );
 }

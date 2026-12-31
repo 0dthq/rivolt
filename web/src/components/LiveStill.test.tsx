@@ -40,11 +40,11 @@ afterEach(cleanup);
 describe("the Live page while parked", () => {
   it("has no row, picture or card for what the truck does not report", () => {
     show({});
-    for (const id of ["live-truck-view", "live-tires", "live-charging-card", "live-truck-card", "live-problems"]) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ["live-truck-view", "live-tires", "live-comfort-card", "live-truck-card", "live-problems"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(document.body.textContent).not.toContain("—");
   });
 
-  it("marks what is open on the truck and names it, with the tires under the wheels", () => {
+  it("marks what is open on the truck and names it, with the tires in their own card", () => {
     show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
     expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, a window · Unlocked");
     expect(screen.getByTestId("live-open-names").textContent).toBe("FrunkFront left window");
@@ -53,8 +53,8 @@ describe("the Live page while parked", () => {
     expect(screen.queryByTestId("live-open-front-door")).toBeNull();
     expect(screen.queryByTestId("live-closures")).toBeNull();
     expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
-    expect(screen.getByTestId("gauge-v12").textContent).toBe("Normal12V battery");
-    expect(screen.getByTestId("live-tires").textContent).toBe("42psiFront leftTire pressure");
+    expect(screen.getByTestId("gauge-v12").textContent).toBe("12V batteryNormal");
+    expect(screen.getByTestId("live-tires").textContent).toBe("Tire pressure42psiFront left");
   });
 
   it("names the open door and says one line when everything is shut", () => {
@@ -188,7 +188,7 @@ describe("the Live page while parked", () => {
     for (const word of ["Battery temperature", "Charge limit", "Plug", "Charger"]) expect(document.body.textContent).not.toContain(word);
     cleanup();
     show(over);
-    for (const word of ["Plug", "Charger"]) expect(screen.getByTestId("live-charging-card").textContent).toContain(word);
+    for (const word of ["Plug", "Charger"]) expect(screen.getByTestId("live-truck-card").textContent).toContain(word);
     // The charge limit is the tick on the Now card's ring.
     expect(document.body.textContent).not.toContain("Charge limit");
   });
@@ -196,9 +196,9 @@ describe("the Live page while parked", () => {
   it("says only what was reported when something was not, and gives the plug as a plain row", () => {
     show({ closures_unreported: ["tailgate", "tonneau"], locked: true, charger_status: "chrgr_sts_not_connected", power_state: "ready" });
     expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate closed · Locked");
-    expect(screen.getByTestId("live-charging-card").textContent).toContain("PlugNot connected");
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("PlugNot connected");
     // Awake or asleep is the header's one word, not a row.
-    expect(screen.queryByTestId("live-truck-card")).toBeNull();
+    expect(screen.queryByTestId("live-comfort-card")).toBeNull();
   });
 
   it("leads with the session while charging, then the truck and the figures", () => {
@@ -209,7 +209,7 @@ describe("the Live page while parked", () => {
   });
 
   it("has no charger row with nothing plugged in, and no charge port row while charging", () => {
-    const card = () => screen.getByTestId("live-charging-card").textContent;
+    const card = () => screen.getByTestId("live-truck-card").textContent;
     const over = { charger_state: "charging_ready", charge_port_state: "open", pack_temp_avg_c: 27 };
     show({ ...over, charger_status: "chrgr_sts_not_connected" });
     expect(card()).not.toContain("Charger");

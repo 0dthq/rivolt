@@ -15,7 +15,7 @@ import { tireWarnings } from "../lib/truckHealth";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 import { clock } from "../lib/nowState";
-import { CabinGraph, Figures, UsualRoute } from "./LiveDig";
+import { CabinGraph, Figures, Line, UsualRoute } from "./LiveDig";
 import { batteryGauge, degrees, Gauges } from "./LiveGauges";
 
 const MI_PER_KM = 0.6213711922;
@@ -81,7 +81,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       unit: effUnit,
       fraction: effNow / effBest,
       mark: effAvg ? Math.min(1, effAvg / effBest) : null,
-      caption: effAvg ? `tick: this drive, ${effAvg.toFixed(1)}` : null,
+      caption: effAvg ? `drive average ${effAvg.toFixed(1)}` : null,
     },
     state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
     batteryGauge(state, temperatureUnit, rows, "drive"),
@@ -144,7 +144,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
           ) : null}
         </Card>
       )}
-      <div className="grid items-start gap-3 lg:grid-cols-2">
+      <Line>
         {showClimb && (
           <Card title="Elevation">
             <LineChart ariaLabel="Elevation over this drive" height={130} yTicks={2} xTicks={3} formatX={clock} formatY={(v) => `${Math.round(v).toLocaleString()} ${km ? "m" : "ft"}`} series={[{ points: climb, color: "#38bdf8", strokeWidth: 1.4, area: true, label: "Elevation" }]} />
@@ -162,14 +162,16 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
             />
           </Card>
         )}
-        <CabinGraph samples={rows} title="Cabin temperature, this drive" />
+      </Line>
+      <CabinGraph samples={rows} title="Cabin temperature, this drive" />
+      <Line>
         {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
         {figures.some((f) => f.v) && (
           <Card title="This drive">
             <Figures rows={figures} />
           </Card>
         )}
-      </div>
+      </Line>
     </div>
   );
 }

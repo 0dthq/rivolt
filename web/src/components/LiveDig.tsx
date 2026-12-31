@@ -1,6 +1,6 @@
 // What the Live page adds to the Now card, to dig into: this charge against the earlier ones here, the last drive and charge, and the
 // week's sleep. Only reads the server already has; nothing the Now card shows is said again.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { backend, DETAIL_SAMPLE_LIMIT, type Charge, type Drive, type LiveSession, type Sample, type Vehicle, type VehicleState } from "../lib/api";
@@ -11,7 +11,7 @@ import { displayTimeZone, isActiveCharge, pct } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { clock, haversineM } from "../lib/nowState";
 import { formatScheduleStart } from "../lib/chargingSchedule";
-import { batteryGauge, cellsGauge, Gauges } from "./LiveGauges";
+import { batteryGauge, cellsGauge, cellsNote, Gauges } from "./LiveGauges";
 import { forVehicle } from "../lib/vehicleSamples";
 import { powerMax } from "./LiveChargeGraph";
 import { retryUnlessLimit } from "../lib/proLimit";
@@ -233,6 +233,7 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const scale = Math.max(hereBest, open?.MaxPowerKW ?? 0, ...powers, powerNow);
   const price = session?.active && !session.is_free_session ? perKwh(Number(session.current_price), session.current_currency, session.total_charged_energy_kwh) : null;
   const warning = chargerWarning("charging", s);
+  const battery = batteryGauge(s, temperatureUnit, mine, "charge");
   const schedules = (s.charging_schedules ?? []).filter((x) => x.enabled && x.applies_here === true);
   const figures = [
     { k: "Peak power", v: powers.length > 0 && `${Math.round(Math.max(...powers))} kW` },
@@ -249,8 +250,7 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
         state={s}
         items={[
           powerNow > 0 && { id: "power", title: "Power", value: `${Math.round(powerNow)}`, unit: "kW", fraction: scale > 0 ? powerNow / scale : null, caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
-          batteryGauge(s, temperatureUnit, mine, "charge"),
-          cellsGauge(s, temperatureUnit),
+          battery ? { ...battery, note: cellsNote(s, temperatureUnit) } : cellsGauge(s, temperatureUnit),
         ]}
       />
       {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
@@ -338,7 +338,7 @@ export function SleepWeek({ vehicle }: { vehicle: Vehicle }) {
   );
   return (
     <Card title="Sleep this week">
-      <div data-testid="live-sleep" className="space-y-3">
+      <div data-testid="live-sleep" className="grid gap-3 lg:grid-cols-2">
         {chart("Asleep", (d) => d.asleep_h, "#6366f1")}
         {chart("Awake while parked", (d) => d.idle_awake_h, "#f59e0b")}
       </div>
@@ -419,4 +419,9 @@ export function UsualRoute({ vehicle, from, to, startedMs }: { vehicle: Vehicle;
       </div>
     </Card>
   );
+}
+
+// Cards that share a line on a wide screen: equal heights, and one left alone takes the whole line.
+export function Line({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-3 empty:hidden lg:flex-row lg:[&>*]:min-w-0 lg:[&>*]:flex-1">{children}</div>;
 }
