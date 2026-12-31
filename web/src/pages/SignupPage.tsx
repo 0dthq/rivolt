@@ -103,13 +103,13 @@ function WebSignup() {
 
   // Request-access form state. When the URL has no valid token this
   // is the page's primary content — anyone can leave their email and
-  // we'll come back via email with a one-click signup link.
+  // we'll come back via email with a one-click sign-up link.
   // In full-mode, the email field is pre-filled from the redirect.
   const [reqEmail, setReqEmail] = useState(fullEmail);
   const [reqError, setReqError] = useState<string | null>(null);
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqSent, setReqSent] = useState(false);
-  // True when the server mailed the signup link at once (room under the cap).
+  // True when the server mailed the sign-up link at once (room under the cap).
   const [reqAuto, setReqAuto] = useState(false);
 
   // A signed-in visitor has an account already (they followed an "Add my truck" or "Connect" link, or opened /signup by hand): send them on
@@ -265,12 +265,11 @@ function WebSignup() {
 
       {fullMode && !tokenMode && !reqSent && (
         <p className="as-lead">
-          All seats are currently taken. We've pre-filled your email{fullProvider ? ` from ${fullProvider}` : ""}: leave the request below
-          and we'll let you know when a seat opens up.
+          All seats are taken right now. Leave your email and we'll tell you when one opens up.
         </p>
       )}
-      {tokenStatus === "checking" && <AppLoading>Checking your signup link…</AppLoading>}
-      {tokenStatus === "invalid" && !reqSent && <p role="alert" className="as-bad">This signup link is invalid or has expired. Request a new one below.</p>}
+      {tokenStatus === "checking" && <AppLoading>Checking your sign-up link…</AppLoading>}
+      {tokenStatus === "invalid" && !reqSent && <p role="alert" className="as-bad">This sign-up link is invalid or has expired. Request a new one below.</p>}
       {tokenMode && <p className="as-lead">This is the last step for your new account.</p>}
 
       {!tokenMode && tokenStatus !== "checking" && !reqSent && (
@@ -281,8 +280,8 @@ function WebSignup() {
                 ? "This is a Rivolt account, not your Rivian one: any email works. You choose how to start on the next screen."
                 : `Rivolt is an open-source Rivian companion. ${
                     oauthProviders && oauthProviders.length > 0
-                      ? "Sign up instantly with a provider below, or enter your email and we'll send you a signup link."
-                      : "Enter your email and we'll send you a signup link."
+                      ? "Sign up instantly with a provider below, or enter your email and we'll send you a sign-up link."
+                      : "Enter your email and we'll send you a sign-up link."
                   } It is separate from your Rivian account: any email works.`}
             </p>
           )}
@@ -299,7 +298,7 @@ function WebSignup() {
             <AppField label="Email" type="email" autoComplete="email" autoCapitalize="none" required placeholder="you@example.com"
               value={reqEmail} error={reqError} onChange={(v) => { setReqEmail(v); setReqError(null); }} />
             <AppButton busy={reqSubmitting} busyText="Sending…" disabled={!reqEmail.trim() || (v2Default && !ticked)}>
-              {v2Default ? "Email me a sign-up link" : "Send signup link"}
+              {fullMode ? "Tell me when there's a seat" : v2Default ? "Email me a sign-up link" : "Send sign-up link"}
             </AppButton>
           </form>
         </>
@@ -343,14 +342,14 @@ function WebSignup() {
         </p>
       )}
 
-      {tokenStatus !== "checking" && v2 && !v2Default && (
+      {tokenMode && v2 && (
         <p data-signup-next className="as-note">
           <strong>What's next:</strong> you'll connect your Rivian account; a separate driver account is safer (
           <Link to="/driver-account" target="_blank" className="as-link">how</Link>
           ). Used ElectraFi? You can import your past drives and charges afterwards.
         </p>
       )}
-      {tokenStatus !== "checking" && !v2 && (
+      {tokenStatus !== "checking" && !fullMode && !v2 && (
         <p className="as-note">
           <strong>What's next:</strong> you'll connect your Rivian account, the same login you use in the Rivian app (see the{" "}
           <a href="https://github.com/apohor/rivolt/blob/main/docs/SIGNUP.md" target="_blank" rel="noopener noreferrer" className="as-link">

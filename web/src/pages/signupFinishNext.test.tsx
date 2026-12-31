@@ -68,6 +68,15 @@ describe("finish page: What's next", () => {
     expect(screen.queryByText(/invalid or has expired/)).toBeNull();
   });
 
+  it("at capacity: asks for the email to tell when a seat opens, promises no link and no next step", async () => {
+    await mount(["signup_v2"], "/signup/full?email=new%40example.com&provider=google");
+    await screen.findByRole("heading", { name: "We're at capacity" });
+    expect(screen.getByText("All seats are taken right now. Leave your email and we'll tell you when one opens up.")).toBeTruthy();
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("new@example.com");
+    expect((screen.getByRole("button", { name: "Tell me when there's a seat" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.body.textContent).not.toMatch(/What's next|sign-?up link/);
+  });
+
   it("key off: today's box, unchanged", async () => {
     await mount([]);
     await screen.findByText(/same login you use in the Rivian/);
