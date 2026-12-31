@@ -24,7 +24,8 @@ const DRAFT = {
 };
 
 async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile: boolean, answer: ReturnType<typeof j>, nightAnswer?: ReturnType<typeof j>, typed: object = {}) {
-  await stubApi(page, { designPreview: ["plan_v2"], rivian, demo: true });
+  // No position from the truck: its place would fill From first and ask for a zone before the draft is drawn (the wait below).
+  await stubApi(page, { designPreview: ["plan_v2"], rivian, demo: true, noFix: true });
   await page.route("**/api/vehicles", (r) => r.fulfill(j(onFile ? [{ id: VEHICLE_ID, name: "Sample R1S", model: "R1S", pack_kwh: 135 }] : [])));
   await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: onFile ? [TRUCK] : [] })));
   await page.route("**/api/vehicles/discovery", (r) => r.fulfill(j({ state: "none" })));
@@ -34,7 +35,11 @@ async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile
   const draft = nightAnswer ? { ...DRAFT, extraStops: [{ label: "Lone Pine", lat: 36.6, lon: -118.06 }], overnightFlags: [true] } : { ...DRAFT, ...typed };
   // Both places are filled in from a kept draft: with a truck on file From starts as the truck's own place.
   await page.addInitScript((draft) => sessionStorage.setItem("rivolt.plannerDraft", JSON.stringify({ v: 1, at: Date.now(), draft })), draft);
+  // The button is enabled as soon as the draft is drawn, a moment before the planner's effects run: pressed in that moment, the request is built from
+  // the empty form and the page says the planner isn't answering. The same effects ask for the draft's zones, so wait for that question.
+  const settled = page.waitForRequest("**/api/trips/zones");
   await page.goto("/trips/plan");
+  await settled;
   await page.getByRole("button", { name: /^Plan (2-day )?trip$/ }).click();
   return () => asked;
 }
@@ -63,6 +68,8 @@ for (const width of [393, 1280]) {
         // Settings is drawn, so the planner is gone; Back brings up a new one, with the typed trip still in it.
         await expect(page.locator("[data-plan-form]")).toHaveCount(0);
         await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+        // The planner keeps the trip in its cleanup, which runs a moment after Settings is drawn: gone Back before that, there is nothing to bring up.
+        await page.waitForFunction(() => sessionStorage.getItem("rivolt.plannerKept") !== null);
         await page.goBack();
         await expect(page.locator("[data-plan-form]")).toBeVisible();
         await expect(page.getByRole("group", { name: "From" })).toContainText(/Home|Pasadena/); // the sample start is named Home
