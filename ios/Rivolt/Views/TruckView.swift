@@ -466,7 +466,7 @@ struct TruckContent: View {
     /// comparison with the spec, no "degradation".
     @ViewBuilder
     private var packCard: some View {
-        ThemeSection(title: "Battery capacity", pro: true) {
+        ThemeSection(title: "Battery capacity") {
             if model.pack == nil && model.trends == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else if model.pack?.value == nil && model.trends?.value == nil && (model.pack == .limited || model.trends == .limited) {
@@ -508,7 +508,7 @@ struct TruckContent: View {
     // MARK: Trends
 
     private func trendsCard(_ t: TruckTrends) -> some View {
-        ThemeSection(title: "Trends for your truck", pro: true) {
+        ThemeSection(title: "Trends for your truck") {
             // Efficiency only: the capacity estimate's history is in Battery capacity.
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -545,7 +545,7 @@ struct TruckContent: View {
     // MARK: Range at different temperatures
 
     private func coldCard(_ d: ColdRange) -> some View {
-        ThemeSection(title: "Range at different temperatures", pro: true) {
+        ThemeSection(title: "Range at different temperatures") {
             if d.reason == "not_tracked" {
                 Text("Can't be tracked on this truck yet.").themeText(.value, color: Theme.textSecondary)
             } else {

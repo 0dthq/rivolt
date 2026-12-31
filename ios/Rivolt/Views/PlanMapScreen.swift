@@ -702,7 +702,6 @@ struct WeatherToggle: View {
 struct RadarControls: View {
     let model: RadarModel
     let toggle: () -> Void
-    @Environment(\.isDemo) private var isDemo
 
     var body: some View {
         if model.availability == .available {
@@ -713,10 +712,9 @@ struct RadarControls: View {
                     .frame(width: 44, height: 44)
                     .background(model.isOn ? Theme.accentButton : Theme.card.opacity(0.92), in: Circle())
                     .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                    .overlay(alignment: .bottomTrailing) { ProTag().dynamicTypeSize(...DynamicTypeSize.large).offset(x: 6, y: 4) }  // draws only in the demo; the button is a set size, so its tag is too (at AX3 it ran off the screen's edge)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isDemo ? "Radar, Pro feature" : "Radar")
+            .accessibilityLabel("Radar")
             .accessibilityValue(model.isOn ? "on" : "off")
             .accessibilityHint("Shows live rain radar from NOAA under the route")
         }
