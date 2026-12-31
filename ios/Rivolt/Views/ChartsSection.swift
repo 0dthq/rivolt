@@ -20,7 +20,6 @@ struct ChartsSection: View {
     @State private var selectedDate: Date?
     @State private var steppedTo: DayValue?
 
-    private var inspectedMiles: DayValue? { ChartMath.inspectedDay(selectedDate, among: miles, calendar: calendar) ?? steppedTo }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -35,18 +34,24 @@ struct ChartsSection: View {
 
     private var miles: [DayValue] {
         guard let points = model.points else { return [] }
+        let km = useKm
         return ChartMath.milesPerDay(points.drives, over: days, calendar: calendar)
-            .map { DayValue(day: $0.day, value: useKm ? $0.value * 1.609344 : $0.value) }
+            .map { DayValue(day: $0.day, value: km ? $0.value * 1.609344 : $0.value) }
     }
 
-    private var milesSpoken: (label: String, value: String) {
-        ChartMath.spokenDaily(title: "\(useKm ? "Kilometres" : "Miles") per day", period: period, bars: miles, calendar: calendar) {
+    private func milesSpoken(_ bars: [DayValue]) -> (label: String, value: String) {
+        ChartMath.spokenDaily(title: "\(useKm ? "Kilometres" : "Miles") per day", period: period, bars: bars, calendar: calendar) {
             "\(Int($0.rounded())) \(useKm ? "kilometres" : "miles")"
         }
     }
 
     private var milesCard: some View {
         ThemeSection(title: "\(useKm ? "Kilometres" : "Miles") per day · \(month.title(calendar: calendar))") {
+            // Worked out once per draw: "All time" is thousands of days, and asking again for every bar froze the app.
+            let miles = self.miles
+            let picked = ChartMath.inspectedDay(selectedDate, among: miles, calendar: calendar) ?? steppedTo
+            let unit = distanceUnit
+            let spoken = milesSpoken(miles)
             if model.points == nil {
                 ChartEmpty(text: model.isLoading ? "Loading…" : "Couldn't load this chart.")
             } else if miles.allSatisfy({ $0.value == 0 }) {
@@ -55,13 +60,13 @@ struct ChartsSection: View {
                 // A round top and round ticks (0 · 200 · 400 · 600), not the data's own maximum split in halves (509 and 255).
                 let axis = ChartMath.niceAxis(max: miles.map(\.value).max() ?? 1)
                 let top = axis.top
-                InspectReadout(text: inspectedMiles.map { ChartMath.milesReadout($0, unit: distanceUnit, calendar: calendar) })
+                InspectReadout(text: picked.map { ChartMath.milesReadout($0, unit: unit, calendar: calendar) })
                 Chart {
                     ForEach(miles) { d in
-                        BarMark(x: .value("Day", d.day, unit: .day), y: .value(distanceUnit, d.value))
+                        BarMark(x: .value("Day", d.day, unit: .day), y: .value(unit, d.value))
                             .foregroundStyle(LinearGradient(colors: [Theme.chartMilesBar, Theme.chartMilesBar.opacity(0.35)], startPoint: .top, endPoint: .bottom))
                             .cornerRadius(2)
-                            .opacity(inspectedMiles == nil || inspectedMiles == d ? 1 : 0.45)
+                            .opacity(picked == nil || picked == d ? 1 : 0.45)
                     }
                 }
                 .chartScrub($selectedDate)
@@ -86,11 +91,11 @@ struct ChartsSection: View {
                 }
                 .frame(height: chartHeight)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(milesSpoken.label)
-                .accessibilityValue(inspectedMiles.map { ChartMath.milesReadout($0, unit: useKm ? "kilometres" : "miles", calendar: calendar) } ?? milesSpoken.value)
+                .accessibilityLabel(spoken.label)
+                .accessibilityValue(picked.map { ChartMath.milesReadout($0, unit: useKm ? "kilometres" : "miles", calendar: calendar) } ?? spoken.value)
                 // VoiceOver reads a day at a time: swipe up for the next day, down for the previous.
                 .accessibilityAdjustableAction { direction in
-                    steppedTo = ChartMath.steppedDay(from: inspectedMiles, step: direction == .increment ? 1 : -1, among: miles)
+                    steppedTo = ChartMath.steppedDay(from: picked, step: direction == .increment ? 1 : -1, among: miles)
                 }
             }
         }
