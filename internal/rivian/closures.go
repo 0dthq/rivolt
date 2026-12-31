@@ -213,7 +213,15 @@ func (s *State) deriveClosures() {
 		}
 	}
 	group(closureLocked, anyLock, &s.Locked)
-	group(closureDoors, anyDoor, &s.DoorsClosed)
+	// Four doors share one word: "closed" needs all four to have said so, "not closed" needs only one.
+	if s.ClosuresSeen&anyDoor != 0 {
+		s.DoorsClosed = s.ClosuresOpen&anyDoor == 0
+		if !s.DoorsClosed || s.ClosuresSeen&anyDoor == anyDoor {
+			s.ClosuresUnreported &^= closureDoors
+		} else {
+			s.ClosuresUnreported |= closureDoors
+		}
+	}
 	group(closureFrunk, shutFrunk, &s.FrunkClosed)
 	group(closureLiftgate, shutLiftgate, &s.LiftgateClosed)
 	group(closureTailgate, shutTailgate, &s.TailgateClosed)
