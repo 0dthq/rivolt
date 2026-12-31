@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -87,10 +88,35 @@ func (r *IdentityRevoker) RevokeRemembered(ctx context.Context, uid uuid.UUID) e
 	if id == "" {
 		return nil
 	}
-	// Kratos first: such a session is a way in by itself, and a Hydra that hangs must not use up the time to end it.
-	errs := []error{forgetStep("kratos_sessions", r.Kratos.RevokeIdentitySessions(ctx, id))}
+	// Kratos first: such a session is a way in by itself.
+	calls := []func(context.Context) error{
+		func(ctx context.Context) error {
+			return forgetStep("kratos_sessions", r.Kratos.RevokeIdentitySessions(ctx, id))
+		},
+	}
 	if r.Hydra.Enabled() {
-		errs = append(errs, forgetStep("hydra_login", r.Hydra.RevokeLoginSessions(ctx, id)), forgetStep("hydra_consent", r.Hydra.RevokeConsentSessions(ctx, id)))
+		calls = append(calls,
+			func(ctx context.Context) error {
+				return forgetStep("hydra_login", r.Hydra.RevokeLoginSessions(ctx, id))
+			},
+			func(ctx context.Context) error {
+				return forgetStep("hydra_consent", r.Hydra.RevokeConsentSessions(ctx, id))
+			})
+	}
+	return eachInItsShare(ctx, calls)
+}
+
+// eachInItsShare makes the calls in order and returns every error. When ctx has a deadline, each call may take only its share of the time that is
+// left, so one that hangs leaves time for the next. Without a deadline the clients' own timeouts bound each call.
+func eachInItsShare(ctx context.Context, calls []func(context.Context) error) error {
+	var errs []error
+	for i, call := range calls {
+		cctx, cancel := ctx, context.CancelFunc(func() {})
+		if end, ok := ctx.Deadline(); ok {
+			cctx, cancel = context.WithTimeout(ctx, time.Until(end)/time.Duration(len(calls)-i))
+		}
+		errs = append(errs, call(cctx))
+		cancel()
 	}
 	return errors.Join(errs...)
 }

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -326,34 +326,51 @@ func TestResetPasswordSignsOutWhenTheIdentityServerHangs(t *testing.T) {
 	}
 }
 
-// The same with the real revoker and only Hydra hanging: the Kratos sessions, which are a way in by themselves, still end.
-func TestResetPasswordEndsKratosSessionsWhenHydraHangs(t *testing.T) {
-	e := newResetEnv(t)
-	stop := make(chan struct{})
-	hs := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
-	defer hs.Close()
-	defer close(stop)
-	hc, err := hydra.New(hydra.Config{AdminURL: hs.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ended atomic.Int32
-	ks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/sessions") {
-			ended.Add(1)
+// The same with the real revoker and one call that hangs: every other call is still made in time.
+func TestResetPasswordMakesTheOtherCallsWhenOneHangs(t *testing.T) {
+	kratosEnd, login, consent := "DELETE /admin/identities/kid-1/sessions", "DELETE /admin/oauth2/auth/sessions/login", "DELETE /admin/oauth2/auth/sessions/consent"
+	for _, hung := range []string{kratosEnd, login, consent} {
+		e := newResetEnv(t)
+		stop := make(chan struct{})
+		var mu sync.Mutex
+		var answered []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			call := r.Method + " " + r.URL.Path
+			if call == hung {
+				<-stop
+				return
+			}
+			if r.Method == http.MethodDelete {
+				mu.Lock()
+				answered = append(answered, call)
+				mu.Unlock()
+			}
+			if strings.HasPrefix(r.URL.Path, "/admin/oauth2/") {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			e.k.handler(w, r)
+		}))
+		hc, err := hydra.New(hydra.Config{AdminURL: srv.URL})
+		if err != nil {
+			t.Fatal(err)
 		}
-		e.k.handler(w, r)
-	}))
-	defer ks.Close()
-	kc, err := kratos.New(kratos.Config{AdminURL: ks.URL, PublicURL: ks.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.api.step = 300 * time.Millisecond
-	e.api.Remembered = &IdentityRevoker{Kratos: kc, Hydra: hc, Username: e.api.Address}
-	tok, _ := e.links.Create(context.Background(), uuid.New())
-	if rec := e.post(e.api.reset, `{"token":"`+tok+`","new":"`+goodReset+`"}`); rec.Code != 502 || ended.Load() != 1 || e.sess.n != 1 || e.links.used {
-		t.Errorf("%d %s: Kratos sessions ended %d, Rivolt sessions %d, link used up %v", rec.Code, rec.Body, ended.Load(), e.sess.n, e.links.used)
+		kc, err := kratos.New(kratos.Config{AdminURL: srv.URL, PublicURL: srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.api.step = time.Second
+		e.api.Remembered = &IdentityRevoker{Kratos: kc, Hydra: hc, Username: e.api.Address}
+		tok, _ := e.links.Create(context.Background(), uuid.New())
+		rec := e.post(e.api.reset, `{"token":"`+tok+`","new":"`+goodReset+`"}`)
+		mu.Lock()
+		want := slices.DeleteFunc([]string{kratosEnd, login, consent}, func(c string) bool { return c == hung })
+		if rec.Code != 502 || !slices.Equal(answered, want) || e.sess.n != 1 || e.links.used {
+			t.Errorf("%s hangs: %d, answered %v, Rivolt sessions %d, link used up %v", hung, rec.Code, answered, e.sess.n, e.links.used)
+		}
+		mu.Unlock()
+		close(stop)
+		srv.Close()
 	}
 }
 

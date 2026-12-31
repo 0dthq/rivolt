@@ -42,8 +42,8 @@ func TestSignupRequestForAnExistingAccountMailsTheWayBackIn(t *testing.T) {
 					mu.Unlock()
 					return nil
 				},
-				existingSent: newFailLimiter(autoMaxPerEmail, autoWindow),
-				wg:           &wg,
+				mailed: newFailLimiter(autoMaxPerEmail, autoWindow),
+				wg:     &wg,
 			}
 			for range 5 {
 				rec := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func TestSignupRequestAnswersBeforeTheExistingAccountMail(t *testing.T) {
 		capOK:        func(context.Context) (bool, error) { return true, nil },
 		userExists:   func(context.Context, string) (bool, error) { return true, nil },
 		tellExisting: func(context.Context, string, string) error { <-release; return nil },
-		existingSent: newFailLimiter(autoMaxPerEmail, autoWindow),
+		mailed:       newFailLimiter(autoMaxPerEmail, autoWindow),
 		wg:           &wg,
 	}
 	done := make(chan bool, 1)
@@ -127,7 +127,7 @@ func TestAccountExistsMailLimitHoldsForRequestsAtTheSameMoment(t *testing.T) {
 	for range 5 { // each its own pod
 		a := &autoApprove{
 			tellExisting: func(context.Context, string, string) error { sent.Add(1); return nil },
-			existingSent: newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(rdb, "t", "account-exists-mail", []byte("k"), nil),
+			mailed:       newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(rdb, "t", "signup-mail", []byte("k"), nil),
 			wg:           &wg,
 		}
 		a.mailExisting(context.Background(), nil, "old@example.com", "")
@@ -136,6 +136,20 @@ func TestAccountExistsMailLimitHoldsForRequestsAtTheSameMoment(t *testing.T) {
 	if sent.Load() != 3 {
 		t.Errorf("%d mails, want 3", sent.Load())
 	}
+}
+
+// Three requests that all passed the count in the database at the same moment: a fourth goes no further, on any pod.
+func TestSignupLinkMailLimitCountsBeforeTheDatabase(t *testing.T) {
+	a := &autoApprove{mailed: newFailLimiter(autoMaxPerEmail, autoWindow)}
+	for range autoMaxPerEmail {
+		a.mailed.take(emailLimitKey("new@example.com"))
+	}
+	defer func() {
+		if recover() != nil {
+			t.Error("the fourth request went on to the database")
+		}
+	}()
+	a.approve(context.Background(), nil, nil, "new@example.com", "", "")
 }
 
 // Asking on and on must not keep the owner's address blocked: only the mails that went out count. The same with Redis and without.

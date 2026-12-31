@@ -71,11 +71,11 @@ func accountExistsMail(baseURL, to, from string, way signInWay) email.Message {
 // mailExisting sends that mail in the background, at most autoMaxPerEmail a day for one address. Nothing here may slow the answer down or
 // change it: either would tell that the address has an account.
 func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to, from string) {
-	if a.tellExisting == nil || a.existingSent == nil {
+	if a.tellExisting == nil || a.mailed == nil {
 		return
 	}
 	goTracked(a.wg, func() {
-		if !a.existingSent.take(emailLimitKey(to)) {
+		if !a.mailed.take(emailLimitKey(to)) {
 			return
 		}
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
