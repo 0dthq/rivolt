@@ -28,6 +28,8 @@ struct LoginView: View {
     @State private var otherServer = ""
     @State private var isWorking = false
     @State private var message: String?
+    /// What is wrong with the typed server address; shown under its field.
+    @State private var serverError: String?
 
     var body: some View {
         ScrollView {
@@ -121,6 +123,9 @@ struct LoginView: View {
                     .padding(.vertical, 2.5 * Theme.unit)
                     .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))
+                if let serverError {
+                    Text(serverError).themeText(.subline, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Use this server") { Task { await checkServer() } }
                     .buttonStyle(ThemeSecondaryButtonStyle())
                     .disabled(isWorking || otherServer.isEmpty)
@@ -161,6 +166,7 @@ struct LoginView: View {
 
     private func checkServer() async {
         message = nil
+        serverError = nil
         isWorking = true
         defer { isWorking = false }
         do {
@@ -169,12 +175,12 @@ struct LoginView: View {
                 message = "Using \(state.serverURL.host ?? "that server")."
                 showOtherServer = false
             case .notRivolt:
-                message = SignInError.notRivolt.localizedDescription
+                serverError = SignInError.notRivolt.localizedDescription
             case .appTooOld:
-                message = SignInError.updateApp.localizedDescription
+                serverError = SignInError.updateApp.localizedDescription
             }
         } catch {
-            message = error.localizedDescription
+            serverError = error.localizedDescription
         }
     }
 }

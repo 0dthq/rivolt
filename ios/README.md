@@ -32,10 +32,10 @@ rivolt.dev comes back to the app on its Universal Link
 (`https://rivolt.dev/app/callback`); any other server on `rivolt://auth`.
 Design: the team's `ios-app-design.md` §2.
 
-**Self-hosters:** "Use your own server" on the sign-in screen accepts an https address
+**Self-hosters:** "Use your own server" on the first screen accepts an https address
 and checks it against the server's `/api/app/config`. The server offers app
 sign-in only when `RIVOLT_APP_CALLBACK_URL=rivolt://auth` is set (that is the
-`app_login` flag); until then the Sign in button is greyed out with the reason.
+`app_login` flag); until then "Create account or sign in" is greyed out with the reason.
 Notifications in the App Store build come only from rivolt.dev (they need
 Rivolt's Apple key); a self-hosted server can sign in and read data, but not
 push to that build.
