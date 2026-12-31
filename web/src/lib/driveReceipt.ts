@@ -57,7 +57,7 @@ export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: Dista
   const legs = d.round_trip_legs ?? 1;
   const totals: ReceiptModel["totals"] = [];
   if (d.EnergyUsedKWh > 0 && d.DistanceMi > 0) totals.push({ label: "Efficiency", value: `${(miles / d.EnergyUsedKWh).toFixed(2)} ${o.unit}/kWh` });
-  if (d.StartSoCPct > 0 || d.EndSoCPct > 0) totals.push({ label: "Battery", value: `${Math.round(d.StartSoCPct)}% → ${Math.round(d.EndSoCPct)}%` });
+  if (d.StartSoCPct > 0 && d.EndSoCPct > 0) totals.push({ label: "Battery", value: `${Math.round(d.StartSoCPct)}% → ${Math.round(d.EndSoCPct)}%` });
   const cost = o.parts.cost && d.estimated_cost && d.estimated_cost > 0 ? { label: "Charging cost (estimate)", value: formatMoney(d.estimated_cost, d.estimated_currency || "USD") } : null;
   return {
     head: [legs > 1 ? "RIVOLT · ROUND TRIP" : "RIVOLT · DRIVE", o.model],

@@ -119,7 +119,7 @@ struct DriveTimelineCard: View {
         if let c = cursor { return Self.readout(data, at: c, calendar: calendar, metric: metric) }
         var parts = ["Whole drive", "max \(NumberText.fixed(drive.maxSpeedMph * k, 0)) \(speedUnit)", "avg \(NumberText.fixed(drive.avgSpeedMph * k, 0)) \(speedUnit)"]
         if drive.energyUsedKwh > 0 { parts.append("used \(NumberText.fixed(drive.energyUsedKwh, 1)) kWh") }
-        parts.append("battery \(NumberText.fixed(drive.startSocPct, 0)) → \(NumberText.fixed(drive.endSocPct, 0))%")
+        if let level = ActivityLogic.levelChange(start: drive.startSocPct, end: drive.endSocPct) { parts.append("battery \(level)") }
         return parts.joined(separator: " · ")
     }
 

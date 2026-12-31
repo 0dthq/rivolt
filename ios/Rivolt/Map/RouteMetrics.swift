@@ -105,7 +105,7 @@ enum RouteMetrics {
     /// The pack's size as this drive's own figures imply it (energy used over the share of the battery it took), so the map's efficiency agrees with
     /// the drive's headline mi/kWh. Nil when the drive used under 5 points of battery.
     static func packKWh(energyUsedKWh: Double?, startSoc: Double?, endSoc: Double?) -> Double? {
-        guard let e = finite(energyUsedKWh), let a = finite(startSoc), let b = finite(endSoc), e > 0, a - b >= 5 else { return nil }
+        guard let e = finite(energyUsedKWh), let a = finite(startSoc), let b = finite(endSoc), e > 0, b > 0, a - b >= 5 else { return nil }
         return e / ((a - b) / 100)
     }
 }

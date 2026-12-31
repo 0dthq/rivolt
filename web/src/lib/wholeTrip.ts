@@ -2,7 +2,7 @@
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
 import { api, type Charge, type Drive, type PvaComparison } from "./api";
 import { appPath } from "./demo";
-import { displayTimeZone } from "./format";
+import { displayTimeZone, socChange } from "./format";
 import { formatMoney } from "./ledger";
 import { MI_PER_KM, type DistanceUnit } from "./preferences";
 import { proLimitOf } from "./proLimit";
@@ -202,7 +202,7 @@ export function minutesText(min: number): string {
 // What a charge did, by the server's own rule (ledger addedCharge): under 0.05 kWh is nothing, and a lost meter count is told by the battery.
 const CRUMB_KWH = 0.05;
 export const hasMeteredEnergy = (c: Charge) => c.EnergyAddedKWh >= CRUMB_KWH;
-export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c.StartSoCPct >= 1;
+export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || socChange(c.StartSoCPct, c.EndSoCPct) >= 1;
 
 // A charge whose meter count was lost and that nobody priced. The server can't price it and doesn't count it as unpriced, so its cost is unknown,
 // not zero. A cost the user set or Rivian billed, zero included, is a price.

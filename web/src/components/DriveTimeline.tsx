@@ -39,7 +39,7 @@ import {
   snapToSample,
   type Moment,
 } from "../lib/driveTimelineData";
-import { displayTimeZone } from "../lib/format";
+import { displayTimeZone, pct } from "../lib/format";
 import { buildElevPts, derivePower } from "../lib/power";
 import { smoothGaussianTime } from "../lib/smooth";
 import { Icon, closeIcon, fullScreenIcon } from "../icons";
@@ -860,7 +860,7 @@ function Readout({
           <span className="tabular-nums text-neutral-300">
             battery{" "}
             <b className="font-medium text-neutral-100">
-              {drive.StartSoCPct.toFixed(0)}→{drive.EndSoCPct.toFixed(0)} %
+              {pct(drive.StartSoCPct)}→{pct(drive.EndSoCPct)}
             </b>
           </span>
         </>

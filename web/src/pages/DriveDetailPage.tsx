@@ -26,6 +26,7 @@ import {
   formatDuration,
   num,
   pct,
+  socChange,
 } from "../lib/format";
 import { collapseRoundTrips, driveDurationSeconds } from "../lib/drives";
 import { cleanTrack } from "../lib/driveTrack";
@@ -375,7 +376,7 @@ export default function DriveDetailPage() {
   // agree with the drive's headline mi/kWh. Absent when the drive used under 5 points of battery (too coarse to say).
   const mapPackKWh = useMemo(() => {
     if (!drive) return undefined;
-    const used = drive.StartSoCPct - drive.EndSoCPct;
+    const used = socChange(drive.EndSoCPct, drive.StartSoCPct);
     return drive.EnergyUsedKWh > 0 && used >= 5 ? drive.EnergyUsedKWh / (used / 100) : undefined;
   }, [drive]);
 
