@@ -14,15 +14,12 @@ import { tireWarnings } from "../lib/truckHealth";
 import { formatDriveMode } from "../lib/driveMode";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
+import { clock } from "../lib/nowState";
 
 const MI_PER_KM = 0.6213711922;
 const FT_PER_M = 3.2808399;
 
 const LiveDriveMap = lazy(() => import("../map/LiveDriveMap").then((m) => ({ default: m.LiveDriveMap })));
-
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
 
 export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: Vehicle; state: VehicleState; untilMs?: number | null }) {
   const { distanceUnit, temperatureUnit } = usePreferences();
@@ -53,13 +50,14 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const dest = useLiveDestination(vehicle.id);
   const mapDest = useMemo(() => (dest ? { lat: dest.lat, lon: dest.lon, name: dest.name, route: destinationRoute(dest) } : null), [dest]);
   // The server works it out, one figure near the destination and a range far out.
-  const a = dest?.arrival;
+  // A truck out of signal (`untilMs`) promises nothing ahead: no arrival or next stop from an old position.
+  const a = untilMs == null ? dest?.arrival : undefined;
   const arrival = a ? (a.low_pct === a.high_pct ? `${a.low_pct}%` : `${a.low_pct} to ${a.high_pct}%`) : null;
   const nearEnd = !!d && dest?.miles_left != null && dest.miles_left < d.distance_mi;
   const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches;
   const mapHeight = wide ? 600 : 420;
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
-  const stop = dest?.next_stop;
+  const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
   // Said quietly under the rest.
   const also = [

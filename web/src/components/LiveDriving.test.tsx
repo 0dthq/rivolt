@@ -9,6 +9,10 @@ import * as prefs from "../lib/preferences";
 import { backend, type Vehicle, type VehicleState } from "../lib/api";
 
 vi.mock("../lib/config", async (orig) => ({ ...(await orig<typeof import("../lib/config")>()), useDesignPreview: (k: string) => k === "live_v2" }));
+vi.mock("./charts", async (orig) => ({
+  ...(await orig<typeof import("./charts")>()),
+  LineChart: (p: { series: { points: { x: number }[] }[] }) => <div data-testid="climb-end">{new Date(p.series[0].points.at(-1)!.x).toISOString()}</div>,
+}));
 vi.mock("../map/LiveDriveMap", () => ({ LiveDriveMap: (p: { frameAhead?: boolean }) => <div data-testid="map" data-ahead={String(p.frameAhead)} /> }));
 
 const truck = { id: "v1", name: "Truck", model: "R2", image_url: "" } as Vehicle;
@@ -31,7 +35,10 @@ function show(ui: ReactNode) {
   return { ...view, client };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 beforeEach(() => {
   vi.restoreAllMocks();
   // The bar chart measures itself; jsdom has no ResizeObserver.
@@ -119,6 +126,7 @@ describe("LivePanel with live_v2", () => {
     expect(screen.getByTestId("live-truck-card")).toBeTruthy();
   });
   it("says a truck with no new position for a while was last seen driving, and when", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 12, 0) });
     const fix = new Date(Date.now() - 3 * 3600_000);
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
     vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ at: new Date().toISOString(), location_fix_at: fix.toISOString() }));
@@ -128,6 +136,20 @@ describe("LivePanel with live_v2", () => {
     expect(screen.queryByText("driving")).toBeNull();
     expect(screen.getByText("offline")).toBeTruthy();
     expect(screen.getByTestId("live-footer").textContent).toContain(`Updated ${when}`);
+  });
+  it("draws a lost truck's drive up to when it was last seen, and promises nothing ahead", async () => {
+    const fix = Date.now() - 20 * 60_000;
+    vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);
+    vi.spyOn(backend, "vehicleState").mockResolvedValue(state({ location_fix_at: new Date(fix).toISOString() }));
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, started_at: new Date(fix - 600_000).toISOString() } as never);
+    // The last three are re-sent snapshots, stored under new times.
+    vi.spyOn(backend, "samples").mockResolvedValue([-60, 0, 180, 360, 540].map((s) => ({ At: new Date(fix + s * 1000).toISOString(), Lat: 40, Lon: -100, altitude_m: 100 })) as never);
+    vi.spyOn(backend, "liveDestination").mockResolvedValue({ name: "End", lat: 41, lon: -100, eta: "2026-11-13T13:00:00Z", miles_left: 20, next_stop: { name: "Charger", miles: 8.2 }, arrival: { low_pct: 53, high_pct: 53 } });
+    show(<LivePanel />);
+    expect((await screen.findByTestId("climb-end")).textContent).toBe(new Date(fix).toISOString());
+    await screen.findByTestId("map");
+    expect(screen.queryByTestId("live-arrival")).toBeNull();
+    expect(screen.queryByTestId("live-next-stop")).toBeNull();
   });
   it("stays while a truck is driving", async () => {
     vi.spyOn(backend, "vehicles").mockResolvedValue([truck]);

@@ -40,9 +40,10 @@ export const LOW_TIRE_BAR = 2.2;
 // Matches the ledger's home geofence so Now and Money agree.
 const HOME_RADIUS_M = 250;
 
-// A drive with no new position for this long was last seen driving: a tunnel or a traffic jam is shorter (90 days of drives: a truck
-// standing in gear still sent positions, never more than 485 s apart), and the frame's own time cannot tell (Rivian's cloud re-sends the
-// last snapshot every few minutes, and each copy gets a new time). The one rule for a lost drive, on Now and on Live.
+// A drive with no new position for this long was last seen driving. The frame's own time cannot tell (Rivian's cloud re-sends the last
+// snapshot every few minutes, and each copy gets a new time). A truck standing in gear normally keeps sending positions, so a tunnel or a
+// traffic jam stays "driving"; it can also go silent for longer (a long jam, a ferry), and then "last seen" is still true and clears with
+// the next position. The one rule for a lost drive, on Now and on Live.
 export const DRIVE_LOST_SEC = 600;
 
 // When a truck that still reads as driving was last heard from: its newest position's time, the frame's own when it has none (0001-01-01 is
