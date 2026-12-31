@@ -157,9 +157,20 @@ describe("the Live page while parked", () => {
     for (const word of ["Pet Comfort", "Cabin hold", "Gear Guard"]) expect(document.body.textContent).not.toContain(word);
     cleanup();
     show({ pet_mode_status: "on", gear_guard_locked: "locked", twelve_volt_battery_health: "LOW_BATTERY", wiper_fluid_state: "low", alarm_sound_status: "true" });
-    expect(screen.getByTestId("live-problems").textContent).toBe("12V battery: lowWiper fluid: lowAlarm on");
+    expect(screen.getByTestId("live-problems").textContent).toBe("12V battery: lowWiper fluid: lowAlarm sounding");
     expect(document.body.textContent).toContain("Pet ComfortOn");
     expect(document.body.textContent).toContain("Gear GuardArmed");
+  });
+
+  it("says the alarm is off or sounding, and nothing about a word it does not know", () => {
+    show({ alarm_sound_status: "false" });
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("AlarmOff");
+    cleanup();
+    show({ alarm_sound_status: "true" });
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("AlarmSounding");
+    cleanup();
+    show({ alarm_sound_status: "faulty", cabin_temp_c: 20 });
+    expect(document.body.textContent).not.toContain("Alarm");
   });
 
   it("names a tire Rivian flags that sends no pressure", () => {
