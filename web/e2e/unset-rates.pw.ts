@@ -182,24 +182,93 @@ test("a charge priced from the tracker, or waiting on a rate, says so with a way
   await ctx.close();
 });
 
-test("Settings: pricing earlier sessions is offered only for a saved rate, and says what it did", async ({ browser }) => {
+// The server's side of "earlier sessions": the preview follows the saved price, a yes and an Undo change what it says.
+async function earlierSessions(page: Page) {
+  const state = { price: 0.52, applied: false, stale: false, posts: [] as unknown[] };
+  await page.route("**/api/settings/charging/networks", (r) => {
+    if (r.request().method() !== "PUT") return r.fulfill({ json: NETWORKS.map((n) => (n.slug === "ea" ? { ...n, price_per_kwh: state.price } : n)) });
+    const saved = r.request().postDataJSON() as { slug?: string; price_per_kwh: number }[];
+    state.price = saved.find((n) => n.slug === "ea")!.price_per_kwh;
+    state.applied = false;
+    return r.fulfill({ json: saved });
+  });
+  await page.route("**/api/charges/apply-rate**", (r) => {
+    if (r.request().method() === "GET") {
+      const n = state.applied ? 0 : 1;
+      return r.fulfill({
+        json: {
+          network: "Electrify America", price_per_kwh: state.price, token: `t-${state.price}`, earlier_price: n ? 0 : 0.52,
+          typical: { count: 4 * n, before: 100 * n, after: 80 * n }, unpriced: { count: 2 * n, before: 0, after: 40 * n },
+          earlier: { count: 3, before: 60, after: 63 },
+        },
+      });
+    }
+    state.posts.push(r.request().postDataJSON());
+    if (state.stale) {
+      state.stale = false;
+      return r.fulfill({ status: 409, body: "the sessions changed since they were shown" });
+    }
+    state.applied = true;
+    return r.fulfill({ json: { priced: 6, network: "Electrify America", batch: "b1" } });
+  });
+  await page.route("**/api/charges/apply-rate/undo", (r) => {
+    state.posts.push(r.request().postDataJSON());
+    state.applied = false;
+    return r.fulfill({ json: { undone: 5, left: 1 } });
+  });
+  return state;
+}
+
+test("Settings: a changed network price asks about earlier sessions, updates them on a yes and puts them back on Undo", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await setup(page);
-  const posts: unknown[] = [];
-  await page.route("**/api/charges/apply-rate", (r) => {
-    const body = r.request().postDataJSON() as { network_slug: string };
-    posts.push(body);
-    return body.network_slug === "ea" ? r.fulfill({ json: { priced: 3, network: "Electrify America" } }) : r.fulfill({ status: 400, json: { error: "unknown network or no rate for it" } });
-  });
+  const server = await earlierSessions(page);
   await page.goto("/settings?tab=charging");
   const card = page.locator("#networks");
-  // Electrify America has a saved rate; Tesla and EVgo are unset: one button only.
-  const btns = card.getByRole("button", { name: "Price earlier sessions at this rate" });
-  await expect(btns).toHaveCount(1);
-  await expect(card).toContainText("Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt.");
-  await btns.click();
-  await expect(card.locator("[data-apply-result]")).toHaveText("Priced 3 sessions at your Electrify America rate.");
-  expect(posts).toEqual([{ network_slug: "ea" }]);
+  const box = card.getByTestId("earlier-sessions");
+  const save = card.getByRole("button", { name: "Save", exact: true });
+  // Offered as a button with the number, for the saved rate only (Tesla and EVgo are unset). No question yet.
+  await expect(box.getByRole("button", { name: "Update 6 earlier sessions" })).toBeVisible();
+  await expect(box).toHaveCount(1);
+  await expect(box.getByRole("group")).toHaveCount(0);
+  // A Save that changes no price asks nothing.
+  const answered = page.waitForResponse((r) => r.url().endsWith("/api/settings/charging/networks") && r.request().method() === "PUT");
+  await save.click();
+  await (await answered).finished();
+  await expect(save).toBeEnabled();
+  await expect(box.getByRole("button", { name: "Update 6 earlier sessions" })).toBeVisible();
+  await expect(box.getByRole("group")).toHaveCount(0);
+  // A new price asks, with the totals; the sessions at the earlier price are not ticked.
+  await card.locator("input[type=number][value='0.52']").fill("0.55");
+  await save.click();
+  const ask = box.getByRole("group", { name: "Earlier sessions at Electrify America" });
+  await expect(ask).toContainText("6 earlier sessions have a typical price or none. Use your $0.55 instead?");
+  await expect(ask).toContainText("Their total: $100.00 now, $120.00 after.");
+  const older = ask.getByRole("checkbox", { name: "3 sessions use an earlier price of yours" });
+  await expect(older).not.toBeChecked();
+  await older.check();
+  await expect(ask).toContainText("Their total: $160.00 now, $183.00 after.");
+  await older.uncheck();
+  // Changed meanwhile: said, and nothing shown as done.
+  server.stale = true;
+  await ask.getByRole("button", { name: "Update them" }).click();
+  await expect(box.getByRole("alert")).toHaveText("These sessions changed since you were asked. Here they are now.");
+  await ask.getByRole("button", { name: "Update them" }).click();
+  await expect(box.getByRole("status")).toHaveText("6 sessions updated");
+  await box.getByRole("button", { name: "Undo" }).click();
+  await expect(box).toContainText("Put back as they were. 1 session you've changed since was left as it is.");
+  await expect(box.getByRole("button", { name: "Update 6 earlier sessions" })).toBeVisible();
+  expect(server.posts).toEqual([
+    { network_slug: "ea", token: "t-0.55", include_earlier: false },
+    { network_slug: "ea", token: "t-0.55", include_earlier: false },
+    { batch: "b1" },
+  ]);
+  // Keep as they are closes the question and writes nothing.
+  await box.getByRole("button", { name: "Update 6 earlier sessions" }).click();
+  await ask.getByRole("button", { name: "Keep as they are" }).click();
+  await expect(box.getByRole("group")).toHaveCount(0);
+  expect(server.posts).toHaveLength(3);
+  expect((await new AxeBuilder({ page }).include("#networks").analyze()).violations).toEqual([]);
   await ctx.close();
 });

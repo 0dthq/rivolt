@@ -1,4 +1,5 @@
-import { UNSET_RATE_NOTE, memberSaving, networkRateSet } from "../lib/networkRates";
+import { UNSET_RATE_NOTE, memberSaving, myRate, networkRateSet } from "../lib/networkRates";
+import { EarlierSessions } from "../components/EarlierSessions";
 import { useAIEnabled, useDesignPreview, useHistoryImport, useIosAppUrl, useTripPlannerEnabled } from "../lib/config";
 import { HistoryImportCard, ImportsListCard } from "../components/HistoryImport";
 import { usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
@@ -929,10 +930,22 @@ function ChargingNetworksPanel() {
         }),
       ),
     onSuccess: (saved) => {
+      // Ask about earlier sessions on each network whose own price this Save changed.
+      const was = qc.getQueryData<ChargingNetwork[]>(["charging-networks"]);
+      setAsked(
+        saved.flatMap((n) => {
+          if (!n.slug || !networkRateSet(n)) return [];
+          const old = savedRateFor(was, n.slug);
+          return !old || myRate(old) !== myRate(n) ? [n.slug] : [];
+        }),
+      );
       setRows(saved);
       qc.invalidateQueries({ queryKey: ["charging-networks"] });
+      qc.invalidateQueries({ queryKey: ["rate-preview"] });
     },
   });
+  // The networks to ask about, until answered.
+  const [asked, setAsked] = useState<string[]>([]);
   const update = (i: number, patch: Partial<ChargingNetwork & { locDraft?: string }>) =>
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   const remove = (i: number) =>
@@ -942,14 +955,6 @@ function ChargingNetworksPanel() {
       ...prev,
       { name: "", price_per_kwh: 0, currency: "USD" },
     ]);
-  // After a rate is saved, earlier sessions on that network can be priced at it (Money and the lists refetch).
-  const apply = useMutation({
-    mutationFn: (slug: string) => backend.applyNetworkRate(slug),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["ledger"] });
-      void qc.invalidateQueries({ queryKey: ["charges"] });
-    },
-  });
   const reset = useMutation({
     mutationFn: () => backend.resetChargingNetworks(),
     onSuccess: (defaults) => {
@@ -1087,26 +1092,14 @@ function ChargingNetworksPanel() {
                     {UNSET_RATE_NOTE}
                   </p>
                 )}
-                {!unset && r.slug && savedRateFor(q.data, r.slug) && (
-                  <div className="mt-2 text-xs">
-                    <button
-                      type="button"
-                      disabled={apply.isPending}
-                      onClick={() => apply.mutate(r.slug as string)}
-                      className="rounded-md border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:border-neutral-500 disabled:opacity-50"
-                    >
-                      {apply.isPending && apply.variables === r.slug ? "Pricing…" : "Price earlier sessions at this rate"}
-                    </button>
-                    <span className="ml-2 text-neutral-500">Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt.</span>
-                    {apply.isSuccess && apply.variables === r.slug && (
-                      <p role="status" data-apply-result className="mt-1 text-emerald-300">
-                        {apply.data.priced > 0 ? `Priced ${apply.data.priced} ${apply.data.priced === 1 ? "session" : "sessions"} at your ${apply.data.network} rate.` : `Nothing to update for ${apply.data.network}.`}
-                      </p>
-                    )}
-                    {apply.isError && apply.variables === r.slug && (
-                      <p role="alert" className="mt-1 text-rose-300">Couldn&apos;t price them: {apply.error instanceof Error ? apply.error.message : String(apply.error)}</p>
-                    )}
-                  </div>
+                {r.slug && savedRateFor(q.data, r.slug) && (
+                  <EarlierSessions
+                    key={`${r.slug}-${myRate(savedRateFor(q.data, r.slug)!)}`}
+                    slug={r.slug}
+                    price={myRate(savedRateFor(q.data, r.slug)!)}
+                    asked={asked.includes(r.slug)}
+                    onClose={() => setAsked((prev) => prev.filter((x) => x !== r.slug))}
+                  />
                 )}
 
                 {!r.slug && (() => {
