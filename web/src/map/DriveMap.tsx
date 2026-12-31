@@ -16,6 +16,7 @@ import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
 import { boundsOf, firstLabelLayer, gapProgress, setDriveGradient, setDriveRoute, type LatLng } from "./route";
 import { snapToRoads, type SnapPoint } from "./snap";
 import { layWayRoute, type WayLeg } from "./wayRoute";
+import { fillFromOtherWay } from "./wayFill";
 import { distTo, type Px } from "./ways";
 import { displayTimeZone } from "../lib/format";
 import { localUnits } from "../lib/preferences";
@@ -405,6 +406,7 @@ export function DriveMap({
             filled += (cum[cum.length - 1] ?? 0) * (plan?.filledShare ?? 0);
             return next;
           });
+          lanesOf = fillFromOtherWay(lanesOf);
           lanesOf.forEach((l, n) => {
             if (!turned[n]) return;
             const end = lanesOf[n - 1].track[lanesOf[n - 1].track.length - 1];

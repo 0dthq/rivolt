@@ -54,8 +54,9 @@ export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor:
   const lonlat = legs.map((l) => l.track.map(([la, lo]) => [lo, la] as [number, number]));
   const moved = lanes(legs.map((l, i) => ({ way: l.way, pts: toPx(map, lonlat[i]), ends: [lonlat[i][0], lonlat[i][lonlat[i].length - 1]] as Ends })), legs.length > 1 ? LOOK.offset : 0); // one line alone stays on its road
   const ranges = legs.map((l) => (l.gaps.length ? gapProgress(l.track, l.gaps) : []));
-  const fills = legs.flatMap((l, i) => ranges[i].map(([a, b]) => line(toLngLat(map, slice(moved[i], a, b)), { color: colorAtProgress(l.stops, (a + b) / 2) }))).filter((f) => f.geometry.coordinates.length > 1);
-  const arrows = placeArrows(moved.map((pts, i) => ({ way: legs[i].way, pts })), toPx(map, avoid.map(([la, lo]) => [lo, la] as [number, number]))).map((a) => {
+  const faded = legs.flatMap((l, i) => ranges[i].map(([a, b]) => ({ pts: slice(moved[i], a, b), color: colorAtProgress(l.stops, (a + b) / 2) }))).filter((f) => f.pts.length > 1);
+  const fills = faded.map((f) => line(toLngLat(map, f.pts), { color: f.color }));
+  const arrows = placeArrows(moved.map((pts, i) => ({ way: legs[i].way, pts })), toPx(map, avoid.map(([la, lo]) => [lo, la] as [number, number])), undefined, undefined, faded.map((f) => f.pts)).map((a) => {
     // The rim takes the colour of the line under it.
     let leg = 0, near = Infinity;
     moved.forEach((pts, i) => {
