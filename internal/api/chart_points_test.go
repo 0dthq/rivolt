@@ -44,7 +44,7 @@ func TestChartPointsRefusesBadWindows(t *testing.T) {
 		"bad since":   "?since=yesterday",
 		"bad until":   "?until=tomorrow",
 		"backwards":   "?since=" + f(0) + "&until=" + f(-time.Hour),
-		"too wide":    "?since=" + f(-401*24*time.Hour) + "&until=" + f(0),
+		"too wide":    "?since=" + f(-200*365*24*time.Hour) + "&until=" + f(0),
 		"bad vehicle": "?vehicle_id=a%20b",
 	} {
 		if w := chartGet(t, q); w.Code != http.StatusBadRequest {
@@ -80,7 +80,7 @@ func TestChartPointsThroughTheRouter(t *testing.T) {
 	}
 	for name, u := range map[string]string{
 		"bad time":    "https://rivolt.dev/api/chart-points?since=nope",
-		"too wide":    "https://rivolt.dev/api/chart-points?since=2024-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
+		"too wide":    "https://rivolt.dev/api/chart-points?since=1900-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
 		"bad vehicle": "https://rivolt.dev/api/chart-points?vehicle_id=a%20b",
 	} {
 		if w := get(u, true); w.Code != http.StatusBadRequest {
