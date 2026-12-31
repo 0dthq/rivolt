@@ -83,13 +83,18 @@ type Runner struct {
 	Err   error
 	// Gate, when set, holds every call (after it is recorded) until it is closed or the call's context ends.
 	Gate chan struct{}
+	// Entered, when set, gets one value per call, after it is recorded and before the gate.
+	Entered chan<- struct{}
 }
 
 func (r *Runner) Run(ctx context.Context, kind forward.Kind, user, group string, args any) (forward.Result, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, Call{kind, user, group, args})
-	gate := r.Gate
+	gate, entered := r.Gate, r.Entered
 	r.mu.Unlock()
+	if entered != nil {
+		entered <- struct{}{}
+	}
 	if gate != nil {
 		select {
 		case <-gate:

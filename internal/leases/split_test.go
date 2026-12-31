@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -182,29 +183,31 @@ func TestShutdownStopsSubscriptionsBeforeReleasingLeases(t *testing.T) {
 // A subscription that never stops cannot hold shutdown past its budget: the wait is
 // capped to two thirds of the context so ReleaseAll still runs.
 func TestShutdownStillReleasesWhenASubscriptionNeverStops(t *testing.T) {
-	events := &eventLog{}
-	st := &releaseAllLogStore{fakeStore: newFakeStore(), events: events}
-	c := newCoordinator(st, func(context.Context) ([]string, error) { return []string{"v1"}, nil },
-		func(string) {}, func(string) {}, nil, time.Hour)
-	c.SetStreamingCheck(func(string) bool { return true }) // stuck
-	c.reconcile(context.Background())
+	synctest.Test(t, func(t *testing.T) { // fake time: a loaded machine adds none
+		events := &eventLog{}
+		st := &releaseAllLogStore{fakeStore: newFakeStore(), events: events}
+		c := newCoordinator(st, func(context.Context) ([]string, error) { return []string{"v1"}, nil },
+			func(string) {}, func(string) {}, nil, time.Hour)
+		c.SetStreamingCheck(func(string) bool { return true }) // stuck
+		c.reconcile(context.Background())
 
-	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	c.Shutdown(ctx)
-	if d := time.Since(start); d > 950*time.Millisecond {
-		t.Errorf("Shutdown took %v, past its 900ms budget", d)
-	}
-	released := false
-	for _, e := range events.all() {
-		if e == "release-all" {
-			released = true
+		ctx, cancel := context.WithTimeout(context.Background(), 900*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		c.Shutdown(ctx)
+		if d := time.Since(start); d > 950*time.Millisecond {
+			t.Errorf("Shutdown took %v, past its 900ms budget", d)
 		}
-	}
-	if !released {
-		t.Error("ReleaseAll never ran: the wait used the whole budget")
-	}
+		released := false
+		for _, e := range events.all() {
+			if e == "release-all" {
+				released = true
+			}
+		}
+		if !released {
+			t.Error("ReleaseAll never ran: the wait used the whole budget")
+		}
+	})
 }
 
 // A reconcile already in flight when Shutdown begins must not resubscribe, heal or
