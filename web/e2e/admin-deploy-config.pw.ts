@@ -155,7 +155,7 @@ test("only releases that changed a setting are listed, five of them, the rest un
 
 test("when no release changed a setting, one line says so", async ({ page }) => {
   await open(page, (p) => answer(p, config(HEALTHY)));
-  await expect(page.locator("[data-deploy-changes]")).toHaveText("No setting changed in the releases kept here.");
+  await expect(page.locator("[data-deploy-changes]")).toHaveText(/^No start-up setting changed since \w{3} \d+\. Feature switches aren't listed here\.$/);
 });
 
 test("a fault is named at the top and its cell is marked", async ({ page }) => {
