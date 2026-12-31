@@ -292,6 +292,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       /* no service worker support */
     }
   });
+  const unstubbed = new Set<string>();
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -656,6 +657,8 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     }
     // Anything else answers 404 like an absent feature. quietUnknown: a spec that leaves pages asks for "nothing" instead (see version-bar).
     if (quietUnknown && route.request().method() === "GET" && !p.startsWith("/api/maps/")) return json(route, null);
+    const what = `${route.request().method()} ${p}`;
+    if (!unstubbed.has(what)) { unstubbed.add(what); console.log(`${whose()}not stubbed: ${what}`); } // the page's own error does not name it
     return json(route, { error: "not stubbed" }, 404);
   });
 }

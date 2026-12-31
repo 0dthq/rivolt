@@ -34,7 +34,11 @@ async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile
   const draft = nightAnswer ? { ...DRAFT, extraStops: [{ label: "Lone Pine", lat: 36.6, lon: -118.06 }], overnightFlags: [true] } : { ...DRAFT, ...typed };
   // Both places are filled in from a kept draft: with a truck on file From starts as the truck's own place.
   await page.addInitScript((draft) => sessionStorage.setItem("rivolt.plannerDraft", JSON.stringify({ v: 1, at: Date.now(), draft })), draft);
+  // The button is enabled as soon as the draft is drawn, a moment before the planner's effects run: pressed in that moment, the request is built from
+  // the empty form and the page says the planner isn't answering. The same effects ask for the draft's zones, so wait for that question.
+  const settled = page.waitForRequest("**/api/trips/zones");
   await page.goto("/trips/plan");
+  await settled;
   await page.getByRole("button", { name: /^Plan (2-day )?trip$/ }).click();
   return () => asked;
 }
