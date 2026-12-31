@@ -20,6 +20,10 @@ import { chargerWarning, ChargerWarning } from "./LiveFacts";
 
 const SAME_PLACE_M = 200;
 const DC_KW = 25;
+// The ring's end with no earlier charge here: a fast charger's power for these trucks, and the most the onboard charger takes.
+const DC_TOP_KW = 220;
+const AC_TOP_KW = 11.5;
+const kw = (v: number) => `${Number(v.toFixed(v < 20 ? 1 : 0))}`;
 const EARLIER = 3;
 const EARLIER_COLORS = ["#60a5fa", "#a78bfa", "#94a3b8"];
 const NOW_COLOR = "#f59e0b";
@@ -192,7 +196,7 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const dc = powerNow > 0 ? Math.max(powerNow, open?.MaxPowerKW ?? 0) > DC_KW : null;
   const earlier = earlierHere(all, s, dc, open?.ID ?? null);
   const picked = earlier.slice(0, EARLIER);
-  const wanted = open ? [open, ...picked] : picked;
+  const wanted = [...(open ? [open] : []), ...(dc ? picked : [])];
   const read = useSamplesOf(vehicle.id, wanted, open?.ID ?? null);
   const samplesOf = (id: string) => read[wanted.findIndex((c) => c.ID === id)]?.data ?? [];
   const mine = open ? samplesOf(open.ID) : [];
@@ -200,34 +204,39 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const before = picked.map((c) => ({ charge: c, points: powerCurve(samplesOf(c.ID)) })).filter((e) => e.points.length > 1);
   const powers = mine.map((p) => p.ChargerPowerKW).filter((p) => p > 0);
   const hereBest = Math.max(0, ...earlier.map((c) => c.MaxPowerKW));
-  const scale = Math.max(hereBest, open?.MaxPowerKW ?? 0, ...powers, powerNow);
+  // The ring ends at the best this truck reached here; with no charge here yet, at a fixed figure for the kind of charger, so the first minute
+  // is not a full ring. This charge takes over once it passes either.
+  const usualTop = hereBest || (dc ? DC_TOP_KW : AC_TOP_KW);
+  const scale = Math.max(usualTop, open?.MaxPowerKW ?? 0, ...powers, powerNow);
+  const scaleWord = scale > usualTop ? "this charge's peak" : hereBest ? "your best here" : dc ? "a fast charger" : "a home charger";
   const warning = chargerWarning("charging", s);
-  const battery = batteryGauge(s, temperatureUnit, mine, "charge");
-  const peak = powers.length > 0 ? Math.max(...powers) : 0;
+  const battery = batteryGauge(s, temperatureUnit);
   const average = powers.length > 1 ? powers.reduce((a, b) => a + b, 0) / powers.length : 0;
   return (
     <div className="space-y-3">
       {warning && <ChargerWarning warning={warning} />}
       <Gauges
         items={[
-          powerNow > 0 && { id: "power", title: "Charging power", value: `${Math.round(powerNow)}`, unit: "kW", large: true, fraction: share(powerNow, scale), caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
+          powerNow > 0 && { id: "power", title: "Charging power", value: kw(powerNow), unit: "kW", large: true, fraction: share(powerNow, scale), caption: `of ${kw(scale)} kW, ${scaleWord}` },
           battery && { ...battery, large: true },
-          average > 0 && { id: "average", title: "Average this charge", value: `${Math.round(average)}`, unit: "kW", fraction: share(average, peak), caption: `of this charge's peak` },
-          priceGauge(session, all, open?.ID ?? null, dc),
+          !!dc && average > 0 && { id: "average", title: "Average this charge", value: kw(average), unit: "kW", fraction: share(average, scale), caption: `of ${kw(scale)} kW` },
+          !!dc && priceGauge(session, all, open?.ID ?? null, dc),
         ]}
       />
-      <Line>
-        {session && <SplitRing session={session} />}
-        <TireGauges state={s} />
-      </Line>
-      <StatusCard vehicle={vehicle} state={s} charging />
       {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
-      {before.length > 0 && (
+      {!!dc && before.length > 0 && (
         <Card title="Charging power: this time and earlier times here">
           <Curves current={current} earlier={before} />
         </Card>
       )}
-      <CabinGraph samples={mine} title="Cabin temperature, this charge" />
+      <Line>
+        {session && <SplitRing session={session} />}
+        <CabinGraph samples={mine} title="Cabin temperature, this charge" />
+      </Line>
+      <Line>
+        <TireGauges state={s} />
+        <StatusCard vehicle={vehicle} state={s} charging />
+      </Line>
       {earlier.length > 0 && (
         <Card title={`Earlier charges here (${earlier.length})`}>
           <EarlierList charges={earlier.slice(0, 5)} />
@@ -265,9 +274,10 @@ const useDrain = (vehicleId: string) => useQuery({ queryKey: ["vehicle", "drain"
 export function EarlierCharges({ vehicle, state: s }: { vehicle: Vehicle; state: VehicleState }) {
   const charges = useCharges(vehicle.id);
   const earlier = earlierHere(charges.data ?? [], s, null, null);
-  const picked = earlier.slice(0, EARLIER);
+  // Power by battery level says something about fast charging only: at home it is one flat line.
+  const picked = earlier.filter((c) => c.MaxPowerKW > DC_KW).slice(0, EARLIER);
   const read = useSamplesOf(vehicle.id, picked, null);
-  if (picked.length === 0) return null;
+  if (earlier.length === 0) return null;
   return (
     <Card title={`Earlier charges here (${earlier.length})`}>
       <Curves current={[]} earlier={picked.map((c, i) => ({ charge: c, points: powerCurve(read[i]?.data ?? []) }))} />

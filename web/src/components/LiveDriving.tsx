@@ -70,31 +70,34 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const effUnit = `${km ? "km" : "mi"}/kWh`;
   const effs = eff.values.filter((v): v is number => v != null && v > 0);
   const effNow = effs.length > 0 ? effs[effs.length - 1] : null;
-  const effBest = effs.length > 0 ? Math.max(...effs) : 0;
   const effAvg = d?.mi_per_kwh ? (km ? d.mi_per_kwh / MI_PER_KM : d.mi_per_kwh) : null;
   // What this route has usually cost: the middle energy of earlier drives between the same two places, at today's rate.
   const history = useQuery({ ...drivesAllQuery(), retry: retryUnlessLimit(1), enabled: !!dest });
   const route = origin && dest && untilMs == null ? sameRoute(history.data ?? [], vehicle.id, { latitude: origin.Lat, longitude: origin.Lon }, { latitude: dest.lat, longitude: dest.lon }, startedMs) : [];
   const kwh = route.map((r) => r.EnergyUsedKWh).filter((v) => v > 0).sort((a, b) => a - b);
   const usualCost = kwh.length >= 3 && d?.estimated_cost && d.energy_used_kwh > 0 ? (kwh[Math.floor(kwh.length / 2)] * d.estimated_cost) / d.energy_used_kwh : null;
-  const battery = batteryGauge(state, temperatureUnit, rows, "drive");
+  const battery = batteryGauge(state, temperatureUnit);
   const average = d?.avg_speed_mph ? speedOf(d.avg_speed_mph) : 0;
+  // Fixed ends: "of this drive's top" is a full ring in a drive's first minute.
+  const speedEnd = km ? 160 : 100;
+  const effEnd = km ? 8 : 5;
+  const altitude = state.altitude_m ? `${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null;
   const gauges = [
-    { id: "speed", title: "Speed", value: `${Math.round(speed)}`, unit: speedUnit, large: true, fraction: top > 0 ? share(speed, Math.max(top, speed)) : null, caption: top > 0 ? `of this drive's top, ${Math.round(Math.max(top, speed))}` : null },
+    { id: "speed", title: "Speed", value: `${Math.round(speed)}`, unit: speedUnit, large: true, fraction: share(speed, speedEnd), mark: top > 0 ? share(top, speedEnd) : null, caption: `0 to ${speedEnd} ${speedUnit}`, note: top > 0 ? `mark: this drive's top ${Math.round(Math.max(top, speed))}` : null },
     effNow != null && {
       id: "efficiency",
       title: "Efficiency now",
       value: effNow.toFixed(1),
       unit: effUnit,
       large: true,
-      fraction: effNow / effBest,
-      mark: effAvg ? share(effAvg, effBest) : null,
-      caption: effAvg ? `mark: drive average ${effAvg.toFixed(1)}` : null,
-      note: `full ring: best ${km ? "km" : "mile"} ${effBest.toFixed(1)}`,
+      fraction: share(effNow, effEnd),
+      mark: effAvg ? share(effAvg, effEnd) : null,
+      caption: `0 to ${effEnd} ${effUnit}`,
+      note: effAvg ? `mark: drive average ${effAvg.toFixed(1)}` : null,
     },
-    average > 0 && { id: "average", title: "Average speed", value: `${Math.round(average)}`, unit: speedUnit, fraction: top > 0 ? share(average, top) : null, caption: top > 0 ? `of top ${Math.round(top)}` : null },
+    average > 0 && { id: "average", title: "Average speed", value: `${Math.round(average)}`, unit: speedUnit, fraction: share(average, speedEnd), caption: `0 to ${speedEnd}` },
     battery,
-    state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: `${Math.round(state.heading_deg)}°` },
+    state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: [`${Math.round(state.heading_deg)}°`, altitude].filter(Boolean).join(" · ") },
     !!cost && { id: "cost", title: "Cost so far", value: cost, fraction: usualCost ? share(d!.estimated_cost!, usualCost) : null, caption: usualCost ? `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}` : null, note: "estimate, home rate" },
   ];
   const outsideAll = fieldHidden(vehicle, "outside_temp") ? [] : rows.map((p) => p.OutsideTempC).filter((t) => Number.isFinite(t) && t !== 0);
@@ -106,14 +109,12 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     },
     ...truckRows(state),
   ];
-  const top3 = (
-    <>
-      <Gauges items={gauges} />
-      <Line>
-        <TireGauges state={state} />
-        <StatusCard vehicle={vehicle} state={state} driving />
-      </Line>
-    </>
+  const top3 = <Gauges items={gauges} />;
+  const truck = (
+    <Line>
+      <TireGauges state={state} />
+      <StatusCard vehicle={vehicle} state={state} driving />
+    </Line>
   );
   const showClimb = climb.length > 1;
   const showEff = eff.values.length > 1;
@@ -126,6 +127,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
             This drive shows here as it goes.
           </p>
         </Card>
+        {truck}
       </div>
     );
   }
@@ -172,6 +174,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
         )}
       </Line>
       <CabinGraph samples={rows} title="Cabin temperature, this drive" />
+      {truck}
       <Line>
         {origin && dest && untilMs == null && <UsualRoute vehicle={vehicle} from={{ latitude: origin.Lat, longitude: origin.Lon }} to={{ latitude: dest.lat, longitude: dest.lon }} startedMs={startedMs} />}
       </Line>

@@ -72,26 +72,43 @@ describe("the Live page while parked", () => {
     expect(light("Doors")).toBe("DoorsRear left door open");
     cleanup();
     show({ closures_unreported: [], locked: true, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
-    for (const name of ["Doors", "Frunk", "Liftgate", "Windows"]) expect(light(name)).toBe(`${name}Closed`);
-    expect(light("Tailgate")).toBeUndefined();
+    for (const name of ["Doors", "Frunk", "Liftgate", "Tailgate", "Windows"]) expect(light(name)).toBe(`${name}Closed`);
     expect(light("Locks")).toBe("LocksLocked");
     expect(screen.queryByTestId("live-truck-view")).not.toBeNull();
   });
 
-  it("lights the tailgate of an R1T, and of any truck that says it is open", () => {
+  it("lights the hatches the truck reports, by model: no liftgate on an R1T, no tailgate from a truck that sends none", () => {
     showCharging({ closures_unreported: [] }, { model: "R1T" });
-    expect(light("Tailgate")).toBe("TailgateClosed");
-    expect(light("Liftgate")).toBeUndefined();
+    expect([light("Tailgate"), light("Liftgate"), light("Tonneau")]).toEqual(["TailgateClosed", undefined, "TonneauClosed"]);
     cleanup();
-    showCharging({ closures_unreported: [], tailgate_closed: false });
-    expect(light("Tailgate")).toBe("TailgateOpen");
+    showCharging({ closures_unreported: ["tailgate", "tonneau"] }, { model: "R2" });
+    expect([light("Tailgate"), light("Liftgate"), light("Tonneau")]).toEqual([undefined, "LiftgateClosed", undefined]);
   });
 
-  it("scales the sleeping truck's battery temperature over the last 24 hours, with the unit said once", async () => {
-    const at = new Date().toISOString();
-    vi.spyOn(backend, "samples").mockResolvedValue([{ At: at, VehicleID: "v", pack_temp_min_c: 17, pack_temp_max_c: 28 }] as never);
-    show({ pack_temp_avg_c: 27 });
-    await waitFor(() => expect(screen.getByTestId("gauge-battery-temp").textContent).toMatch(/24 hours: \d+ to \d+°[CF]$/));
+  it("puts the battery's temperature on one range, with the unit said once", () => {
+    show({ pack_temp_avg_c: 20, pack_temp_min_c: 17, pack_temp_max_c: 28 });
+    expect(screen.getByTestId("gauge-battery-temp").textContent).toMatch(/-4 to 140°F|-20 to 60°C/);
+    expect(screen.getByTestId("gauge-battery-temp").textContent).toMatch(/cells \d+ to \d+°[CF]/);
+  });
+
+  it("still says how old a sleeping truck's figures are when it sends no battery temperature", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <LiveStillView vehicle={vehicle} state={silent} charging={null} asleep />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("live-gauges").textContent).toContain("while the truck sleeps");
+    expect(screen.queryByTestId("gauge-battery-temp")).toBeNull();
+  });
+
+  it("marks an open door and a low tire in amber, each with its word", () => {
+    show({ closures_unreported: [], doors_closed: false, closures_open: 1 << 12, tire_pressure_fl_bar: 2.0, tire_pressure_fr_bar: 2.9 } as Partial<VehicleState>);
+    const word = screen.getByText("Rear left door open");
+    expect(word.className).toContain("text-amber-300");
+    expect(screen.getByTestId("live-tire-fl").textContent).toBe("29psiFront left · Low");
+    expect(screen.getByText("· Low", { exact: false, selector: "span" }).className).toContain("text-amber-300");
   });
 
   it("gives a door and a window of one row one name", () => {

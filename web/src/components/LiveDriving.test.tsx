@@ -85,11 +85,11 @@ describe("LiveDrivingView", () => {
   it("shows the drive's average speed as a gauge in the driver's unit, and not at 0", async () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
     const first = show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);
-    expect((await screen.findByTestId("gauge-average")).textContent).toBe("40mphAverage speed");
+    expect((await screen.findByTestId("gauge-average")).textContent).toBe("40mphAverage speed0 to 100");
     first.unmount();
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     const second = show(<LiveDrivingView vehicle={truck} state={state()} />);
-    expect((await screen.findByTestId("gauge-average")).textContent).toBe("64km/hAverage speed");
+    expect((await screen.findByTestId("gauge-average")).textContent).toBe("64km/hAverage speed0 to 160");
     second.unmount();
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 0 } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);

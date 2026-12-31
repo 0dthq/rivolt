@@ -22,8 +22,7 @@ export function lights(s: VehicleState, model: string, busy = false): Light[] {
   out.push(shut("Doors", "doors", s.doors_closed, `${doors.charAt(0).toUpperCase()}${doors.slice(1)} open`));
   out.push(shut("Frunk", "frunk", s.frunk_closed));
   if (!r1t) out.push(shut("Liftgate", "liftgate", s.liftgate_closed));
-  // The R1T's tailgate. On any other truck only an open one is worth a light.
-  if (r1t || !s.tailgate_closed) out.push(shut("Tailgate", "tailgate", s.tailgate_closed));
+  out.push(shut("Tailgate", "tailgate", s.tailgate_closed));
   if (r1t) out.push(shut("Tonneau", "tonneau", s.tonneau_closed));
   if (windows.includes("open")) out.push({ k: "Windows", word: "Open", tone: "look" });
   else if (windows.every((w) => w === "closed")) out.push({ k: "Windows", word: "Closed", tone: "ok" });

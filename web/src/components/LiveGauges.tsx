@@ -1,6 +1,6 @@
-// The Live page's gauges: the Now card's battery ring, small. A ring has a scale only where one comes from real readings (this drive, this
-// charge, the account's own history), and the line under it says which; a figure without one stands in the same tile with no ring. A value the
-// truck does not send has no tile.
+// The Live page's gauges: the Now card's battery ring, small. A ring's ends are fixed (speed, efficiency, battery temperature) or come from the
+// account's own history (power here, cost of this route, price), and the line under it says which; a figure with neither stands in the same tile
+// with no ring. A value the truck does not send has no tile.
 import { ArcGauge } from "./ArcGauge";
 import { Card } from "./ui";
 import { formatTemperature, type TemperatureUnit } from "../lib/preferences";
@@ -78,7 +78,8 @@ function Tile({ g }: { g: Gauge }) {
 
 export function Gauges({ items, note }: { items: (Gauge | null | false | undefined)[]; note?: string | null }) {
   const shown = items.filter((g): g is Gauge => !!g);
-  if (shown.length === 0) return null;
+  // The note says how old the page is, with or without a gauge under it.
+  if (shown.length === 0 && !note) return null;
   const row = (list: Gauge[]) =>
     list.length > 0 && (
       <div className="flex flex-wrap gap-2">
@@ -194,23 +195,21 @@ export const degrees = (c: number, unit: TemperatureUnit) => formatTemperature(c
 // "63 to 82°F": the unit once, so the line holds under a small gauge.
 const degreeRange = (lo: number, hi: number, unit: TemperatureUnit) => `${degrees(lo, unit).replace(/°[CF]$/, "")} to ${degrees(hi, unit)}`;
 
-// The battery's temperature: the ring runs over what this charge or drive has seen, coolest cell to warmest.
-export function batteryGauge(state: VehicleState, unit: TemperatureUnit, seen: { pack_temp_avg_c?: number; pack_temp_min_c?: number; pack_temp_max_c?: number }[], span: "charge" | "drive" | "day" | null): Gauge | null {
+// The battery's temperature on one range in every mode, so the ring means the same at the plug, on the road and asleep.
+const PACK_LOW_C = -20;
+const PACK_HIGH_C = 60;
+export function batteryGauge(state: VehicleState, unit: TemperatureUnit): Gauge | null {
   const now = state.pack_temp_avg_c;
   const { pack_temp_min_c: cellLo, pack_temp_max_c: cellHi } = state;
   const cells = cellLo && cellHi ? degreeRange(cellLo, cellHi, unit) : null;
   // A truck that sends only its cells still says how warm they are.
   if (!now) return cells ? { id: "cells", title: "Cells, coolest to warmest", value: cells, fraction: null } : null;
-  const temps = seen.flatMap((s) => [s.pack_temp_min_c, s.pack_temp_max_c, s.pack_temp_avg_c]).filter((t): t is number => !!t);
-  const lo = Math.min(now, ...temps);
-  const hi = Math.max(now, ...temps);
-  const ranged = span != null && temps.length > 0 && hi - lo >= 2;
   return {
     id: "battery-temp",
     title: "Battery temperature",
     value: degrees(now, unit),
-    fraction: ranged ? (now - lo) / (hi - lo) : null,
-    caption: ranged ? `${span === "day" ? "24 hours" : `this ${span}`}: ${degreeRange(lo, hi, unit)}` : null,
+    fraction: share(now - PACK_LOW_C, PACK_HIGH_C - PACK_LOW_C),
+    caption: degreeRange(PACK_LOW_C, PACK_HIGH_C, unit),
     note: cells && `cells ${cells}`,
   };
 }
