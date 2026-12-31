@@ -3574,7 +3574,7 @@ func runServer() {
 	}
 
 	// The tire-low alert (internal/tirelow): a push when the truck itself reports a tire low, in P, for 30
-	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. Before the flag is ever set, migration 0155, which turns the switch on by default (owner: on unless turned off), must be on prod: the switches the clients show say so. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
+	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. Before the flag is ever set, migration 0159, which turns the switch on by default (owner: on unless turned off), must be on prod: the switches the clients show say so. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
 	// Rivian, and it never runs in admin-only or demo-only mode or for the demo account.
 	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
 		tireLow := &tirelow.Job{
