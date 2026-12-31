@@ -256,7 +256,7 @@ export function holeShare(points: { lat: number; lon: number }[]): number {
 }
 
 // The recorded time across the hole between these two places, when the positions there have times.
-function secondsAcross(points: SnapPoint[], from: [number, number], to: [number, number]): number | null {
+export function secondsAcross(points: SnapPoint[], from: [number, number], to: [number, number]): number | null {
   let best: number | null = null;
   for (let i = 1; i < points.length; i++) {
     const [a, z] = [points[i - 1], points[i]];

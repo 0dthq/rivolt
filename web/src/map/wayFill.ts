@@ -1,8 +1,9 @@
 // A hole the router could not close on one way of a there-and-back drive, filled along the road the other way took: it passes both ends,
-// travelling the opposite direction, with that stretch recorded. The iPhone's drive map follows the same rule.
-import { haversine, pathLengthM } from "../lib/trace";
+// travelling the opposite direction, with that stretch recorded (not itself filled in), and no longer than could be driven in the seconds
+// this way took across the hole. The iPhone's drive map is to take the same rule.
+import { haversine, MAX_SANE_SPEED_MPS, pathLengthM } from "../lib/trace";
 import type { LatLng } from "./route";
-import { FILL_SLACK_M, MAX_FILL_RATIO } from "./snap";
+import { FILL_SLACK_M, MAX_FILL_RATIO, secondsAcross, type SnapPoint } from "./snap";
 
 // How far the other way's line may pass from an end of the hole: two lanes of one road, and a matcher's slack.
 const NEAR_M = 30;
@@ -26,7 +27,7 @@ function places(line: LatLng[], p: LatLng): { seg: number; at: LatLng; off: numb
 }
 
 // The other way's line from beside `gap.to` to beside `gap.from`, turned round to run as the hole was driven; null when it does not explain it.
-function along(other: Way, gap: Gap): LatLng[] | null {
+function along(other: Way, gap: Gap, seconds: number | null): LatLng[] | null {
   const chord = metres(gap.from, gap.to);
   let best: { road: LatLng[]; off: number } | null = null;
   // Opposite directions: the other way reaches the hole's far end first.
@@ -37,6 +38,10 @@ function along(other: Way, gap: Gap): LatLng[] | null {
       const road = [a.at, ...other.track.slice(a.seg + 1, b.seg + 1), b.at].filter((q, k, all) => k === 0 || metres(q, all[k - 1]) > 1);
       const off = a.off + b.off, length = pathLengthM(road.map(([lat, lon]) => ({ lat, lon })));
       if (length > MAX_FILL_RATIO * chord + FILL_SLACK_M || length < chord - 2 * NEAR_M) continue;
+      // Nor a road the truck could not have driven in the time recorded.
+      if (seconds !== null && length > MAX_SANE_SPEED_MPS * seconds + FILL_SLACK_M) continue;
+      // Ground the router filled in on that way was not recorded either.
+      if (other.bare.slice(a.seg, b.seg + 2).some(Boolean)) continue;
       // A hole of its own on the way: its chord is not a road.
       if (other.gaps.some((g) => { const i = other.track.findIndex((q) => same(q, g.from)); return i >= a.seg && i <= b.seg; })) continue;
       if (!best || off < best.off) best = { road: road.reverse(), off };
@@ -45,12 +50,14 @@ function along(other: Way, gap: Gap): LatLng[] | null {
   return best?.road ?? null;
 }
 
-export function fillFromOtherWay<W extends Way>(legs: W[]): W[] {
+/** `recorded`: each leg's own positions with their times, as matched. */
+export function fillFromOtherWay<W extends Way>(legs: W[], recorded: SnapPoint[][] = []): W[] {
   return legs.map((leg, n) => leg.gaps.reduce((done, gap) => {
     const i = done.track.findIndex((q, k) => same(q, gap.from) && !!done.track[k + 1] && same(done.track[k + 1], gap.to));
     if (i < 0) return done;
+    const seconds = secondsAcross(recorded[n] ?? [], gap.from, gap.to);
     for (const [m, other] of legs.entries()) {
-      const road = m !== n ? along(other, gap) : null;
+      const road = m !== n ? along(other, gap, seconds) : null;
       if (!road) continue;
       return {
         ...done,

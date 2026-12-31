@@ -59,8 +59,6 @@ describe("lanes", () => {
   });
 });
 
-// Zoomed far in, a long trip is well over a hundred thousand screen px: the page must not stop while the lanes are laid out again.
-// Counted, not timed: the distances measured must not grow with the zoom.
 describe("a bend narrower than the two lanes", () => {
   // East, a turn of two right angles, and back a little south of west: inside the turn the lane's two halves lie on each other, and come
   // apart again further back.
@@ -81,11 +79,20 @@ describe("a bend narrower than the two lanes", () => {
     expect(Math.max(...inner(7).map((q) => q[0]))).toBeGreaterThan(170);
   });
 
+  // The stored points themselves, not densified: the sides 1 px apart.
+  it("keeps a side street driven in and out, with one line or two lanes", () => {
+    const street = (x: number): Px[] => [[0, 100], [x, 100], [x, 125], [x + 1, 125], [x + 1, 100], [400, 100]];
+    const deep = (x: number, offset: number) => Math.max(...lanes([{ way: "out", pts: street(x) }], offset)[0].map((q) => q[1]));
+    for (const x of [200, 385]) for (const offset of [0, LOOK.offset]) expect(deep(x, offset)).toBeGreaterThan(118);
+  });
+
   it("leaves a turn wide enough for both lanes alone", () => {
     expect(Math.max(...inner(16).map((q) => q[0]))).toBeGreaterThan(195);
   });
 });
 
+// Zoomed far in, a long trip is well over a hundred thousand screen px: the page must not stop while the lanes are laid out again.
+// Counted, not timed: the distances measured must not grow with the zoom.
 describe("a long trip zoomed in", () => {
   const work = (zoom: number, points = 100) => {
     const road = Array.from({ length: points }, (_, i) => [i * 30 * zoom, (i % 2) * 6 * zoom] as Px);
@@ -102,6 +109,22 @@ describe("a long trip zoomed in", () => {
   };
   it("is no more work to lay out four times further in", () => {
     expect(work(16)).toBeLessThan(work(4) * 1.5);
+  }, 60_000);
+  it("cuts many narrow turns in one pass", () => {
+    const turns = (n: number) => {
+      const road: Px[] = [[0, 100]];
+      for (let i = 0; i < n; i++) road.push([i * 90 + 60, 100], [i * 90 + 60, 107], [i * 90 + 20, 114], [i * 90 + 90, 100]);
+      const real = Math.hypot;
+      let count = 0;
+      Math.hypot = (...v) => (count++, real(...v));
+      try {
+        lanes([{ way: "back", pts: road }, { way: "out", pts: [[0, 300], [10, 300]] }], LOOK.offset);
+      } finally {
+        Math.hypot = real;
+      }
+      return count;
+    };
+    expect(turns(400)).toBeLessThan(turns(200) * 3);
   }, 60_000);
   // Twice the route points is about twice the work; work that grows with their square would be four times.
   it("grows with the route's points, not with their square", () => {

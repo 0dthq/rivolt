@@ -98,6 +98,7 @@ function unloop(p: Px[]): Px[] {
 
 // A turn narrower than the two lanes leaves the inner one running into it and back over itself, a short stick. It turns where its two halves
 // are still a line's width apart instead. Lanes lie right of their travel, so a road really driven in and out has its halves apart already.
+// One pass: a long raw trace has many turns.
 function untail(p: Px[], width: number = LOOK.line, least = 6, most = 32): Px[] {
   const s = lengthsOf(p), total = s[s.length - 1] ?? 0;
   const at = (d: number): Px => {
@@ -107,15 +108,19 @@ function untail(p: Px[], width: number = LOOK.line, least = 6, most = 32): Px[] 
     return [p[k - 1][0] + (p[k][0] - p[k - 1][0]) * t, p[k - 1][1] + (p[k][1] - p[k - 1][1]) * t];
   };
   const thin = (m: number, d: number) => m - d >= 0 && m + d <= total && dist(at(m - d), at(m + d)) < width;
+  const out: Px[] = [];
+  let next = 0, done = 0; // the first point not yet copied, and how far along the last cut reaches
   for (let k = 1; k < p.length - 1; k++) {
-    if (!thin(s[k], least)) continue;
+    if (s[k] <= done || !thin(s[k], least)) continue;
     let d = least;
     while (d < most && thin(s[k], d + 1)) d++;
-    if (d >= most) continue; // halves that stay together are one road both sides of a long turn, not a stick
-    const from = s[k] - d, to = s[k] + d;
-    return untail([...p.filter((_, i) => s[i] < from), at(from), at(to), ...p.filter((_, i) => s[i] > to)], width, least, most);
+    if (d >= most || s[k] - d < done) continue; // halves that stay together are one road both sides of a long turn, not a stick
+    while (next < p.length && s[next] < s[k] - d) out.push(p[next++]);
+    done = s[k] + d;
+    out.push(at(s[k] - d), at(done));
+    while (next < p.length && s[next] <= done) next++;
   }
-  return p;
+  return next ? out.concat(p.slice(next)) : p;
 }
 
 export type Ends = [[number, number], [number, number]]; // where a leg starts and ends, [lon, lat]
@@ -170,7 +175,10 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
       });
       // Back into its drives, each keeping its own line to press.
       const { starts } = built[c];
-      chains[c].forEach((i, k) => { out[i] = untail(unloop(moved.slice(starts[k], k + 1 < starts.length ? starts[k + 1] + 1 : undefined))); });
+      chains[c].forEach((i, k) => {
+        const own = unloop(moved.slice(starts[k], k + 1 < starts.length ? starts[k + 1] + 1 : undefined));
+        out[i] = offset ? untail(own) : own; // one line alone has no second half to fold onto
+      });
       before += s[s.length - 1];
     });
   }

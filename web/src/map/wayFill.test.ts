@@ -28,12 +28,20 @@ describe("fillFromOtherWay", () => {
     expect(other).toBe(back);
   });
 
+  // 1 km of road: fine in a minute, not in ten seconds.
+  it("leaves a hole the way could not have driven in the time it recorded", () => {
+    const recorded = (seconds: number) => [[{ lat: at(0, 500)[0], lon: at(0, 500)[1], t: 0 }, { lat: at(0, 1500)[0], lon: at(0, 1500)[1], t: seconds }]];
+    expect(fillFromOtherWay([out, back], recorded(60))[0].gaps).toEqual([]);
+    expect(fillFromOtherWay([out, back], recorded(10))[0]).toBe(out);
+  });
+
   it.each([
     ["the way back passes 200 m from an end", { ...back, track: back.track.map(([la, lo]) => [la + 200 / 111_195, lo] as LatLng) }],
     ["the way back takes a street 60 m over and rejoins past both ends", { ...back, track: [at(8, 2000), at(8, 1800), at(68, 1800), at(68, 200), at(8, 200), at(8, 0)], idx: [0, 1, 2, 3, 4, 5], bare: [false, false, false, false, false, false] }],
     ["the way back goes the same direction", { ...back, track: [...back.track].reverse() }],
     ["the way back has its own hole there", { ...back, gaps: [{ from: at(8, 1500), to: at(8, 1200) }] }],
     ["the way back goes a long way round", { ...back, track: [at(8, 2000), at(8, 1500), at(2000, 1000), at(8, 500), at(8, 0)], idx: [0, 1, 2, 3, 4], bare: [false, false, false, false, false] }],
+    ["the way back only has that stretch as a router filled it", { ...back, bare: [false, false, false, true, false, false, false] }],
   ])("leaves the hole when %s", (_, other) => {
     const [filled] = fillFromOtherWay([out, other]);
     expect(filled).toBe(out);
