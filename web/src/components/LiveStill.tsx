@@ -139,20 +139,18 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
       {alert}
-      {/* On a phone the two columns become one: the session, its battery and limits, the truck, then the rest. */}
-      <div className="contents lg:block lg:space-y-3">
-        <div className="order-1">
-          <Card>
-            {charging}
-            {session.data && <EnergySplit session={session.data} />}
-          </Card>
-        </div>
-        <div className="order-3 empty:hidden">{truck}</div>
+      {/* On a phone one column: the session, its battery and limits, the truck, then the rest. Wide, the truck spans both columns below. */}
+      <div className="order-1">
+        <Card>
+          {charging}
+          {session.data && <EnergySplit session={session.data} />}
+        </Card>
       </div>
-      <div className="contents lg:block lg:space-y-3">
+      <div className="contents lg:order-2 lg:block lg:space-y-3">
         <div className="order-2 empty:hidden">{battery}</div>
         <div className="order-4 empty:hidden">{rest}</div>
       </div>
+      <div className="order-3 empty:hidden lg:col-span-2">{truck}</div>
     </div>
   );
 }

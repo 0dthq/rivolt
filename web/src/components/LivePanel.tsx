@@ -1062,7 +1062,7 @@ function Figure({ stat: x, all, stacked }: { stat: Stat; all: boolean; stacked: 
         {x.est && <span className="sr-only">estimated </span>}
         {x.v}
         {x.est && !all && x.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-[11px] text-neutral-500">est.</span>}
-        {x.note && <span className={stacked ? "block text-[11px] text-neutral-500" : "ml-1.5 text-[11px] text-neutral-500"}>{x.note}</span>}
+        {x.note && <span className={stacked ? "block whitespace-nowrap text-[11px] text-neutral-500" : "ml-1.5 text-[11px] text-neutral-500"}>{x.note}</span>}
       </div>
     </div>
   );
