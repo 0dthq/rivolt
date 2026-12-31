@@ -52,7 +52,7 @@ final class WholeTripUITests: XCTestCase {
         let plan = app.staticTexts["Plan: North for the weekend"].firstMatch
         for _ in 0..<8 { if plan.exists && plan.isHittable { break }; app.swipeUp(velocity: .slow) }
         XCTAssertTrue(plan.isHittable, "the saved plan is beside the day it covers")
-        let charge = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast charge, 31→80%'")).firstMatch
+        let charge = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast charge, 31% to 80%'")).firstMatch
         XCTAssertTrue(charge.exists, "the charge that worked is a row")
         // Clear of the header too: its actions take a tap a little below their words.
         let header = app.buttons["trip-share"].firstMatch.frame.maxY

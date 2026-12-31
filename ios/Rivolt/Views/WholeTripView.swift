@@ -414,7 +414,7 @@ private struct WholeTripDayCard: View {
                 Text(WholeTripLogic.distance(d.distanceMi, metric: NowFormat.usesMetric)).themeText(.value, color: Theme.textPrimary).fixedSize()
             case .charge(let c):
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ActivityLogic.chargeTitle(c) + (ActivityLogic.levelChange(start: c.startSocPct, end: c.endSocPct).map { ", \($0)" } ?? "")).themeText(.value, color: Theme.textSecondary)
+                    Text(ActivityLogic.chargeTitle(c) + (c.startSocPct > 0 && c.endSocPct > 0 ? ", \(Int(c.startSocPct.rounded()))% to \(Int(c.endSocPct.rounded()))%" : "")).themeText(.value, color: Theme.textSecondary)
                     if unpriced.contains(c.id) { Text("No price").themeText(.subline, color: Theme.estimate) }
                 }
                 Spacer(minLength: 8)
