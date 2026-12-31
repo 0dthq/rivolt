@@ -180,3 +180,12 @@ test("without the trip-share flag a saved trip has no Share", async ({ page }) =
   await expect(page.getByRole("button", { name: /Home to Denver/ })).toBeVisible();
   await expect(page.getByTestId("trip-share-open")).toHaveCount(0);
 });
+
+test("the shared trip page's app link is marked as coming from a shared trip", async ({ page }) => {
+  await stubApi(page, { signedIn: false });
+  const store = "https://apps.apple.com/us/app/rivolt/id1234567890";
+  await page.route("**/api/config", (r) => r.fulfill(j({ features: { ios_app_url: store, ios_app_pt: "987654", trip_share: true } })));
+  await page.route("**/api/public/trips/share", (r) => r.fulfill(j(SNAPSHOT)));
+  await page.goto(`/s#${TOKEN}`);
+  await expect(page.getByRole("link", { name: "Rivolt is also an iPhone app" })).toHaveAttribute("href", `${store}?ct=trip&mt=8&pt=987654`);
+});
