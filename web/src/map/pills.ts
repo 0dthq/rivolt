@@ -242,6 +242,54 @@ export function placeStopPill(
   return null;
 }
 
+// placeClearPill picks, for a pill on a map whose lines are known in screen px (a round trip's lanes), the side of its pin where no line runs:
+// right, left, above, below, then the corners. When a line runs on every one, the place that covers the least of them. Places outside the view or
+// on an earlier label or pin are used only when nothing else is left.
+export function placeClearPill(
+  pin: { x: number; y: number },
+  size: { w: number; h: number },
+  taken: Box[],
+  view: { w: number; h: number },
+  lines: [number, number][][],
+): { anchor: string; offset: [number, number] } {
+  const cands: { anchor: string; offset: [number, number] }[] = [
+    { anchor: "left", offset: [16, 0] },
+    { anchor: "right", offset: [-16, 0] },
+    { anchor: "bottom", offset: [0, -18] },
+    { anchor: "top", offset: [0, 18] },
+    { anchor: "top-left", offset: [4, 18] },
+    { anchor: "top-right", offset: [-4, 18] },
+    { anchor: "bottom-left", offset: [4, -18] },
+    { anchor: "bottom-right", offset: [-4, -18] },
+  ];
+  let best = cands[0], bestCost = Infinity;
+  for (const c of cands) {
+    const b = pillBox(pin, c.anchor, c.offset, size);
+    const off = b.x0 < 4 || b.y0 < 4 || b.x1 > view.w - 4 || b.y1 > view.h - 4;
+    // A blocked place costs more than any length of line.
+    const cost = covers(b, lines) + (off || taken.some((t) => overlaps(b, t)) ? 1e6 : 0);
+    if (cost < bestCost) { best = c; bestCost = cost; }
+    if (cost === 0) break;
+  }
+  return best;
+}
+
+// The length of `lines` under box `b` (and 3 px around it: the line's own width), in px, measured in 2 px steps.
+function covers(b: Box, lines: [number, number][][]): number {
+  let n = 0;
+  for (const p of lines) {
+    for (let i = 1; i < p.length; i++) {
+      const [ax, ay] = p[i - 1], [bx, by] = p[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+      for (let k = 0; k < steps; k++) {
+        const x = ax + ((bx - ax) * (k + 0.5)) / steps, y = ay + ((by - ay) * (k + 0.5)) / steps;
+        if (x > b.x0 - 3 && x < b.x1 + 3 && y > b.y0 - 3 && y < b.y1 + 3) n += 2;
+      }
+    }
+  }
+  return n;
+}
+
 // lineRunsUpAndDown says whether the line at a pin is steeper than 45° on the screen, looking `reach` px along it each way from its nearest point.
 // The two ways are added up without their signs, so a spur out to a charger and back does not cancel itself.
 export function lineRunsUpAndDown(path: LatLng[], pin: LatLng, project: (p: LatLng) => { x: number; y: number }, reach: number): boolean {

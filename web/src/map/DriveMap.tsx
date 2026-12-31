@@ -20,7 +20,7 @@ import { distTo, type Px } from "./ways";
 import { displayTimeZone } from "../lib/format";
 import { localUnits } from "../lib/preferences";
 import { cumulativeMiles, formatValue, bridgeValues, gradientStops, percentileRange, RAMPS, seriesFor, type Mode, type Sample } from "./metrics";
-import { type Box, type PillSpec, measurePill, pillBox, pillSide, placePills, placeStopPill, setPills, startPillText } from "./pills";
+import { type Box, type PillSpec, measurePill, pillBox, pillSide, placeClearPill, placePills, placeStopPill, setPills, startPillText } from "./pills";
 import { watchDrawn } from "./drawn";
 import { cursorElement, flavorControl, foldCredits, modeLegend, pinElement, readoutElement, stalenessBadge, stopElement, tilesNotice } from "./controls";
 
@@ -244,23 +244,27 @@ export function DriveMap({
         const sides = placePills(map, sLL, eLL);
         const specs: PillSpec[] = [{ id: "start", text: startPillText(sameSpot, timeOf(firstT), timeOf(lastT)), lngLat: sLL, small: true, ...sides.start }];
         if (eLL) specs.push({ id: "end", text: timeOf(lastT), lngLat: eLL, small: true, ...sides.end });
-        // A round trip's stops ("Parked 13 min"): pills like the time pills, each on the first side that clears the pins and the other pills.
+        const view = { w: el.clientWidth, h: el.clientHeight };
+        const placed = (stops ?? []).filter((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon) && (st.lat !== 0 || st.lon !== 0));
+        const dot = (ll: [number, number]): Box => { const p = map.project(ll); return { x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 }; };
         const taken: Box[] = [];
+        // With lanes drawn every label looks for a side of its dot no line runs on, so all the dots are known first.
+        if (laid.length > 0) taken.push(...specs.map((sp) => dot(sp.lngLat)), ...placed.map((st) => dot([st.lon, st.lat])));
         for (const sp of specs) {
           const p = map.project(sp.lngLat);
-          taken.push({ x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 });
           const sz = measurePill(sp.text);
+          if (sz && laid.length > 0) Object.assign(sp, placeClearPill(p, sz, taken, view, laid));
+          else taken.push(dot(sp.lngLat));
           if (sz) taken.push(pillBox(p, sp.anchor, sp.offset, sz));
         }
-        const view = { w: el.clientWidth, h: el.clientHeight };
-        (stops ?? []).forEach((st, i) => {
-          if (!Number.isFinite(st.lat) || !Number.isFinite(st.lon) || (st.lat === 0 && st.lon === 0)) return;
+        // A round trip's stops ("Parked 13 min"): pills like the time pills, each on the first side that clears the pins and the other pills.
+        placed.forEach((st, i) => {
           const ll: [number, number] = [st.lon, st.lat];
           const p = map.project(ll);
           const sz = measurePill(st.label, true);
-          const at = sz ? placeStopPill(p, sz, pillSide(map, ll), taken, view) : null;
+          const at = !sz ? null : laid.length > 0 ? placeClearPill(p, sz, taken, view, laid) : placeStopPill(p, sz, pillSide(map, ll), taken, view);
           if (!sz || !at) return;
-          taken.push(pillBox(p, at.anchor, at.offset, sz), { x0: p.x - 11, y0: p.y - 11, x1: p.x + 11, y1: p.y + 11 });
+          taken.push(pillBox(p, at.anchor, at.offset, sz), dot(ll));
           specs.push({ id: `stop-${i}`, text: st.label, lngLat: ll, dot: "#f59e0b", ...at });
         });
         covered = taken.flatMap((b) => Array.from({ length: Math.ceil((b.x1 - b.x0) / 12) + 1 }, (_, i) => {
@@ -272,6 +276,8 @@ export function DriveMap({
         pillKey = key;
         setPills(map, specs, flavor);
       };
+      // Lanes first (the labels need to know where they run), then the labels, then the arrows again, clear of the labels.
+      const relane = () => { drawLanes(); updatePills(); drawLanes(); };
       const fit = () => {
         if (!fitBox || !(el.clientWidth > 0 && el.clientHeight > 0)) return;
         // Keep the route's end clear of the legend card: its height, its lift above the credits, and room for the pin.
@@ -279,8 +285,8 @@ export function DriveMap({
         const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 : 0;
         const bottom = Math.max(el.clientWidth < 520 ? 64 : 44, lift);
         map.fitBounds(fitBox, { padding: { top: 44, left: 56, right: 72, bottom }, animate: false, maxZoom: 17 });
-        updatePills();
-        if (styleReady && lanesOf.length > 0) drawLanes();
+        if (styleReady && lanesOf.length > 0) relane();
+        else updatePills();
       };
 
       // The style (re)loads on creation and on every flavour change; the route layers and pills go back each time.
@@ -298,7 +304,7 @@ export function DriveMap({
       cleanups.push(drawn.stop);
       const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
       map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
-      map.on("zoomend", () => { if (styleReady && lanesOf.length > 0) drawLanes(); });
+      map.on("zoomend", () => { if (styleReady && lanesOf.length > 0) relane(); });
 
       if (!hasSpread && latlngs.length > 0) map.jumpTo({ center: [latlngs[0][1], latlngs[0][0]], zoom: 16 });
 
