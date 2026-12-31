@@ -189,3 +189,8 @@ export function importFailure(err: unknown): ImportFailure {
 
 // undoUnknown: the undo confirmation when the import's counts are not at hand.
 export const undoUnknown = "This removes everything that import added. Notes or tags you added to them go too.";
+
+// Battery at start and end, or null when the row carries neither (stored as 0).
+export function batterySpan(start: number, end: number): string | null {
+  return start || end ? `${Math.round(start)}% to ${Math.round(end)}%` : null;
+}

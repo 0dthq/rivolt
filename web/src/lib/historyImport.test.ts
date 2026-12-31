@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { SOURCES, addedSummary, doneBanner, importFailure, importSourceLabel, limitError, skipLabel, undoWarning, warningText } from "./historyImport";
+import { SOURCES, addedSummary, doneBanner, importFailure, importSourceLabel, limitError, skipLabel, undoWarning, warningText, batterySpan } from "./historyImport";
 
 describe("history import copy", () => {
   it("says what was added and what undo removes", () => {
@@ -70,5 +70,16 @@ describe("importSourceLabel", () => {
     expect(importSourceLabel("rivnly_import")).toBe("Rivnly");
     expect(importSourceLabel("tezlab")).toBe("TezLab");
     expect(importSourceLabel("other_import")).toBe("other_import");
+  });
+});
+
+// A file with no battery columns stores zeros: that is "not known", not an empty battery.
+describe("batterySpan", () => {
+  it("says nothing when neither end is known", () => {
+    expect(batterySpan(0, 0)).toBeNull();
+  });
+  it("shows both ends when either is known", () => {
+    expect(batterySpan(80.4, 74)).toBe("80% to 74%");
+    expect(batterySpan(0, 55)).toBe("0% to 55%");
   });
 });

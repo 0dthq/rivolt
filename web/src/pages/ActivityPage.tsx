@@ -390,7 +390,7 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm text-neutral-100">
           <Icon svg={chargeSessionSelectedIcon} className={`mr-1 ${item.fast ? "text-amber-400" : "text-emerald-400"}`} />
-          {where} <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span>
+          {where} {(c.StartSoCPct || c.EndSoCPct) ? <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span> : null}
         </span>
         <span
           className={`tabular-nums text-sm ${nothing ? "text-neutral-400" : c.EnergyAddedKWh > 0 ? "text-neutral-200" : "text-amber-300"} ${energyEst ? ESTIMATED_FIGURE : ""}`}

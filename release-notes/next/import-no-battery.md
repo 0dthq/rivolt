@@ -1,0 +1,1 @@
+- An imported file without battery columns no longer shows 0% for the battery.
