@@ -194,6 +194,17 @@ func (x ownIndex) events(i int) (evs []tripEvent, broken []bool) {
 	return evs, broken
 }
 
+// endGone: a picked drive that is gone was later than every one that is left.
+func (x ownIndex) endGone(i int, evs []tripEvent) bool {
+	ds := outingDrives(evs)
+	for _, it := range x.gone[i] {
+		if it.Kind == KindDrive && len(ds) > 0 && !it.StartedAt.Before(ds[len(ds)-1].EndedAt) {
+			return true
+		}
+	}
+	return false
+}
+
 // trip sums up an own trip. With none of its activities left it still has its title and dates, so it can be found and deleted.
 func (x ownIndex) trip(i int, evs []tripEvent, cfg Config) Trip {
 	t, _ := sumTrip(evs, cfg)
@@ -239,7 +250,7 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 			}
 		}
 		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: x.trip(i, evs, in.Config), Own: &info,
-			Directions: ownDirections(evs, in.Config.Home, info), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
+			Directions: ownDirections(evs, x.byVeh[o.VehicleID], in.Config.Home, info, x.endGone(i, evs)), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
 		if w.Days == nil {
 			w.Days = []TripDay{}
 		}
@@ -276,54 +287,87 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 	return WholeTrip{}, false
 }
 
-// ownDirections are the way there and back of a set that begins at home. One that doesn't end there is read like a trip still under way. Where
-// something was left out, or a picked drive is gone, the truck's move from where one picked drive ended to where the next began stands in for it
-// as one leg. Nothing is told when an end of such a leg isn't known, or when the truck came home in the middle and went out again: that isn't
-// one way there and back.
-func ownDirections(evs []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
-	ds := outingDrives(evs)
-	if len(ds) == 0 || !isHomePoint(ds[0].StartLat, ds[0].StartLon, home) {
+// ownDirections are the way there and back of a set that begins at home. They are read from everything the truck did from the first picked drive to
+// the last, what was left out included, and on to its next arrival home when the set ends away: a way is never told from the picked drives alone.
+// Where the history itself has a hole (a picked drive that is gone), the truck's move across it counts as one leg. Nothing is told when a position
+// beside such a move isn't known, when the set's end is gone and the history doesn't get home, or when the truck came home in between two
+// outings: that isn't one way there and back. One that doesn't get home is read like a trip still under way.
+func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo, endGone bool) map[string]string {
+	picked := outingDrives(evs)
+	if len(picked) == 0 || !isHomePoint(picked[0].StartLat, picked[0].StartLon, home) {
 		return map[string]string{}
 	}
-	var legs []string // ids of the stand-ins
-	if info.Gaps || info.MissingDrives > 0 {
-		var all []tripEvent
-		out, returned := false, false
-		add := func(d *Drive) {
-			all = append(all, tripEvent{drive: d})
+	all := outingDrives(history)
+	from, to := 0, 0
+	for i, d := range all {
+		if d.ID == picked[0].ID {
+			from = i
 		}
+		if d.ID == picked[len(picked)-1].ID {
+			to = i
+		}
+	}
+	got := false // back home
+	for i := to; i < len(all) && !got; i++ {
+		if isHomePoint(all[i].EndLat, all[i].EndLon, home) {
+			to, got = i, true
+		}
+	}
+	if endGone && !got {
+		return map[string]string{}
+	}
+	ds := all[from : to+1]
+	if info.Gaps || info.MissingDrives > 0 {
+		var joined []*Drive
 		for i, d := range ds {
 			if pointOf(d.StartLat, d.StartLon) == nil || pointOf(d.EndLat, d.EndLon) == nil {
 				return map[string]string{}
 			}
-			if i > 0 {
-				p := ds[i-1]
-				if !within(d.StartLat, d.StartLon, LatLon{*p.EndLat, *p.EndLon}, siteKM) {
-					id := "gap:" + strconv.Itoa(i)
-					legs = append(legs, id)
-					add(&Drive{ID: id, StartLat: p.EndLat, StartLon: p.EndLon, EndLat: d.StartLat, EndLon: d.StartLon})
-				}
+			if i > 0 && !within(d.StartLat, d.StartLon, LatLon{*ds[i-1].EndLat, *ds[i-1].EndLon}, siteKM) {
+				// Its id is no drive's, so its label is dropped below.
+				joined = append(joined, &Drive{ID: "gap:" + strconv.Itoa(i), StartLat: ds[i-1].EndLat, StartLon: ds[i-1].EndLon, EndLat: d.StartLat, EndLon: d.StartLon})
 			}
-			add(d)
+			joined = append(joined, d)
 		}
-		for _, e := range all {
-			switch {
-			case isHomePoint(e.drive.EndLat, e.drive.EndLon, home):
-				returned = out
-			case returned:
-				return map[string]string{}
-			default:
-				out = true
-			}
+		ds = joined
+	}
+	if twoOutings(ds, home) {
+		return map[string]string{}
+	}
+	way := make([]tripEvent, len(ds))
+	for i, d := range ds {
+		way[i] = tripEvent{drive: d}
+	}
+	dirs := directionsOf(way, home, !isHomePoint(ds[len(ds)-1].EndLat, ds[len(ds)-1].EndLon, home))
+	out := map[string]string{}
+	for _, d := range picked {
+		if w, ok := dirs[d.ID]; ok {
+			out[d.ID] = w
 		}
-		evs = all
 	}
-	last := ds[len(ds)-1]
-	dirs := directionsOf(evs, home, !isHomePoint(last.EndLat, last.EndLon, home))
-	for _, id := range legs {
-		delete(dirs, id)
+	return out
+}
+
+// twoOutings reports whether the drives leave home, come back and leave again, both times for more than a quarter of the furthest they ever got:
+// an errand before setting off doesn't count.
+func twoOutings(ds []*Drive, home *LatLon) bool {
+	var reached []float64 // the furthest of each outing
+	now, best := 0.0, 0.0
+	for i, d := range ds {
+		if km, ok := kmFrom(d.EndLat, d.EndLon, home); ok {
+			now, best = max(now, km), max(best, km)
+		}
+		if isHomePoint(d.EndLat, d.EndLon, home) || i == len(ds)-1 {
+			reached, now = append(reached, now), 0
+		}
 	}
-	return dirs
+	n := 0
+	for _, km := range reached {
+		if km > HomeRadiusKM && km > best/4 {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // OwnTripOf is the own trip that has any of an automatic trip's activities: while it exists, that one is listed instead.

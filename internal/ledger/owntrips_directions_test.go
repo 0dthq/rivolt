@@ -1,7 +1,9 @@
 package ledger
 
 import (
+	"fmt"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 )
@@ -85,5 +87,39 @@ func TestOwnTrip_CameHomeMidSetTellsNoDirections(t *testing.T) {
 	w := buildOwn(t, in, "a")
 	if !w.Own.Gaps || len(w.Directions) != 0 {
 		t.Errorf("gaps %v, directions = %v", w.Own.Gaps, w.Directions)
+	}
+}
+
+// Each set is picked from a truck that drove these places one after the other: what was left out must never turn a way around.
+func TestOwnTrip_DirectionsReadWhatWasLeftOut(t *testing.T) {
+	a, b, c := latHome+1.5, latHome+2.5, latHome+1.8 // ~170, ~280 and ~200 km north
+	errand := latHome + 0.1
+	h := latHome
+	for _, tc := range []struct {
+		name   string
+		lats   []float64
+		picked []string
+		gone   string
+		want   map[string]string
+	}{
+		{"came home in what was left out, same place on both sides", []float64{h, a, b, a, h, a, b, a, h}, []string{"d1", "d2", "d6", "d7", "d8"}, "", map[string]string{}},
+		{"the far end was left out", []float64{h, a, b, a, c, h}, []string{"d1", "d4", "d5"}, "", map[string]string{"d1": "out", "d4": "back", "d5": "back"}},
+		{"the last leg is not picked", []float64{h, a, b, a, h}, []string{"d1", "d2", "d3"}, "", map[string]string{"d1": "out", "d2": "out", "d3": "back"}},
+		{"the last leg is gone", []float64{h, a, b, a, h}, []string{"d1", "d2", "d3", "d4"}, "d4", map[string]string{}},
+		{"two outings with nothing left out", []float64{h, a, h, b, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{}},
+		{"an errand before setting off", []float64{h, errand, h, b, h}, []string{"d1", "d2", "d3", "d4"}, "", map[string]string{"d1": "out", "d2": "out", "d3": "out", "d4": "back"}},
+	} {
+		in := Input{Config: cfg(), Now: ts("2026-10-20T00:00:00Z")}
+		for i := 1; i < len(tc.lats); i++ {
+			start := ts("2026-10-03T08:00:00Z").Add(time.Duration(i-1) * 3 * time.Hour)
+			in.Drives = append(in.Drives, drv(fmt.Sprintf("d%d", i), start.Format(time.RFC3339), 2*time.Hour, 100, 40, tc.lats[i-1], tc.lats[i]))
+		}
+		in.Own = []OwnTrip{ownTrip(in, "a", tc.picked, nil)}
+		if tc.gone != "" {
+			in.Drives = slices.DeleteFunc(in.Drives, func(d Drive) bool { return d.ID == tc.gone })
+		}
+		if w := buildOwn(t, in, "a"); !maps.Equal(w.Directions, tc.want) {
+			t.Errorf("%s: directions = %v, want %v", tc.name, w.Directions, tc.want)
+		}
 	}
 }
