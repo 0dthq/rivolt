@@ -65,6 +65,14 @@ describe("the Live page while parked", () => {
     expect(screen.queryByTestId("live-problems")).toBeNull();
   });
 
+  it("gives a door and a window of one row one name", () => {
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 10, window_front_left_closed: "open" });
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Front left door, window");
+    cleanup();
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 12, window_rear_right_closed: "open" });
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Rear left door, rear right window");
+  });
+
   it("turns the truck round only when what is open is all on the left", () => {
     const open = { closures_unreported: [], locked: true, doors_closed: false };
     show({ ...open, closures_open: 1 << 12 });

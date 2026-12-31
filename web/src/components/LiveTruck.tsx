@@ -119,15 +119,19 @@ export function LiveTruck({ model, state: s, charging, small = false }: { model:
   const left = showsLeftSide(marks);
   const flip = (x: number) => (left ? 400 - x : x);
   const at = (x: number) => ({ left: `${x / 4}%` });
-  // A door and a window of one row share their place, so they share one name.
-  const spots = marks.reduce<{ x: number; name: string; top: number; height: number }[]>((all, m) => {
-    const top = Math.min(...m.areas.flatMap((a) => a.points.split(" ").map((pt) => Number(pt.split(",")[1]))));
-    const same = all.find((o) => o.x === flip(m.x));
-    if (same) return all.map((o) => (o === same ? { ...o, name: `${o.name}, window`, top: Math.min(o.top, top) } : o));
+  // A door and a window of one row share one name, over the door: "Front left door, window", or the window in full when it is on another side.
+  const rowOf = (key: string) => key.replace(/-(door|window)$/, "");
+  const spots = marks.flatMap((m) => {
+    const other = marks.find((o) => o.key !== m.key && rowOf(o.key) === rowOf(m.key));
+    if (other && m.key.endsWith("-window")) return [];
+    const side = (name: string) => name.replace(/ (door|window)s?$/, "");
+    const name = !other ? m.name : side(other.name) === side(m.name) ? `${m.name}, window` : `${m.name}, ${other.name.toLowerCase()}`;
+    const areas = [...m.areas, ...(other?.areas ?? [])];
+    const top = Math.min(...areas.flatMap((a) => a.points.split(" ").map((pt) => Number(pt.split(",")[1]))));
     // The hood and the bed lie low, so their names stand just over them; everything else is named over the roof.
     const low = m.key === "frunk" || m.key === "tailgate" || m.key === "tonneau";
-    return [...all, { x: flip(m.x), name: m.name, top, height: low ? NAME_LOW : NAME_HIGH }];
-  }, []);
+    return [{ x: flip(m.x), name, top, height: low ? NAME_LOW : NAME_HIGH }];
+  });
   const names = [NAME_HIGH, NAME_LOW].flatMap((y) => placeNames(spots.filter((o) => o.height === y)));
   return (
     <div data-testid="live-truck-view" className={`mx-auto w-full ${small ? "max-w-[340px]" : "max-w-[520px]"}`}>
