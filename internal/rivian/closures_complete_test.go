@@ -137,3 +137,25 @@ func TestR1TNeverComplete(t *testing.T) {
 		t.Error("complete for a model with doors no feed reports")
 	}
 }
+
+// A REST poll while stopped at a light (REST says 0 too) keeps the held speed: the next frame still belongs to the drive and opens no charge.
+func TestRESTPollAtAStopKeepsTheDrive(t *testing.T) {
+	m := NewStateMonitor(nil, slog.New(slog.DiscardHandler))
+	ctx := context.Background()
+	stuck := `"gearStatus":{"value":"drive"},"chargerState":{"value":"charging_active"},"chargerStatus":{"value":"chrgr_sts_connected_charging"}`
+	m.restFn = func(context.Context, string) (*State, error) {
+		return wsState(t, stuck+`,"gnssSpeed":{"value":0}`), nil
+	}
+	push := func(fields string) {
+		st := wsState(t, fields)
+		m.applyVehicleStatePush(ctx, "v", st)
+	}
+	push(stuck + `,"gnssSpeed":{"value":15}`)
+	push(`"gnssSpeed":{"value":0}`)
+	m.refreshOnce(ctx, "v")
+	push(`"batteryLevel":{"value":50}`)
+	s := m.sessions["v"]
+	if s == nil || s.drive == nil || s.charge != nil {
+		t.Fatalf("want the drive open and no charge, got %+v", s)
+	}
+}

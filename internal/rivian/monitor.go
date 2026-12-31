@@ -3864,6 +3864,9 @@ func mergeState(prev, next *State) *State {
 		out.SpeedKph = 0
 	case next.SpeedKph > 0:
 		out.heldKph = 0
+	case next.heldKph > 0:
+		// next is the cache folded over a REST poll, stopped with its speed held: its 0 and the held speed both stand.
+		out.SpeedKph, out.heldKph = 0, next.heldKph
 	}
 	mergeFloat(&out.HeadingDeg, next.HeadingDeg)
 	mergeFloat(&out.AltitudeM, next.AltitudeM)
