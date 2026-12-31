@@ -36,7 +36,6 @@ extension XCUIElement {
         XCTAssertTrue(wait(for: \.isSelected, toEqual: true, timeout: 10), "the press did not select the tab: \(self)", file: file, line: line)
     }
 }
-}
 
 extension XCTestCase {
     /// The parity suites name their shots "-dark-" and "-light-" and launch with -rivolt.appearance. The app defaults to dark when the flag is
