@@ -191,6 +191,28 @@ struct ThemeButtonStyle: ButtonStyle {
     }
 }
 
+/// A quiet action: an underlined line of text, as the sign-in screen's links, with a full-height place to tap.
+struct ThemeTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Line(configuration: configuration)
+    }
+
+    private struct Line: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(Theme.sans(ThemeTokens.typeSubline))
+                .underline()
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .opacity(!isEnabled || configuration.isPressed ? 0.5 : 1)
+        }
+    }
+}
+
 /// The web's secondary button (the sign-in page's "Continue with …"): the card colour, a 1 px strong border, primary
 /// text in medium weight, the inner radius; full width. Pressed, the fill deepens to the border colour; disabled, the
 /// whole button fades to half, as the web's `disabled:opacity-50`.

@@ -62,7 +62,7 @@ struct AccountMenu: View {
             Button("About the demo") { showAbout = true }
             Button("Acknowledgements") { showAcknowledgements = true }
             Divider()
-            Button(state.demoResumesAccount ? "Back to my account" : "Sign in") { state.leaveDemo() }
+            Button(state.demoResumesAccount ? "Back to my account" : FirstScreen.start) { state.leaveDemo() }
         } label: {
             AccountAvatar(name: nil, size: 30)
                 .frame(width: AccountMenuLogic.tapSize, height: AccountMenuLogic.tapSize)
