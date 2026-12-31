@@ -131,6 +131,9 @@ function usePreferredSlugs(): string[] {
   return slugs;
 }
 
+// How long a reframe that waited for a press gives the press's click to arrive.
+const AFTER_PRESS_MS = 400;
+
 // plan_v2, map in the flow (the day cards): the chip row's rows arrive after the map loads (the campground chip, the count, the legend), so the row keeps
 // the height it ends at and nothing below moves. RouteCard's loading box (mapFallbackHeight) reserves the same.
 const FLOW_CHIPS_RESERVE = " min-h-[104px] content-start sm:min-h-[64px]";
@@ -1154,10 +1157,34 @@ export function TripRouteMap({
       map.on("zoomstart", (e) => { if ((e as { originalEvent?: unknown }).originalEvent) touched = true; });
       const chipsEl = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
       let chipsH = chipsEl?.offsetHeight ?? 0;
+      // A press that spans a move of the map is no click (the pin has left the finger), so a reframe for the strip that falls due under a press waits.
+      // A finger's click comes some time after the finger lifts: the wait goes past it. A press that picked a stop keeps the map for that stop.
+      let pressed = false, due = false, later: number | undefined;
+      const press = () => { pressed = true; window.clearTimeout(later); };
+      const lifted = () => {
+        pressed = false;
+        window.clearTimeout(later);
+        if (due) later = window.setTimeout(() => { due = false; if (alive && mapRef.current === map && !touched) fit(fitZoom); }, AFTER_PRESS_MS);
+      };
+      const picked = (e: Event) => {
+        if (!(e.target as Element).closest(".maplibregl-marker")) return;
+        due = false;
+        window.clearTimeout(later);
+      };
+      el.addEventListener("pointerdown", press, true);
+      el.addEventListener("click", picked, true);
+      for (const ev of ["pointerup", "pointercancel"] as const) window.addEventListener(ev, lifted, true);
+      cleanups.push(() => {
+        window.clearTimeout(later);
+        el.removeEventListener("pointerdown", press, true);
+        el.removeEventListener("click", picked, true);
+        for (const ev of ["pointerup", "pointercancel"] as const) window.removeEventListener(ev, lifted, true);
+      });
       const roChips = new ResizeObserver(() => {
         if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === chipsH) return;
         chipsH = chipsEl.offsetHeight;
-        fit(fitZoom);
+        if (pressed || due) due = true;
+        else fit(fitZoom);
       });
       if (chipsEl) roChips.observe(chipsEl);
       // What floats over the map changed size (the chips' note wraps to more lines, the radar row opens): the pills are placed again round it, even when

@@ -187,6 +187,7 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"POST", "/api/charges/apply-rate", 204}, // the account's own saved rate, on estimated and unpriced sessions only
 		{"POST", "/api/charges/apply-rate/", 403},
 		{"PUT", "/api/charges/apply-rate", 403},
+		{"POST", "/api/charges/confirm-all", 403}, // web only until the iPhone app sends it
 		{"PUT", "/api/settings/statement-email", 204},
 		{"POST", "/api/settings/statement-email", 403},
 		{"DELETE", "/api/settings/statement-email", 403},

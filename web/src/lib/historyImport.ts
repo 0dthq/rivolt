@@ -35,12 +35,23 @@ export const SOURCES: SourceInfo[] = [
     maxMB: 50,
     maxFiles: 4,
   },
+  {
+    id: "rivnly",
+    label: "Rivnly",
+    how: ["In Rivnly, open Settings, then Data.", "Export your drives and your charging sessions as CSV.", "Add both files here."],
+    files: "Drives and charges files",
+    help: "https://rivnly.com",
+    accept: ".csv,text/csv",
+    maxMB: 50,
+    maxFiles: 4,
+  },
 ];
 
 // The Imports list gets the batch's own source name from the server ("tezlab_import"), which is not the id the picker uses.
 const BATCH_SOURCE_LABELS: Record<string, string> = {
   tezlab_import: "TezLab",
   abrp_import: "A Better Routeplanner",
+  rivnly_import: "Rivnly",
   electrafi_import: "ElectraFi",
 };
 export function importSourceLabel(source: string): string {

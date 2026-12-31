@@ -96,6 +96,8 @@ func (f replayFrame) toState() State {
 		OtaCurrentVersion: f.OtaCurrentVersion,
 		TrailerState:      f.TrailerState,
 	}
+	// vehicle_state keeps no closures.
+	s.DoorsClosed, s.FrunkClosed, s.LiftgateClosed, s.TailgateClosed, s.TonneauClosed, s.ClosuresUnreported = true, true, true, true, true, allClosures
 	if f.TireFLBar > 0 || f.TireFRBar > 0 || f.TireRLBar > 0 || f.TireRRBar > 0 {
 		s.TirePressureFLBar, s.TirePressureFRBar, s.TirePressureRLBar, s.TirePressureRRBar = f.TireFLBar, f.TireFRBar, f.TireRLBar, f.TireRRBar
 	}

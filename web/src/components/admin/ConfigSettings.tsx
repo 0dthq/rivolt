@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
 import {
-  audienceValue, isOn, limitNumber, parseIDs, purgeMode, purgeValue, retiredOn, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
+  audienceValue, isOn, limitNumber, parseIDs, purgeMode, purgeValue, retiredOn, retiredTimings, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
   type AudienceValue, type KillSwitchValue, type LimitValue, type PurgeValue, type SwitchValue, type VehicleSetValue, type WakeValue,
 } from "../../lib/adminConfig";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
@@ -316,6 +316,9 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
   const reviewing = reviewed !== null && reviewed === JSON.stringify(draft);
   const setReviewing = (on: boolean) => setReviewed(on ? JSON.stringify(draft) : null);
   const review = reviewLines(item.shape, before, draft, nameOf, item.limit_field);
+  if (item.shape === "wake_safety" && retiredTimings(item.value)) review.push({ before: "Retired timings: stored", after: "Retired timings: removed", changed: true });
+  // A change from before the other switches were retired may have set nothing the page still shows.
+  const revertedRetired = !!revert && item.shape === "wake_safety" && sameValue(wakeValue((revert.before_effective as WakeValue | undefined)?.rest_quiet ?? {}), wakeValue((revert.after as WakeValue | undefined)?.rest_quiet ?? {}));
   const badLimit = item.shape === "limit" && limitNumber(limit) === null;
   const reviewTable = (
     <table data-setting-review className="mt-2 w-full text-left text-xs">
@@ -363,7 +366,7 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
       {revert && (
         <p data-setting-revert className="text-xs text-[var(--adm-text)]">
           Reverting the change of {formatDateTime(revert.at)}: this starts from the value before it
-          {revert.before_missing ? " (never set, the default)" : ""}. {unchanged ? "The setting already has that value." : "Review it against the value stored now."}
+          {revert.before_missing ? " (never set, the default)" : ""}. {!unchanged ? "Review it against the value stored now." : revertedRetired ? "That change only touched switches that are retired, so there is nothing to revert." : "The setting already has that value."}
           {revert.changed_since && <strong className="block text-[var(--adm-warn)]">The setting was changed again after that change; reverting it also undoes those later changes.</strong>}
         </p>
       )}
