@@ -35,7 +35,7 @@ const AUDIT = { next_before: null, items: [
   { id: 6, at: iso(2 * 3_600_000), actor_user_id: "u1", action: "signup_request.approve", target_type: "signup_request", target_id: "41", outcome: "ok", status: 200 },
 ] };
 
-type Parts = { health?: unknown; dr?: (r: Route) => unknown; adminOnly?: boolean; errors?: unknown; idp?: unknown[]; pending?: number; cap?: { limit: number; used: number }; pods?: unknown; fail?: string[] };
+type Parts = { health?: unknown; dr?: (r: Route) => unknown; adminOnly?: boolean; errors?: unknown; idp?: unknown[]; pending?: number; cap?: { limit: number; used: number }; pods?: unknown; fail?: string[]; at?: string };
 
 async function open(page: Page, o: Parts = {}) {
   const asked = { dr: 0 };
@@ -54,7 +54,7 @@ async function open(page: Page, o: Parts = {}) {
   await part("/api/admin/signup-cap", { signup_cap: o.cap ? { limit: o.cap.limit } : { limit: 150 }, used: o.cap?.used ?? 120 });
   await part("/api/admin/audit?limit=8", AUDIT);
   await page.route("**/dr/status.json", (r) => { asked.dr++; return o.dr ? o.dr(r) : r.fulfill({ json: DR }); });
-  await page.goto("/admin");
+  await page.goto(`${o.at ?? ""}/admin`);
   await expect(page.locator("[data-admin-status]")).toBeVisible();
   return asked;
 }
@@ -243,6 +243,17 @@ for (const [name, dr] of [
     await expect(row(page, "streaming")).toBeVisible();
   });
 }
+
+test("the preview's admin host has no standby: no failover chip and no row", async ({ page, baseURL }) => {
+  const host = "https://admin-preview.rivolt.dev"; // https: the app needs a secure context, and the route below answers it
+  // The built site served under the preview's name; the stubs registered after this one answer the API.
+  await page.route(`${host}/**`, async (r) => r.fulfill({ response: await r.fetch({ url: r.request().url().replace(host, baseURL!) }) }));
+  await open(page, { at: host });
+  await expect(line(page).getByRole("heading")).toHaveText("Everything is OK");
+  await quiet(page);
+  await expect(page.locator("[data-failover-chip]")).toHaveCount(0);
+  await expect(row(page, "failover")).toHaveCount(0);
+});
 
 test("a self-hosted install (no admin host): no failover row, no chip, no request", async ({ page }) => {
   const asked = await open(page, { adminOnly: false });

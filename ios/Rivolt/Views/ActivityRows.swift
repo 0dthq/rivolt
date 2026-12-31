@@ -32,8 +32,16 @@ struct ActivityFeedRow: View {
         }
     }
 
+    #if DEBUG
+    /// How many rows were built: a test holds a long period's list to what is on screen.
+    nonisolated(unsafe) static var built = 0
+    #endif
+
     var body: some View {
-        FeedRail(color: nodeColor) { card }
+        #if DEBUG
+        let _ = Self.built += 1
+        #endif
+        return FeedRail(color: nodeColor) { card }
     }
 
     @ViewBuilder

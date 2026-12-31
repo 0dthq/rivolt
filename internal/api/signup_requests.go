@@ -386,33 +386,27 @@ func handleAdminSignupRequestReject(store *signuprequests.Store) http.HandlerFun
 	}
 }
 
-// sendApprovalEmail composes the plaintext + HTML body and dispatches
-// via email. Magic-link rather than invite-code so the requester
-// can click straight through to a signup form with their email
+// sendApprovalEmail mails the sign-up link: the person clicks straight through to the page where they set a password, with their email
 // already filled in.
 func sendApprovalEmail(ctx context.Context, mailer *email.Client, to, link string) error {
 	if mailer == nil {
 		return email.ErrNotConfigured
 	}
-	subject := "You're in: finish your Rivolt signup"
+	return mailer.Send(ctx, approvalMail(to, link))
+}
+
+// approvalMail: one line per paragraph (a line break in the text is one in the HTML part too). The button says what the page's heading says.
+func approvalMail(to, link string) email.Message {
+	const subject = "Your link to create your Rivolt account"
 	// Same-domain redirect (served by GET /discord) so the email's links align with the sender domain.
 	const discordURL = "https://rivolt.dev/discord"
 	text := "Hi,\n\n" +
-		"Here is your link to finish creating your Rivolt account.\n\n" +
-		"Click this link to finish signing up (it'll prefill your email\n" +
-		"so you only need to pick a password):\n\n" +
-		"    " + link + "\n\n" +
-		"The link is single-use and expires in 14 days.\n\n" +
-		"Join the Rivolt community on Discord for help, feedback, and\n" +
-		"early access to new features:\n\n" +
-		"    " + discordURL + "\n\n" +
+		"Set a password and your Rivolt account is ready:\n\n    " + link + "\n\n" +
+		"The link works once, for 14 days.\n\n" +
+		"If you didn't ask for this, you can ignore this email.\n\n" +
+		"Questions or ideas? Join us on Discord: " + discordURL + "\n\n" +
 		"— Rivolt (support@rivolt.dev)\n"
-	return mailer.Send(ctx, email.Message{
-		To:      to,
-		Subject: subject,
-		Text:    text,
-		HTML:    emailshell.FromTextCTA(subject, text, "Finish signup", link),
-	})
+	return email.Message{To: to, Subject: subject, Text: text, HTML: emailshell.FromTextCTA(subject, text, "Set your password", link)}
 }
 
 // autoApprove is the automatic approval of email signup requests.

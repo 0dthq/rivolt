@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -118,6 +119,26 @@ func TestServerSpansLoseTheTileAddress(t *testing.T) {
 			if got != want {
 				t.Errorf("wrap=%v %s: span path %q, want %q", wrap, tc.path, got, want)
 			}
+		}
+	}
+}
+
+// A query string holds what a person typed and their links' tokens (a place search with the map position, a sign-in code, an
+// unsubscribe token), so it never leaves either. otelhttp 0.73 began putting it on server spans.
+func TestServerSpansLoseTheQueryString(t *testing.T) {
+	mem := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(scrubServerSpans{mem}))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	h := otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }), "http.server", otelhttp.WithTracerProvider(tp))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://rivolt.example/api/places?q=typed-words&code=one-time-code", nil))
+
+	spans := mem.GetSpans()
+	if len(spans) != 1 || len(spans[0].Attributes) == 0 {
+		t.Fatalf("got %d spans, want 1 with its attributes", len(spans))
+	}
+	for _, a := range spans[0].Attributes {
+		if v := a.Value.String(); strings.Contains(v, "typed-words") || strings.Contains(v, "one-time-code") {
+			t.Errorf("server span carries the query in %s", a.Key)
 		}
 	}
 }

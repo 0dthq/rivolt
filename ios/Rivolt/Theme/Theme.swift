@@ -12,6 +12,9 @@ enum Theme {
                 blue: CGFloat(c.hex & 0xFF) / 255, alpha: CGFloat(c.alpha))
     }
 
+    /// One value whatever the appearance: a shared picture's ink.
+    static func fixed(_ c: ThemeTokens.Rgba) -> Color { Color(uiColor: ui(c)) }
+
     /// A colour that is the dark or the light value as the appearance changes.
     static func color(_ p: ThemeTokens.Pair) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(p.dark) : ui(p.light) })

@@ -1302,6 +1302,7 @@ func TestApplyNetworkRate(t *testing.T) {
 		{ext: "est-evgo", source: "observed_estimate", network: "EVgo", cost: 31.8, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "est-tesla", source: "observed_estimate", network: "Tesla Supercharger", cost: 31.2, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-evgo", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
+		{ext: "home-rate", source: "home_rate", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-tesla", evidence: tesla, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-none", cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-ac", evidence: evgo, cost: nil, peak: 11, endedAgo: 47 * time.Hour},
@@ -1348,7 +1349,29 @@ func TestApplyNetworkRate(t *testing.T) {
 	}
 
 	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
-	n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5)
+	// Everything a row holds that a rate may change.
+	whole := func(ext string) string {
+		var v string
+		if err := pool.QueryRowContext(ctx, `SELECT to_jsonb(c) - 'updated_at' FROM charges c WHERE user_id = $1 AND external_id = $2`, uid, ext).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	before := map[string]string{"est-evgo": whole("est-evgo"), "unpriced-evgo": whole("unpriced-evgo")}
+	preview, err := store.PreviewNetworkRate(ctx, "evgo", "EVgo", 0.5)
+	if err != nil {
+		t.Fatalf("PreviewNetworkRate: %v", err)
+	}
+	if preview.Typical != (charges.RateGroup{Count: 1, Before: 31.8, After: 25}) || preview.Unpriced != (charges.RateGroup{Count: 1, After: 25}) || preview.Earlier.Count != 0 {
+		t.Errorf("preview = %+v, want one typical 31.8 to 25 and one unpriced to 25", preview)
+	}
+	if whole("est-evgo") != before["est-evgo"] {
+		t.Error("the preview wrote")
+	}
+	if _, _, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: preview.Token}); !errors.Is(err, charges.ErrRateSetChanged) || whole("est-evgo") != before["est-evgo"] {
+		t.Errorf("a token of another rate: %v, want ErrRateSetChanged and nothing written", err)
+	}
+	batch, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{Token: preview.Token})
 	if err != nil {
 		t.Fatalf("ApplyNetworkRate: %v", err)
 	}
@@ -1385,8 +1408,83 @@ func TestApplyNetworkRate(t *testing.T) {
 	if g := read(other, "theirs"); g.src != "observed_estimate" {
 		t.Errorf("another user's session = %+v, want untouched", g)
 	}
-	if n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5); err != nil || n != 0 {
+	if _, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{}); err != nil || n != 0 {
 		t.Errorf("second apply = %d, %v, want 0 (nothing left to price)", n, err)
+	}
+
+	// None is left without a state: an estimate the person can confirm.
+	var stateless int
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM charges WHERE user_id = $1 AND cost_source = 'network_estimate' AND network_state IS NULL`, uid).Scan(&stateless); err != nil || stateless != 0 {
+		t.Errorf("%d updated sessions have no state (%v), want none", stateless, err)
+	}
+
+	// Undo puts back exactly what the two held, the estimate's report included.
+	if undone, left, err := store.UndoNetworkRate(ctx, batch); err != nil || undone != 2 || left != 0 {
+		t.Fatalf("undo = %d/%d, %v, want 2/0", undone, left, err)
+	}
+	for ext, want := range before {
+		if got := whole(ext); got != want {
+			t.Errorf("%s after undo = %s, want %s", ext, got, want)
+		}
+	}
+	if undone, left, err := store.UndoNetworkRate(ctx, batch); err != nil || undone != 0 || left != 0 {
+		t.Errorf("undo again = %d/%d, %v, want 0/0", undone, left, err)
+	}
+
+	// A second price: the sessions at the earlier one are their own group, priced only when asked for.
+	first, _, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.5, charges.RateChoice{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.PreviewNetworkRate(ctx, "evgo", "EVgo", 0.6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Earlier != (charges.RateGroup{Count: 2, Before: 50, After: 60}) || second.EarlierPrice != 0.5 || second.Typical.Count+second.Unpriced.Count != 0 {
+		t.Errorf("preview at a second price = %+v, want two at the earlier 0.5", second)
+	}
+	if _, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: second.Token}); err != nil || n != 0 {
+		t.Errorf("without asking for the earlier ones: %d, %v, want 0", n, err)
+	}
+	third, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.6, charges.RateChoice{Token: second.Token, Earlier: true})
+	if err != nil || n != 2 || third == first {
+		t.Fatalf("with the earlier ones: %d, %v, want 2 in a batch of their own", n, err)
+	}
+	// One the person has priced since is left alone by Undo.
+	if _, err := store.UpdatePricing(ctx, "unpriced-evgo", 9, "USD", 0.18); err != nil {
+		t.Fatal(err)
+	}
+	if undone, left, err := store.UndoNetworkRate(ctx, third); err != nil || undone != 1 || left != 1 {
+		t.Errorf("undo after the person's price = %d/%d, %v, want 1/1", undone, left, err)
+	}
+	if g := read(uid, "est-evgo"); g.cost.Float64 != 25 || g.src != "network_estimate" {
+		t.Errorf("est-evgo after undo of the second = %+v, want back at 25", g)
+	}
+	if g := read(uid, "unpriced-evgo"); g.cost.Float64 != 9 || g.src != "user" {
+		t.Errorf("unpriced-evgo = %+v, want the person's 9", g)
+	}
+
+	// Neither is one they have confirmed since, nor one Rivian has billed since.
+	for since, set := range map[string]string{
+		"confirmed": "network_state = 'confirmed'",
+		"billed":    "receipt_txn_id = 'txn-since'",
+	} {
+		b, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.7, charges.RateChoice{Earlier: true})
+		if err != nil || n != 1 {
+			t.Fatalf("%s: apply = %d, %v, want 1", since, n, err)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET `+set+` WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
+		if undone, left, err := store.UndoNetworkRate(ctx, b); err != nil || undone != 0 || left != 1 {
+			t.Errorf("undo of a session %s since = %d/%d, %v, want 0/1", since, undone, left, err)
+		}
+		if g := read(uid, "est-evgo"); g.cost.Float64 != 35 {
+			t.Errorf("%s: est-evgo = %+v, want it left at 35", since, g)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET network_state=NULL, receipt_txn_id=NULL, price_per_kwh=0.5, cost=25 WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A user's own price on an estimated session ends the estimate and its report.

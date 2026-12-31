@@ -7,7 +7,7 @@ export const APP_EMAIL_SIGNIN = "/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth
 export const APP_EMAIL_SIGNUP = "/signup?from=app";
 
 // The sign-in form is one page for every client and its address says nothing of the app, so the tab remembers that a page of the sheet opened it.
-// It only picks the look (theme-init.js reads it too).
+// It only picks what leads back to the app: Create account | Sign in, Back, the reset link.
 const KEY = "rivolt.signin.app";
 export const rememberAppSheet = () => {
   try {

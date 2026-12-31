@@ -3810,44 +3810,45 @@ func runServer() {
 			PrometheusURL:   os.Getenv("RIVOLT_PROMETHEUS_URL"),
 			Namespace:       os.Getenv("RIVOLT_HEALTH_NAMESPACE"),
 		}),
-		Access:                accessVerifier,
-		AdminDebugProbes:      adminDebugProbes,
-		OIDC:                  oidcSvc,
-		AppleNotifications:    appleNotifier,
-		AppleLinkIntents:      appleLinkStore,
-		AppleLinkAccounts:     appleLinkAccounts,
-		StripeWebhook:         stripeWebhook,
-		StripeBilling:         stripeBilling,
-		StripeClosure:         stripeClosure,
-		AppleIAPNotifications: appleNotifications,
-		AppleIAPTransaction:   appleTransaction,
-		AppAuth:               appAuth,
-		RivianLinks:           rivianLinks,
-		IOSAppIDs:             iosAppIDs,
-		WebFS:                 webFS,
-		Version:               version,
-		LeaseHeld:             leaseHeldFunc(leaseGuard),
-		EdgeGuard:             edgeGuard,
-		DB:                    requestDB,           // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
-		SystemDB:              pgPool,              // login, admin and the other system paths (S2-3 moves them here one by one)
-		LoginForgetter:        rememberedRevoker,   // plain sign-out also forgets Hydra's remembered login (shared computers)
-		SessionRevoker:        sessionRevoker,      // support's "secure this account" revokes every session and app token
-		AdminSessionRevoker:   adminSessionRevoker, // the admin user page revokes one session
-		RememberedRevoker:     rememberedRevoker,
-		RequestPoolOn:         requestDB != pgPool,
-		Logger:                logger,
-		Flags:                 flagsStore,
-		AIBudget:              reqStores.AIBudget, // request pool: one (user_id, day) row per caller
-		AITaste:               reqStores.AITaste,  // request pool: one (user_id, month) row per free account
-		AITasteSpend:          aitaste.NewSpend(pgPool, aiTasteCeilingUSD(logger)),
-		Secrets:               reqStores.Secrets, // request pool: the Rivian sign-in surface reads and writes the caller's own session
-		SystemSecrets:         secretsStore,      // admin refresh of another user's Rivian session
-		Metrics:               appMetrics,
-		Users:                 userProvider,
-		AppleRevocation:       appleRevocation,
-		SignupRequests:        signupRequestStore,
-		Email:                 mailer,
-		BaseURL:               publicBaseURL,
+		Access:                 accessVerifier,
+		AdminDebugProbes:       adminDebugProbes,
+		AppFullHistoryMinBuild: envInt("RIVOLT_IOS_FULL_HISTORY_MIN_BUILD", 0),
+		OIDC:                   oidcSvc,
+		AppleNotifications:     appleNotifier,
+		AppleLinkIntents:       appleLinkStore,
+		AppleLinkAccounts:      appleLinkAccounts,
+		StripeWebhook:          stripeWebhook,
+		StripeBilling:          stripeBilling,
+		StripeClosure:          stripeClosure,
+		AppleIAPNotifications:  appleNotifications,
+		AppleIAPTransaction:    appleTransaction,
+		AppAuth:                appAuth,
+		RivianLinks:            rivianLinks,
+		IOSAppIDs:              iosAppIDs,
+		WebFS:                  webFS,
+		Version:                version,
+		LeaseHeld:              leaseHeldFunc(leaseGuard),
+		EdgeGuard:              edgeGuard,
+		DB:                     requestDB,           // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
+		SystemDB:               pgPool,              // login, admin and the other system paths (S2-3 moves them here one by one)
+		LoginForgetter:         rememberedRevoker,   // plain sign-out also forgets Hydra's remembered login (shared computers)
+		SessionRevoker:         sessionRevoker,      // support's "secure this account" revokes every session and app token
+		AdminSessionRevoker:    adminSessionRevoker, // the admin user page revokes one session
+		RememberedRevoker:      rememberedRevoker,
+		RequestPoolOn:          requestDB != pgPool,
+		Logger:                 logger,
+		Flags:                  flagsStore,
+		AIBudget:               reqStores.AIBudget, // request pool: one (user_id, day) row per caller
+		AITaste:                reqStores.AITaste,  // request pool: one (user_id, month) row per free account
+		AITasteSpend:           aitaste.NewSpend(pgPool, aiTasteCeilingUSD(logger)),
+		Secrets:                reqStores.Secrets, // request pool: the Rivian sign-in surface reads and writes the caller's own session
+		SystemSecrets:          secretsStore,      // admin refresh of another user's Rivian session
+		Metrics:                appMetrics,
+		Users:                  userProvider,
+		AppleRevocation:        appleRevocation,
+		SignupRequests:         signupRequestStore,
+		Email:                  mailer,
+		BaseURL:                publicBaseURL,
 		// Release notes for /changelog and /changelog.atom, from the public
 		// GitHub Releases (fixed URL, cached). RIVOLT_CHANGELOG=false turns
 		// them off; the admin deployment never serves them.

@@ -25,6 +25,7 @@ import { formatMoney } from "../lib/ledger";
 import AccessRefusedNotice, { accessRefused } from "./AccessRefusedNotice";
 import NowHeroV2, { nowChip } from "./NowHeroV2";
 import { ChargePowerRow, ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
+import { secondsUpTo } from "../lib/vehicleSamples";
 import { DriveGraph, DriveGraphPlaceholder, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
 import { driveProgress, toGo } from "../lib/nowAnswer";
 import { useKeptRoom } from "../lib/useSettled";
@@ -238,8 +239,10 @@ export default function NowCard({
   // the stored samples at the card's own pace. Too short a drive: no graph, and the card is as it was.
   const driveGraphOn = shape?.kind === "driving";
   const driveDest = useDriveDestination(vehicleID, driveGraphOn && !old);
+  // A truck out of signal: the drive is drawn and counted up to when it was last seen.
+  const lostMs = view?.lastSeenDriving ? view.lastContactMs : null;
   const driveStartedMs = driveQ.data ? Date.parse(driveQ.data.started_at) : NaN;
-  const { series: driveSeries, pending: drivePending, failed: driveFailed } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs);
+  const { series: driveSeries, pending: drivePending, failed: driveFailed } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs, lostMs);
   // The frame is there from the first moment the drive is known, with "Drive just started" until the line has enough to draw, so the card does not change height a minute in.
   const driveFrame = driveGraphOn && Number.isFinite(driveStartedMs);
   const driveErrored = driveQ.errorUpdatedAt > driveQ.dataUpdatedAt;
@@ -367,11 +370,11 @@ export default function NowCard({
   // The same figure as the "Trip so far" row: the client's clamped odometer track over the server's number.
   const liveTripMi = dq ? Math.max(0, (tracker.odo ? tracker.odo.max : 0) - dq.start_odometer_mi, dq.distance_mi) : 0;
   const slotDrive: SlotDrive | null = sd
-    ? { tripMi: sd.distance_mi, elapsed_sec: sd.duration_s, energy_used_kwh: sd.energy_kwh, effMiPerKwh: sd.efficiency_mi_per_kwh }
+    ? { tripMi: sd.distance_mi, elapsed_sec: secondsUpTo(sd.duration_s, driveStartedMs, lostMs), energy_used_kwh: sd.energy_kwh, effMiPerKwh: sd.efficiency_mi_per_kwh }
     : dq
       ? {
           tripMi: liveTripMi,
-          elapsed_sec: dq.elapsed_sec,
+          elapsed_sec: secondsUpTo(dq.elapsed_sec, driveStartedMs, lostMs),
           energy_used_kwh: dq.energy_used_kwh,
           effMiPerKwh: dq.soc_used_pct >= 1 && dq.energy_used_kwh > 0 && liveTripMi >= 1 ? liveTripMi / dq.energy_used_kwh : null,
         }
@@ -413,7 +416,8 @@ export default function NowCard({
 
   const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit });
   // The chip says the age of an old reading ("Last seen 14 min ago"); when it does not ("Offline", asleep), the last line does.
-  const oldLine = old ? freshnessLine(view, !/ ago|just now/.test(chipText)) : "";
+  // A lost drive's chip already says when.
+  const oldLine = old && !view.lastSeenDriving ? freshnessLine(view, !/ ago|just now/.test(chipText)) : "";
 
   const alertList = alerts.map((a) => {
         const cls =

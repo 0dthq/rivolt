@@ -929,7 +929,7 @@ struct CapacityChart: View {
                 }
             }
             .chartXScale(domain: (dots.first?.at ?? .now)...max(dots.last?.at ?? .now, (dots.first?.at ?? .now).addingTimeInterval(86_400)))
-            .chartXSelection(value: $selected)
+            .chartScrub($selected)
             .accessibilityLabel("Estimated usable capacity over time, kWh: \(dots.count) charge estimates around \(TruckLogic.fixed(median, 0)) kWh")
             CapacityLegend(trend: !runs.isEmpty, median: median, spec: showSpec ? spec : nil)
         }
@@ -997,8 +997,8 @@ private struct IdleChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: bars.map(\.day).filter { calendar.component(.day, from: $0) % 10 == 1 }) { value in
-                AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+            AxisMarks(values: Period.axisDays(of: bars.map(\.day), calendar: calendar)) { value in
+                AxisValueLabel(anchor: ChartsSection.axisAnchor(value.as(Date.self), of: bars.map(\.day)), collisionResolution: .disabled) {
                     if let d = value.as(Date.self) { TruckAxisText(ChartsSection.dayLabel(d, calendar: calendar)) }
                 }
             }

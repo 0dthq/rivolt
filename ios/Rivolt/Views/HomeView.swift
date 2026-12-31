@@ -205,7 +205,7 @@ struct HomeView: View {
                 if let vehicle = selected {
                     let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: .now), clock: .now)
                     NowLiveView(vehicle: vehicle, summary: summary, session: summary.freshness != .stale ? session : nil,
-                                liveDrive: summary.freshness != .stale ? liveDrive : nil, destination: summary.freshness != .stale && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
+                                liveDrive: summary.keepsDriveReads ? liveDrive : nil, destination: summary.keepsDriveReads && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
                                 tidy: tidy, images: vehicle.images, pictureState: vehicleState.map(VehiclePicture.LiveInputs.init),
                                 chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) },
                                 truckState: vehicleState) { showLive = false }
@@ -304,9 +304,8 @@ struct HomeView: View {
                 }
             }
             .sheet(item: $sharingMilestone) { m in
-                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current)) { _, _ in
-                    MoneyShareCard.milestone(m, calendar: .current)
-                }
+                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current),
+                               card: MoneyShareCard.milestone(m, calendar: .current))
                 .followsAppearance()
             }
             .sheet(isPresented: $showNotifications) {

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { stubFetchRoutes } from "../test/fetchRoutes";
+import { INSTALL_BANNER_SEEN } from "../lib/installBanner";
 
 // /signup?from=app: the page the iPhone app's sign-in sheet opens for a new person, and the page their mailed link opens in Safari.
 // Everything on it must lead back to the app, never on into the website.
@@ -62,14 +63,14 @@ describe("/signup?from=app", () => {
     window.sessionStorage.clear();
   });
 
-  it("follows a light phone, and only when opened from the app", async () => {
+  it("follows a light phone, from the app and on the website", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("light"), addEventListener: () => {}, removeEventListener: () => {} }));
     await mount("/signup?from=app");
     await vi.waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("light"));
     cleanup();
     await mount("/signup");
     await screen.findByRole("heading", { name: "Create your Rivolt account" });
-    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
   });
 
   it("asks only for the email: no provider buttons, no website sign-in, no website demo", async () => {
@@ -217,7 +218,10 @@ describe("/signup?from=app", () => {
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
       expect(document.body.textContent).toContain("tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set");
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);
-      expect(screen.queryAllByRole("link", { name: "carry on in this browser" })).toHaveLength(accountSignedIn ? 1 : 0);
+      const on = screen.queryAllByRole("link", { name: "carry on in this browser" });
+      expect(on.map((a) => a.getAttribute("href"))).toEqual(accountSignedIn ? ["/onboarding?ready=1"] : []);
+      // They have the app: Now never offers to put the website on the home screen.
+      expect(localStorage.getItem(INSTALL_BANNER_SEEN)).toBe("1");
     });
   }
 
@@ -239,7 +243,7 @@ describe("/signup?from=app", () => {
     fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "new@example.com" } });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
-    await screen.findByText("Check your inbox.");
+    await screen.findByText("Check your inbox");
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com" }]);
     expect(loginLinks()).toBe(1);
   });

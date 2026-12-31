@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AppButton, AppField, AppLoading, AppNewPassword, AppSheet, EmailChoice, EmailSignInLink, useStepFocus } from "../components/AppSheet";
+import { AppButton, AppField, AppLoading, AppNewPassword, AppSheet, AppTerms, EmailChoice, EmailSignInLink, useStepFocus } from "../components/AppSheet";
 import { Icon, doneIcon, emailIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
 import { APP_EMAIL_SIGNIN, appNav, rememberAppSheet } from "../lib/appSheet";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
+import { markInstallBannerSeen } from "../lib/installBanner";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
 import { apiMessage } from "../lib/signupForm";
 import { useSystemTheme } from "../lib/theme";
@@ -14,18 +15,6 @@ import { track } from "../lib/track";
 // Everything leads back to the app: no provider buttons (they return to the website), no /login. The word only labels the sign-up on the server.
 const from = { from: "app" } as const;
 const why = (err: unknown) => (err instanceof ApiError ? apiMessage(err) : "That didn't work. Check your connection and try again.");
-
-function Terms({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="as-terms">
-      <input type="checkbox" checked={ticked} onChange={(e) => onChange(e.target.checked)} />
-      <span>
-        I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="as-link">Terms</a> and{" "}
-        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="as-link">Privacy Policy</a>
-      </span>
-    </label>
-  );
-}
 
 type Step =
   | { at: "checking" }
@@ -39,6 +28,7 @@ export default function AppSignup() {
   useSystemTheme(true); // the app's sign-in page before this one follows the phone
   const [search] = useSearchParams();
   const token = search.get("token") ?? "";
+  useEffect(markInstallBannerSeen, []); // they have the app
   return search.get("open") === "signin" && !token ? <ToSignIn /> : <Signup token={token} />;
 }
 
@@ -117,7 +107,7 @@ function Signup({ token }: { token: string }) {
           </p>
           {step.signedIn && (
             <p className="as-note">
-              Not on your iPhone? You can <a href="/onboarding" className="as-link">carry on in this browser</a>.
+              Not on your iPhone? You can <a href="/onboarding?ready=1" className="as-link">carry on in this browser</a>.
             </p>
           )}
         </AppSheet>
@@ -237,7 +227,7 @@ function PasswordStep({ token, email, onDone }: { token: string; email: string; 
         <input type="email" name="email" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
         <AppField label="Your name (optional)" type="text" autoComplete="name" value={name} onChange={setName} />
         <AppNewPassword onChange={(v) => { setPassword(v); setError(null); }} />
-        {terms && <Terms ticked={ticked} onChange={setTicked} />}
+        {terms && <AppTerms ticked={ticked} onChange={setTicked} />}
         {error && <p role="alert" className="as-bad">{error}</p>}
         <AppButton busy={busy} busyText="Creating account…" disabled={!good}>Create account</AppButton>
       </form>

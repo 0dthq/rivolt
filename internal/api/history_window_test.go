@@ -122,6 +122,8 @@ var routeClasses = map[string]windowClass{
 	"PUT /api/charges/{id}/place":                 {"exempt", "a correction of the user's own row; works on any row"},
 	"PUT /api/charges/{id}/location":              {"exempt", "a correction of the user's own row; works on any row"},
 	"POST /api/charges/apply-rate":                {"exempt", "a write over the user's own charges"},
+	"GET /api/charges/apply-rate":                 {"exempt", "counts and totals of what that write would change; no session is listed"},
+	"POST /api/charges/apply-rate/undo":           {"exempt", "puts back that write"},
 	"POST /api/charges/confirm-all":               {"exempt", "a write over the user's own charges"},
 	"POST /api/charges/confirm-all/undo":          {"exempt", "undo of a write over the user's own charges"},
 	"POST /api/charges/restamp-place":             {"exempt", "a write over the user's own charges"},

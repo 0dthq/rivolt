@@ -92,8 +92,8 @@ final class LiveStillTests: XCTestCase {
     func testProblemsOnlyWhenSomethingIsWrong() throws {
         XCTAssertEqual(LiveStillLogic.problems(try state(shut), charging: false), [])
         let s = try state(shut + #","charger_derate_status":"active","charging_disabled_all":"true","alarm_sound_status":"active""#)
-        XCTAssertEqual(LiveStillLogic.problems(s, charging: true), ["Charger is running below full power", "Charging blocked by the truck", "Alarm on"])
-        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Charging blocked by the truck", "Alarm on"])
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: true), ["Charger is running below full power", "Charging blocked by the truck", "Alarm sounding"])
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Charging blocked by the truck", "Alarm sounding"])
     }
 
     func testOnlyWordsThatMeanOnAreOn() throws {
@@ -149,6 +149,36 @@ final class LiveStillTests: XCTestCase {
     func testChargingDropsWhatTheSessionSays() throws {
         let rows = LiveStillLogic.batteryRows(try state(#","time_to_end_mins":90,"charger_state":"charging_active""#), vehicle: vehicle, charging: true)
         XCTAssertFalse(rows.contains { ["Charge limit", "Plug", "Charger", "Time to full"].contains($0.label) })
+    }
+
+    func testTheChargerRowNeedsSomethingPluggedIn() throws {
+        let done = #","charger_state":"charging_complete""#
+        let unplugged = LiveStillLogic.batteryRows(try state(done), vehicle: vehicle, charging: false)
+        XCTAssertFalse(unplugged.contains { $0.label == "Charger" })
+        let plugged = LiveStillLogic.batteryRows(try state(done + #","charger_status":"chrgr_sts_connected_no_chrg""#), vehicle: vehicle, charging: false)
+        XCTAssertTrue(plugged.contains { $0.label == "Charger" })
+        let silent = LiveStillLogic.batteryRows(try state(done + #","charger_status":"""#), vehicle: vehicle, charging: false)
+        XCTAssertTrue(silent.contains { $0.label == "Charger" }, "a plug status not reported says nothing about the plug")
+    }
+
+    func testTheChargePortRowIsDroppedWhileCharging() throws {
+        let open = try state(#","charge_port_state":"open""#)
+        XCTAssertFalse(LiveStillLogic.batteryRows(open, vehicle: vehicle, charging: true).contains { $0.label == "Charge port" })
+        XCTAssertTrue(LiveStillLogic.batteryRows(open, vehicle: vehicle, charging: false).contains { $0.label == "Charge port" })
+    }
+
+    func testAFailedPictureIsTriedAgainWhenNowIsLookedAtAgain() throws {
+        let one = try XCTUnwrap(URL(string: "https://example.com/one.webp")), two = try XCTUnwrap(URL(string: "https://example.com/two.webp"))
+        var retry = PictureRetry()
+        XCTAssertTrue(retry.shows(one))
+        retry.failed(one)
+        XCTAssertFalse(retry.shows(one), "its place is dropped")
+        XCTAssertTrue(retry.shows(two), "another address is asked for")
+        retry.looked(false)
+        XCTAssertFalse(retry.shows(one), "leaving the screen asks for nothing")
+        retry.looked(true)
+        XCTAssertTrue(retry.shows(one))
+        XCTAssertFalse(retry.shows(nil))
     }
 
     func testAModelThatCannotReportOutsideTemperatureHasNoRow() throws {

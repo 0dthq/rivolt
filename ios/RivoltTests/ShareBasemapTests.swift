@@ -4,7 +4,7 @@ import UIKit
 import XCTest
 @testable import Rivolt
 
-/// The share card's basemap: the style carries no labels, the camera frames the route with room round it and never closer than
+/// The receipts' basemap: the style carries no labels, the camera frames the route with room round it and never closer than
 /// zoom 12, and the painter lays the picture under the line.
 final class ShareBasemapTests: XCTestCase {
     private let server = URL(string: "https://rivolt.example")!
@@ -35,13 +35,57 @@ final class ShareBasemapTests: XCTestCase {
         XCTAssertFalse(json.contains(MapStyle.serverPlaceholder))
     }
 
+    /// With places on, the map names states and larger cities as the website's does, in the paper's colours; nothing else is labelled.
+    func testWithPlacesOnTheStyleNamesStatesAndCitiesOnly() throws {
+        let json = try XCTUnwrap(ShareBasemap.style(server: server, light: true, names: true))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let named = try XCTUnwrap(root["layers"] as? [[String: Any]]).filter { ($0["type"] as? String) == "symbol" }
+        XCTAssertEqual(named.map { $0["id"] as? String }, ["places_locality", "places_region"], "a state's name gets its room first")
+        XCTAssertEqual(named.map { ($0["paint"] as? [String: Any])?["text-color"] as? String }, ["#1F2937", "#6B7280"])
+        XCTAssertEqual(named.map { ($0["layout"] as? [String: Any])?["text-size"] as? Int }, [31, 24])
+        XCTAssertNotNil(root["glyphs"], "no glyphs, no names")
+        XCTAssertNil(root["sprite"])
+        for u in MapStyle.urls(in: json) { XCTAssertTrue(MapStyle.isAllowed(u, server: server), u) }
+    }
+
+    /// The credit's box is as wide as its words and their margin, as on the website, not a fixed stretch of the map.
+    @MainActor
+    func testTheCreditsBoxFitsItsText() throws {
+        Theme.registerFonts()
+        let size = TripReceiptCanvas.mapSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { c in
+            UIColor.black.setFill()
+            c.fill(CGRect(origin: .zero, size: size))
+        }
+        var pic = ShareBasemap.Picture(image: image, lines: [], size: size)
+        pic.light = true
+        let view = Canvas { ctx, _ in
+            MoneyShareCardCanvas.drawBasemap(ctx, pic, x: 0, y: 0, w: size.width, h: size.height)
+        }.frame(width: size.width, height: size.height)
+        let r = ImageRenderer(content: view)
+        r.scale = 1
+        let cg = try XCTUnwrap(r.cgImage)
+        var px = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        // Along the box's lower edge, below the letters, clear of the rounded corner.
+        let row = cg.height - 3
+        let ground = (0..<cg.width).filter { x in let i = (row * cg.width + x) * 4; return px[i] > 200 && px[i + 1] > 200 }
+        let box = size.width - CGFloat(try XCTUnwrap(ground.first))
+        let words = ("© OpenStreetMap" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 22)]).width
+        XCTAssertEqual(box, words + 24, accuracy: 4)
+    }
+
     func testTheCameraKeepsTenPercentRoundTheRouteAndNeverGoesPastZoom12() throws {
         // A long drive: every point sits inside the padded box, whatever height of band the card leaves (down to the shortest it draws).
         let long = winding(120, span: 0.6)
         for height in [300.0, 220.0, 120.0] {
-            try checkPadding(long, size: CGSize(width: ShareBasemap.width, height: height))
+            try checkPadding(long, size: CGSize(width: TripReceiptCanvas.mapSize.width, height: height))
         }
-        let size = CGSize(width: ShareBasemap.width, height: 300)
+        let size = CGSize(width: TripReceiptCanvas.mapSize.width, height: 300)
         // A short drive (a few hundred metres): capped at 12, so the map stays a street grid.
         let short = try XCTUnwrap(ShareBasemap.frame([path([(10, 20), (10.002, 20.003)])], size: size))
         XCTAssertEqual(short.zoom, ShareBasemap.maxZoom)
@@ -66,41 +110,6 @@ final class ShareBasemapTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(q.y, size.height * 0.1 - 0.5)
             XCTAssertLessThanOrEqual(q.y, size.height * 0.9 + 0.5)
         }
-    }
-
-    @MainActor
-    func testTheCardPaintsTheMapUnderTheLineAndKeepsItsSize() throws {
-        Theme.registerFonts()
-        let d = try XCTUnwrap(Fixture.decode(ActivityResponse.self, "activity").drives.first { $0.id == "drv-3" })
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/Chicago")!
-        cal.locale = Locale(identifier: "en_US")
-        let segs = ["_p~iF~ps|U_ulLnnqC_mqNvxq`@"]
-        let card = MoneyShareCard.trip(d, includeCost: false, routeSegments: segs, calendar: cal, metric: false)
-        // The band the card's layout leaves is what the map is framed at, so the picture is exactly that tall.
-        let probe = BandProbe()
-        _ = MoneyShareCardCanvas.png(card, probe: probe)
-        let band = try XCTUnwrap(probe.height)
-        XCTAssertGreaterThanOrEqual(band, 120)
-        XCTAssertLessThanOrEqual(band, ShareBasemap.maxHeight)
-        let size = CGSize(width: ShareBasemap.width, height: band)
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 2
-        let image = UIGraphicsImageRenderer(size: size, format: fmt).image { c in
-            UIColor(red: 0.1, green: 0.25, blue: 0.45, alpha: 1).setFill()
-            c.fill(CGRect(origin: .zero, size: size))
-        }
-        let pic = ShareBasemap.Picture(image: image, lines: [[CGPoint(x: 80, y: 220), CGPoint(x: 400, y: 80), CGPoint(x: 800, y: 140)]], size: size)
-        let plain = try XCTUnwrap(MoneyShareCardCanvas.png(card))
-        let mapped = try XCTUnwrap(MoneyShareCardCanvas.png(card, basemap: pic))
-        XCTAssertEqual(try XCTUnwrap(UIImage(data: mapped)).size, CGSize(width: 1080, height: 1080))
-        XCTAssertNotEqual(plain, mapped)
-        // PNG chunks: pixels only, nothing that names a place (no text chunk).
-        for tag in ["tEXt", "iTXt", "zTXt"] { XCTAssertNil(mapped.range(of: Data(tag.utf8)), tag) }
-        let a = XCTAttachment(data: mapped, uniformTypeIdentifier: "public.png")
-        a.name = "share-card-synthetic-basemap.png"
-        a.lifetime = .keepAlways
-        add(a)
     }
 
     /// On the light map the two ways are drawn in exactly the legend's colours.
@@ -143,10 +152,6 @@ final class ShareBasemapTests: XCTestCase {
             throw XCTSkip("SHARE_BASEMAP_DUMP not set")
         }
         Theme.registerFonts()
-        let d = try XCTUnwrap(Fixture.decode(ActivityResponse.self, "activity").drives.first { $0.id == "drv-3" })
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/Chicago")!
-        cal.locale = Locale(identifier: "en_US")
         // Made-up lines over a real area of the map (the Front Range), in two stretches so the gap shows; none is a real drive.
         func bend(_ i: Int) -> (Double, Double) {
             let t = Double(i) / 120
@@ -167,17 +172,15 @@ final class ShareBasemapTests: XCTestCase {
         ]
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         for (name, segs) in cases {
-            let card = MoneyShareCard.trip(d, includeCost: false, routeSegments: segs, calendar: cal, metric: false)
-            let probe = BandProbe()
-            _ = MoneyShareCardCanvas.png(card, probe: probe)
-            let pic = await ShareBasemap.render(segments: segs, height: Double(try XCTUnwrap(probe.height)), server: real, token: nil)
+            let size = TripReceiptCanvas.mapSize
+            let pic = await ShareBasemap.render(segments: segs, width: Double(size.width), height: Double(size.height), server: real, token: nil, light: true)
             XCTAssertNotNil(pic, name)
             XCTAssertEqual(pic?.lines.count, segs.count, "each segment stays its own line")
-            let png = try XCTUnwrap(MoneyShareCardCanvas.png(card, basemap: pic))
+            let png = try XCTUnwrap(pic?.image.pngData())
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("ios-share-basemap-\(name).png"))
         }
         // A server that cannot be reached: no picture, so the card keeps the plain line.
-        let none = await ShareBasemap.render(segments: cases[1].1, height: ShareBasemap.maxHeight, server: URL(string: "http://127.0.0.1:9")!, token: nil)
+        let none = await ShareBasemap.render(segments: cases[1].1, width: 920, height: 300, server: URL(string: "http://127.0.0.1:9")!, token: nil)
         XCTAssertNil(none)
     }
 
@@ -193,12 +196,5 @@ final class ShareBasemapTests: XCTestCase {
             put(la - pl); put(lo - pn); pl = la; pn = lo
         }
         return out
-    }
-
-    func testOnlyARealRenderFailureIsMapUnavailable() {
-        let pic = ShareBasemap.Picture(image: UIImage(), lines: [], size: .zero)
-        XCTAssertTrue(ShareBasemap.failed(band: 200, picture: nil), "asked for a map and got none")
-        XCTAssertFalse(ShareBasemap.failed(band: nil, picture: nil), "no room for a band: no map was asked for, so no note")
-        XCTAssertFalse(ShareBasemap.failed(band: 200, picture: pic))
     }
 }

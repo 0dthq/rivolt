@@ -134,14 +134,13 @@ export function LineChart({
       svgRef.current = el;
       roRef.current?.disconnect();
       if (!el) return;
-      const measure = () => {
-        const r = el.getBoundingClientRect();
+      const measure = (r: { width: number; height: number }) => {
         if (r.width > 0 && r.height > 0) {
           setAspect({ fx: r.width / width, fy: r.height / height });
         }
       };
-      measure();
-      const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
+      measure(el.getBoundingClientRect());
+      const ro = new ResizeObserver(([e]) => { measure(e.contentRect); }); // see ArcGauge
       ro.observe(el);
       roRef.current = ro;
     },
@@ -667,14 +666,13 @@ export function BarChart({
       svgRef.current = el;
       roRef.current?.disconnect();
       if (!el) return;
-      const measure = () => {
-        const r = el.getBoundingClientRect();
+      const measure = (r: { width: number; height: number }) => {
         if (r.width > 0 && r.height > 0) {
           setAspect({ fx: r.width / width, fy: r.height / height });
         }
       };
-      measure();
-      const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
+      measure(el.getBoundingClientRect());
+      const ro = new ResizeObserver(([e]) => { measure(e.contentRect); }); // see ArcGauge
       ro.observe(el);
       roRef.current = ro;
     },

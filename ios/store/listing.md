@@ -53,7 +53,9 @@ https://rivolt.dev/privacy
 ## What's New
 • Trips: a longer trip away from home appears in Activity by itself, with its map, totals and each day. Make your own, rename it, share it as a picture and choose what it shows.
 • Round trips show the way there and the way back as two lines with arrows.
-• Live: tap Live on Now for more about your truck. Parked or charging, it shows tire pressures, battery temperature and anything open or unlocked. While it charges, also the power, the cost so far and a graph of the charge.
+• Drive maps: a stretch with lost signal is filled in from the roads where possible, and a drive with limited GPS data says so under its map.
+• Drive and charge charts: swipe up or down on one to scroll the page; drag sideways, or hold still, to read it.
+• Live: tap Live on Now for more about your truck. While it drives: a map, elevation, efficiency, cost and battery temperature, and with navigation on in the truck, your battery on arrival and next stop. Parked or charging, it shows tire pressures, battery temperature and anything open or unlocked. While it charges, also the power, the cost so far and a graph of the charge.
 • A new first screen: try the demo truck, or create an account. You can create it with your email, and reset a forgotten password.
 • Now: the charging, driving and parked cards show the most important thing first: when the charge is done, when you arrive, or your range.
 • Notifications: plug in the evening before a saved trip; charging at home at your highest rate; when you can drive on from a charge stop. Tapping the notification after a charge opens that charge.

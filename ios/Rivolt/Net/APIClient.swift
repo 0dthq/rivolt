@@ -674,10 +674,15 @@ actor APIClient {
         try await request("GET", "/api/drives/\(pathID(id))")
     }
 
-    /// One drive's trimmed route for the share card's optional map: both ends and the saved home cut off, polyline6 segments, no
-    /// date, time or place. 409 (no route) and 422 (too short) mean the drive has none to draw. Held in memory only.
-    func drivePostcard(id: String) async throws -> DrivePostcard {
-        try await request("GET", "/api/drives/\(pathID(id))/postcard")
+    /// One drive's trimmed route for the share receipt: both ends and the saved home cut off, polyline6 segments, no date or time;
+    /// with `places`, the two ends' town or county. 409 (no route) and 422 (too short) mean the drive has none to draw. Held in memory only.
+    func drivePostcard(id: String, places: Bool = false) async throws -> DrivePostcard {
+        try await request("GET", "/api/drives/\(pathID(id))/postcard\(places ? "?places=1" : "")")
+    }
+
+    /// A merged round trip's map: its legs cut together (every place a leg began or ended is off every line). No places.
+    func drivePostcardLegs(ids: [String]) async throws -> DrivePostcard {
+        try await request("GET", "/api/drives/\(pathID(ids.first ?? ""))/postcard?legs=\(queryValue(ids.joined(separator: ",")))")
     }
 
     /// Every drive of a truck with its stored route, for the Activity map (the web's Activity map reads the same

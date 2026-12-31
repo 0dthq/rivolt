@@ -12,6 +12,8 @@ enum RouteLanes {
         var runs: [[RouteSnap.Coord]]
         var pieces: [[RouteSnap.Coord]]
         var arrows: [Arrow]
+        /// Each of the drawing's unfilled gaps, in their order: on a round trip, part of its way's line, so in that way's lane.
+        var gaps: [[RouteSnap.Coord]] = []
         /// Where each of the drawing's labels ("Parked 13 min") is drawn: the text's top left corner, in points from the label's own point.
         var tags: [CGVector] = []
         /// Each label's whole box, outline included, from its own point: what else is placed on the map keeps off it.
@@ -19,8 +21,10 @@ enum RouteLanes {
     }
 
     /// Where the arrows go: the web's `placeArrows` (map/ways.ts). Two or three on each way, only where the lane runs straight for a
-    /// stretch (the head points along it), none within `clear` of a mark or of the way's ends, and never two close together.
-    static func arrows(_ lanes: [(way: String, points: [CGPoint])], avoid: [CGPoint], window: CGFloat = 24, clear: CGFloat = 28) -> [(way: String, at: CGPoint, angle: CGFloat)] {
+    /// stretch (the head points along it), none within `clear` of a mark or of the way's ends, never two close together, and none on or
+    /// beside a `faded` stretch of either way: what is not known to be driven points nowhere.
+    static func arrows(_ lanes: [(way: String, points: [CGPoint])], avoid: [CGPoint], window: CGFloat = 24, clear: CGFloat = 28,
+                       faded: [(CGPoint, CGPoint)] = []) -> [(way: String, at: CGPoint, angle: CGFloat)] {
         func apart(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
         let ways = ["out", "back"].compactMap { way -> (way: String, p: [CGPoint], s: [CGFloat], breaks: [(CGFloat, CGFloat)])? in
             var p: [CGPoint] = [], joins: [Int] = []
@@ -57,6 +61,7 @@ enum RouteLanes {
                     if apart(a, b) < w * 0.95 { continue }
                     if stride(from: d - w / 2, through: d + w / 2, by: 3).contains(where: { WayLanes.fromChord(at($0), a, b) > bend }) { continue }
                     if ([p[0], p[p.count - 1]] + avoid).contains(where: { apart(mid, $0) < keep }) { continue }
+                    if faded.contains(where: { WayLanes.fromChord(mid, $0.0, $0.1) < WayLanes.map.arrowLong }) { continue }
                     // How far the same heading holds around it, up to 40 each way: a long straight is the better place.
                     var room: CGFloat = 0
                     while room < 40, d - room - 4 >= 0, d + room + 4 <= total, WayLanes.fromChord(mid, at(d - room - 4), at(d + room + 4)) <= 2 { room += 4 }
@@ -144,7 +149,7 @@ enum RouteLanes {
     }
 
     /// The drawing's lines as they are (a single drive).
-    static func flat(_ d: RouteSnap.Drawing) -> Laid { Laid(runs: d.runs.map(\.coords), pieces: d.pieces.map(\.coords), arrows: []) }
+    static func flat(_ d: RouteSnap.Drawing) -> Laid { Laid(runs: d.runs.map(\.coords), pieces: d.pieces.map(\.coords), arrows: [], gaps: d.gaps.map { [$0.from, $0.to] }) }
 
     /// Lanes are worked out in the map's own points at `zoom`, so they are laid again when the zoom changes.
     static func lay(_ d: RouteSnap.Drawing, zoom: Double, view: (RouteSnap.Coord, RouteSnap.Coord)? = nil) -> Laid {
@@ -169,8 +174,33 @@ enum RouteLanes {
         func lanes(_ lines: [(way: String, points: [CGPoint])]) -> [[CGPoint]] {
             WayLanes.lanes(lines, look: look, taper: 28, join: 100 / metersPerPoint)
         }
-        let runs = lanes(d.runs.map { (way: $0.way, points: $0.coords.map(point)) })
-        let pieces = lanes(d.pieces.map { (way: $0.way, points: $0.coords.map(point)) })
+        // A gap goes into its way's line between the two stretches it parts, as the web's track holds it, and comes out in the same lane.
+        func laned(_ lines: [(way: String, coords: [RouteSnap.Coord])]) -> (lines: [[CGPoint]], gaps: [[CGPoint]]) {
+            /// The line whose end (`end`) is nearest `c`, if near enough to be the one the gap broke off.
+            func nearest(_ c: RouteSnap.Coord, _ end: ([RouteSnap.Coord]) -> RouteSnap.Coord?, in lines: [[RouteSnap.Coord]]) -> Int? {
+                let apart = lines.map { end($0).map { RouteSnap.haversine(RouteSnap.Point(lat: $0.lat, lon: $0.lon), RouteSnap.Point(lat: c.lat, lon: c.lon)) } ?? .infinity }
+                return apart.indices.min { apart[$0] < apart[$1] }.flatMap { apart[$0] <= RouteSnap.tailToleranceM ? $0 : nil }
+            }
+            var all = lines.map { (way: $0.way, points: $0.coords.map(point), gap: Int?.none) }
+            var ends = lines.map(\.coords)
+            for (j, gap) in d.gaps.enumerated() {
+                let after = nearest(gap.from, \.last, in: ends)
+                let before = nearest(gap.to, \.first, in: ends)
+                guard let at = after.map({ $0 + 1 }) ?? before else { continue }
+                // From where the one line stops to where the next starts, so the three join.
+                let c = [after.flatMap { ends[$0].last } ?? gap.from, before.flatMap { ends[$0].first } ?? gap.to]
+                all.insert((way: all[after ?? at].way, points: c.map(point), gap: j), at: at)
+                ends.insert(c, at: at)
+            }
+            let moved = lanes(all.map { (way: $0.way, points: $0.points) })
+            var gaps = d.gaps.map { [point($0.from), point($0.to)] }
+            for (line, m) in zip(all, moved) { if let j = line.gap { gaps[j] = m } }
+            return (zip(all, moved).filter { $0.0.gap == nil }.map(\.1), gaps)
+        }
+        let (runs, runGaps) = laned(d.runs.map { (way: $0.way, coords: $0.coords) })
+        let (pieces, pieceGaps) = laned(d.pieces.map { (way: $0.way, coords: $0.coords) })
+        // The gaps beside the lines that are drawn.
+        let gaps = d.runs.isEmpty ? pieceGaps : runGaps
 
         let drawn = d.runs.isEmpty ? zip(d.pieces.map(\.way), pieces).map { $0 } : zip(d.runs.map(\.way), runs).map { $0 }
         // Labels keep off the line, then the arrows keep off the pins and the labels.
@@ -187,8 +217,9 @@ enum RouteLanes {
         for tag in tags {
             marks += stride(from: tag.frame.minX, through: tag.frame.maxX, by: 12).map { CGPoint(x: $0, y: tag.frame.midY) }
         }
-        let arrows = Self.arrows(drawn.map { (way: $0.0, points: $0.1) }, avoid: marks).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
+        let arrows = Self.arrows(drawn.map { (way: $0.0, points: $0.1) }, avoid: marks, faded: gaps.flatMap { Array(zip($0, $0.dropFirst())) }).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
         return Laid(runs: runs.map { $0.map(back) }, pieces: pieces.map { $0.map(back) }, arrows: arrows,
+                    gaps: gaps.map { $0.map(back) },
                     tags: zip(tags, labels).map { CGVector(dx: $0.frame.minX + halo - $1.at.x, dy: $0.frame.minY + halo - $1.at.y) },
                     tagBoxes: zip(tags, labels).map { $0.frame.offsetBy(dx: -$1.at.x, dy: -$1.at.y) })
     }

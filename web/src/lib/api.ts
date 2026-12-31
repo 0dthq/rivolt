@@ -74,6 +74,7 @@ async function request<T>(
   url: string,
   body?: unknown,
   signal?: AbortSignal,
+  onResponse?: (res: Response) => void,
 ): Promise<T> {
   // Admin "View as user": while a target is set in sessionStorage,
   // every request carries it so the server (internal/api/auth_mw.go)
@@ -100,6 +101,7 @@ async function request<T>(
     ...(inDemo() ? { credentials: "omit" as const } : {}),
   });
   if (res.ok) noteVehicleScope(url, res);
+  if (res.ok) onResponse?.(res);
   const text = await res.text();
   let parsed: unknown = undefined;
   if (text) {
@@ -189,6 +191,27 @@ export const reconnectingCopy = "Reconnecting to your vehicle. Try again in a mo
 // session and the Rivian-account endpoints are skipped entirely.
 function inDemo(): boolean {
   return typeof window !== "undefined" && window.location.pathname.startsWith("/demo");
+}
+
+// The whole of a drive or charge list, however long: the server answers the newest LIST_PAGE rows and, when that filled it,
+// names where the older ones start (X-Older-Before). One request for any history shorter than a page.
+const LIST_PAGE = 5000;
+async function wholeList<T extends { ID: string }>(url: string): Promise<T[]> {
+  let older: string | null = null;
+  const note = (res: Response) => { older = res.headers.get("X-Older-Before"); };
+  const rows = await request<T[]>("GET", url, undefined, undefined, note);
+  const seen = new Set<string>();
+  while (older) {
+    if (seen.size === 0) for (const r of rows) seen.add(r.ID);
+    const before: string = older;
+    older = null;
+    const page = await request<T[]>("GET", `${url}&before=${encodeURIComponent(before)}`, undefined, undefined, note);
+    const fresh = page.filter((r) => !seen.has(r.ID));
+    for (const r of fresh) seen.add(r.ID);
+    rows.push(...fresh);
+    if (fresh.length === 0) break; // never ask for the same page twice
+  }
+  return rows;
 }
 
 export const api = {
@@ -325,6 +348,8 @@ export type VehicleState = {
   // "present" while a trailer connector is in.
   trailer_state?: string;
   at: string;
+  // The position's own time (0001-01-01 when the truck has sent none). Absent on older servers.
+  location_fix_at?: string;
   vehicle_id: string;
   battery_level_pct: number;
   distance_to_empty: number;
@@ -668,6 +693,9 @@ export type HomePlace = { name: string; country_code: string; admin1: string };
 // ChargingNetwork is one entry in the user's price book for fast /
 // public charging — a friendly name and a default rate the UI can
 // one-click apply when manually pricing a session.
+type RateGroup = { count: number; before: number; after: number };
+// What a network's saved rate would change (GET /api/charges/apply-rate). earlier_price is 0 when there is more than one.
+export type RatePreview = { network: string; price_per_kwh: number; typical: RateGroup; unpriced: RateGroup; earlier: RateGroup; earlier_price: number; token: string };
 export type ChargingNetwork = {
   name: string;
   price_per_kwh: number;
@@ -1866,11 +1894,9 @@ export const backend = {
     api.get<ChargeCluster[]>("/api/charges/clusters"),
   drives: (limit = 50) => api.get<Drive[]>(`/api/drives?limit=${limit}`),
   charges: (limit = 50, vehicleId?: string) => api.get<Charge[]>(`/api/charges?limit=${limit}${vehicleId ? `&vehicle_id=${encodeURIComponent(vehicleId)}` : ""}`),
-  // `allDrives` / `allCharges` pull enough history to drive the
-  // overview analytics and detail-page lookups without paginating.
-  // The store queries cap out at a few hundred rows so this stays cheap.
+  // `allDrives` / `allCharges` are every drive and charge, for the overview analytics and detail-page lookups.
   // slim leaves the route polyline out of each row (the lists draw no maps): most of the weight of the full list.
-  allDrives: (o: { slim?: boolean } = {}) => api.get<Drive[]>(`/api/drives?limit=5000${o.slim ? "&slim=1" : ""}`),
+  allDrives: (o: { slim?: boolean } = {}) => wholeList<Drive>(`/api/drives?limit=${LIST_PAGE}${o.slim ? "&slim=1" : ""}`),
   // The list's route thumbnails: for up to 60 drive ids, each one's route cut to a few points as a polyline (precision 5). An id with no route,
   // or not the caller's, is absent from the answer.
   routeThumbs: (ids: string[]) => api.get<Record<string, string>>(`/api/drives/route-thumbs?ids=${ids.map(encodeURIComponent).join(",")}`),
@@ -1882,7 +1908,7 @@ export const backend = {
   // The user's own correction of whether a trailer was connected on a drive: true, false, or null to go back to what the truck reported.
   driveTrailer: (id: string, trailer: boolean | null) =>
     api.patch<{ trailer_override: boolean | null }>(`/api/drives/${encodeURIComponent(id)}/trailer`, { trailer }),
-  allCharges: () => api.get<Charge[]>(`/api/charges?limit=5000`),
+  allCharges: () => wholeList<Charge>(`/api/charges?limit=${LIST_PAGE}`),
   recentCharges: (n: number) => api.get<Charge[]>(`/api/charges?limit=${n}`),
   // Per-day asleep/awake hours for the overview sleep graph. `since`
   // is RFC3339; `vehicle` scopes to one car (optional).
@@ -1933,10 +1959,14 @@ export const backend = {
   // model has to fall back to the home rate, which underestimates.
   // Pass zeros / empty string to clear a field and let the
   // recent-charge or home-rate fallbacks take over again.
-  // Prices this network's tracker-estimated and unpriced fast sessions at the user's own saved rate (never a user price, bill,
-  // receipt or a session still recording). 400 when the user has no priced row for the network; priced: 0 when run again.
-  applyNetworkRate: (networkSlug: string) =>
-    api.post<{ priced: number; network: string }>("/api/charges/apply-rate", { network_slug: networkSlug }),
+  // The user's own saved rate over their earlier sessions at one network (never a user price, bill, receipt or a session still
+  // recording). The preview writes nothing; a yes sends its token and gets 409 when the sessions changed meanwhile. 400 when the user
+  // has no priced row for the network.
+  previewNetworkRate: (networkSlug: string) =>
+    api.get<RatePreview>(`/api/charges/apply-rate?network_slug=${encodeURIComponent(networkSlug)}`),
+  applyNetworkRate: (networkSlug: string, token: string, includeEarlier: boolean) =>
+    api.post<{ priced: number; network: string; batch: string }>("/api/charges/apply-rate", { network_slug: networkSlug, token, include_earlier: includeEarlier }),
+  undoNetworkRate: (batch: string) => api.post<{ undone: number; left: number }>("/api/charges/apply-rate/undo", { batch }),
   updateChargePricing: (
     id: string,
     // free:true marks the session explicitly free (contract §12, cost 0,

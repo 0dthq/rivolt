@@ -1,0 +1,1 @@
+- Battery (SoC) trend: the charge limit sits on the left axis in orange, and the line no longer runs through the day names.

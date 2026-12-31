@@ -63,7 +63,7 @@ test("signup: a 429 that is not our JSON says to wait, not 'Error 429'", async (
   await page.route("**/api/signup/request", (r) => r.fulfill({ status: 429, contentType: "text/plain", body: "error code: 1015" }));
   await page.goto("/signup");
   await page.getByPlaceholder("you@example.com").fill("new@example.com");
-  await page.getByRole("button", { name: "Send signup link" }).click();
+  await page.getByRole("button", { name: "Send sign-up link" }).click();
   await expect(page.getByRole("alert")).toHaveText("Too many tries. Wait a minute and try again.");
 });
 
@@ -73,6 +73,6 @@ test("signup: our own error message still wins on a 429", async ({ page }) => {
   await page.route("**/api/signup/request", (r) => r.fulfill({ status: 429, json: { error: "slow down a little" } }));
   await page.goto("/signup");
   await page.getByPlaceholder("you@example.com").fill("new@example.com");
-  await page.getByRole("button", { name: "Send signup link" }).click();
+  await page.getByRole("button", { name: "Send sign-up link" }).click();
   await expect(page.getByRole("alert")).toHaveText("slow down a little");
 });

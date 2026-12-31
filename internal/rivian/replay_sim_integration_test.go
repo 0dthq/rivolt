@@ -21,7 +21,7 @@ func TestFlagsSimStoreBooksOneRunAtATime(t *testing.T) {
 	if st, err := store.Load(ctx); err != nil || len(st.Runs) != 0 {
 		t.Fatalf("empty store: %+v, %v", st, err)
 	}
-	start := simStartFor(t, SimDrive)
+	start := simStartFor(t, SimDriveLong)
 	ctl := NewSimControl(store)
 	ctl.now = func() time.Time { return start.Add(-simLead - time.Second) }
 
@@ -44,7 +44,7 @@ func TestFlagsSimStoreBooksOneRunAtATime(t *testing.T) {
 		t.Fatalf("two clicks: %d booked, %d refused as busy", ok, busy)
 	}
 	st, err := store.Load(ctx)
-	if err != nil || len(st.Runs) != 1 || st.Runs[0].Kind != SimDrive {
+	if err != nil || len(st.Runs) != 1 || st.Runs[0].Kind != SimDriveLong {
 		t.Fatalf("stored: %+v, %v", st, err)
 	}
 	if a, err := ctl.Active(ctx); err != nil || a == nil || a.ID != st.Runs[0].ID {

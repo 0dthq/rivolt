@@ -5,19 +5,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // config.ts caches /api/config at module level, so each case gets a fresh module graph.
-async function mount(file: "SignupPage" | "OnboardingPage" | "DemoBanner" | "ConnectHint", keys: string[], opts: { demo?: boolean; connected?: boolean } = {}) {
+async function mount(file: "SignupPage" | "OnboardingPage" | "DemoBanner" | "ConnectHint", keys: string[], opts: { demo?: boolean; connected?: boolean; me?: boolean; path?: string } = {}) {
   vi.resetModules();
   stubFetchRoutes({
     "/api/config": { body: { features: { signup_enabled: true, demo_enabled: !!opts.demo, design_preview: keys } } },
     "/api/auth/oidc": { body: [{ name: "google", display_name: "Google", start_url: "/auth/google" }] },
-    "/api/auth/me": { status: 401, body: {} },
+    "/api/auth/me": opts.me ? { body: { user_id: "u1", username: "a@b.c", onboarding_completed: false } } : { status: 401, body: {} },
     "/api/settings/rivian": { body: { enabled: true, authenticated: !!opts.connected, email: "a@b.c" } },
   });
   const mod = await import(file === "DemoBanner" || file === "ConnectHint" ? "../components/DemoBanner" : `./${file}`);
   const Page = file === "DemoBanner" ? mod.DemoBanner : file === "ConnectHint" ? () => <mod.ConnectHint what="plan any trip" /> : mod.default;
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[opts.path ?? "/"]}>
         <Page />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -45,7 +45,7 @@ describe("signup_v2 copy", () => {
   it("sign-up, key off: today's screen", async () => {
     await mount("SignupPage", [], { demo: true });
     expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send signup link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send sign-up link" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "signup walkthrough" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Try a sample truck" })).toBeNull();
   });
@@ -83,6 +83,22 @@ describe("signup_v2 copy", () => {
     await mount("OnboardingPage", [], { demo: true });
     expect(await screen.findByRole("heading", { name: "Connect your Rivian" })).toBeTruthy();
     expect(screen.queryByText("Your account is ready")).toBeNull();
+  });
+
+  it("onboarding: Sign out is on every step, for someone who came in with the wrong account", async () => {
+    for (const o of [{}, { path: "/onboarding?connect=1" }, { connected: true }]) {
+      await mount("OnboardingPage", ["signup_v2"], { me: true, ...o });
+      expect(await screen.findByRole("button", { name: "Sign out" })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("onboarding from the page that already said the account is ready: asks what to do first instead of saying it again", async () => {
+    await mount("OnboardingPage", ["signup_v2"], { demo: true, path: "/onboarding?ready=1" });
+    expect(await screen.findByRole("heading", { name: "What would you like to do first?" })).toBeTruthy();
+    expect(screen.queryByText("Your account is ready")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Add my truck/ }));
+    expect(await screen.findByRole("heading", { name: "Connect your Rivian" })).toBeTruthy();
   });
 
   it("demo banner: the way back shows only with the key on and ?from=app, and survives navigation", async () => {

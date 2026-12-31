@@ -745,11 +745,7 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// return ok=false so the column lands NULL. The next sample
 		// on the now-warm tile gets a real altitude. We never block
 		// the WS hot path on a network round trip.
-		if m.elevation != nil && (curr.Latitude != 0 || curr.Longitude != 0) {
-			if alt, ok := m.elevation.Lookup(curr.Latitude, curr.Longitude); ok {
-				s.AltitudeM = &alt
-			}
-		}
+		s.AltitudeM = storedAltitude(m.elevation, curr)
 		// Tire pressure: persist the minimum of the four corners
 		// (in bar). Drop zeros — the gateway emits 0 when the
 		// TPMS sensor hasn't been polled recently or after a
@@ -2864,4 +2860,19 @@ func (m *StateMonitor) seedGearOnly(curr *State, s *liveSessions) bool {
 			"vehicle", shortVehicle(curr.VehicleID), "gear", curr.Gear)
 	}
 	return true
+}
+
+// storedAltitude is the altitude a sample keeps: the terrain lookup's, or a simulated drive's own where the lookup has none. A truck's own
+// figure is not kept.
+func storedAltitude(elevation ElevationLookup, curr *State) *float64 {
+	if elevation != nil && (curr.Latitude != 0 || curr.Longitude != 0) {
+		if alt, ok := elevation.Lookup(curr.Latitude, curr.Longitude); ok {
+			return &alt
+		}
+	}
+	if curr.SampleAltitude {
+		alt := curr.AltitudeM
+		return &alt
+	}
+	return nil
 }

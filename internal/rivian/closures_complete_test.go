@@ -159,3 +159,34 @@ func TestRESTPollAtAStopKeepsTheDrive(t *testing.T) {
 		t.Fatalf("want the drive open and no charge, got %+v", s)
 	}
 }
+
+// "Doors closed" is said only once all four have said so; one open door is enough to say they are not.
+func TestDoorsNeedAllFourToReadClosed(t *testing.T) {
+	door := func(pos, word string) *State {
+		return wsState(t, `"door`+pos+`Closed":{"value":"`+word+`"}`)
+	}
+	got := mergeState(nil, door("FrontLeft", "closed"))
+	if !got.ClosuresUnreported.has(closureDoors) {
+		t.Error("one closed door read as all doors reported")
+	}
+	for _, pos := range []string{"FrontRight", "RearLeft"} {
+		got = mergeState(got, door(pos, "closed"))
+	}
+	if !got.ClosuresUnreported.has(closureDoors) {
+		t.Error("three closed doors read as all doors reported")
+	}
+	got = mergeState(got, door("RearRight", "closed"))
+	if got.ClosuresUnreported.has(closureDoors) || !got.DoorsClosed {
+		t.Errorf("four closed doors: unreported=%v doors_closed=%v", got.ClosuresUnreported.has(closureDoors), got.DoorsClosed)
+	}
+
+	// One open door is known at once, and closing it leaves the other three unheard again.
+	got = mergeState(nil, door("RearRight", "open"))
+	if got.ClosuresUnreported.has(closureDoors) || got.DoorsClosed {
+		t.Errorf("one open door: unreported=%v doors_closed=%v", got.ClosuresUnreported.has(closureDoors), got.DoorsClosed)
+	}
+	got = mergeState(got, door("RearRight", "closed"))
+	if !got.ClosuresUnreported.has(closureDoors) {
+		t.Error("closing the only door heard from read as all doors closed")
+	}
+}

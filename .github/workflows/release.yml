@@ -118,7 +118,7 @@ jobs:
           exit 1
 
   # dry_run: prove the App token can write to this repository without touching a tag (v* tags are immutable): create a probe branch ref at the
-  # head of main, then delete it. A failure here is the N66 installation or permission not being in place.
+  # commit the real run would tag (main's head when the verdict names none), then delete it. A failure here is the N66 installation or permission not being in place.
   probe:
     name: token probe (dry run)
     if: ${{ inputs.dry_run && github.ref == 'refs/heads/main' }}
@@ -135,14 +135,18 @@ jobs:
           owner: 0dthq
           repositories: rivolt
           permission-contents: write
+          # A ref at a commit whose .github/workflows match no branch head is refused (403) without this: a final tags the gated
+          # rc's commit, which main may have left behind by then (v1.6.0).
+          permission-workflows: write
       - name: Create and delete a probe ref
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          SHA: ${{ needs.verdict.outputs.sha }}
         run: |
           set -euo pipefail
-          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          head=${SHA:-$(gh api "repos/$GH_REPO/commits/main" --jq .sha)}
           ref="refs/heads/release-probe/$RUN_ID"
           gh api -X POST "repos/$GH_REPO/git/refs" -f ref="$ref" -f sha="$head" --jq .ref
           gh api -X DELETE "repos/$GH_REPO/git/$ref"
@@ -200,6 +204,9 @@ jobs:
           owner: 0dthq
           repositories: rivolt
           permission-contents: write
+          # A ref at a commit whose .github/workflows match no branch head is refused (403) without this: a final tags the gated
+          # rc's commit, which main may have left behind by then (v1.6.0).
+          permission-workflows: write
       - name: Create the annotated tag
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}

@@ -48,7 +48,7 @@ describe("terms tick note", () => {
     await mountSignup(["signup_v2"]);
     const box = (await screen.findByRole("checkbox")) as HTMLInputElement;
     expect(box.checked).toBe(false);
-    expect(screen.getByRole("link", { name: "Terms of Service" }).getAttribute("href")).toBe("/terms");
+    expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("/terms");
     expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.queryByText(/by continuing/i)).toBeNull();
     const google = screen.getByRole("button", { name: /Google/ }) as HTMLButtonElement;

@@ -14,13 +14,14 @@ type Pt = { lat: number; lon: number };
 /** `turn` is the index of the point the way back starts from; null for a loop with no road shared. */
 export type Split = { turn: number | null };
 
-export function loopSplit(points: Pt[]): Split | null {
+/** `open`: a track still under way (Live), which need not be back at its start yet. */
+export function loopSplit(points: Pt[], open = false): Split | null {
   const at = points.flatMap((p, i) => (Number.isFinite(p.lat) && Number.isFinite(p.lon) && (p.lat !== 0 || p.lon !== 0) ? [i] : []));
   if (at.length < 3) return null;
   const home = points[at[0]];
   const kx = Math.cos((home.lat * Math.PI) / 180) * 111_195;
   const xy = at.map((i) => [(points[i].lon - home.lon) * kx, (points[i].lat - home.lat) * 111_195] as const);
-  if (Math.hypot(...xy[xy.length - 1]) > LOOP.endM) return null;
+  if (!open && Math.hypot(...xy[xy.length - 1]) > LOOP.endM) return null;
 
   // The track as places `step` apart; `seen[r]` is the last place when recorded point r was reached.
   const q = [{ x: 0, y: 0, m: 0 }];

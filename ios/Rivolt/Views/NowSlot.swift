@@ -84,7 +84,7 @@ struct NowSlotModel: Equatable {
     /// The server's drive, or the live drive's figures when the server has none.
     struct Drive: Equatable {
         let distanceMi: Double
-        let elapsedSec: Double
+        var elapsedSec: Double
         let energyKwh: Double?
         let miPerKwh: Double?
     }
@@ -135,7 +135,13 @@ struct NowSlotModel: Equatable {
             var chips: [Chip] = []
             if let gear, !gear.isEmpty { chips.append(Chip(text: gear.uppercased(), accent: false)) }
             if let mode, !mode.isEmpty { chips.append(Chip(text: driveModeWords(mode), accent: true)) }
-            return NowSlotModel(content: driving(kph: kph, drive: drive(snapshot: snapshot, live: liveDrive, packKwh: summary.packKwh)), chips: chips)
+            var figures = drive(snapshot: snapshot, live: liveDrive, packKwh: summary.packKwh)
+            // A truck out of signal: the drive is counted up to when it was last seen.
+            if let seen = summary.lostSince, let started = snapshot?.drive?.startedAt ?? liveDrive?.startedAt {
+                let soFar = figures?.elapsedSec ?? 0
+                figures?.elapsedSec = min(soFar, max(0, seen.timeIntervalSince(started)))
+            }
+            return NowSlotModel(content: driving(kph: kph, drive: figures), chips: chips)
         // A sleeping truck is parked: the map at its last fix is what is worth showing then.
         case .parked, .plugged, .asleep:
             guard let fix else { return nil }

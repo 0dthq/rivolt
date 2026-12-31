@@ -168,7 +168,8 @@ struct ChargeCurveView: View {
         }
         .chartXScale(domain: first...last)
         .chartYScale(domain: 0...1)
-        .chartXSelection(value: $cursor)
+        // Not `chartXSelection`: it takes every drag that starts on the chart, a swipe meant for the page included (`ChartScrub`).
+        .chartScrub($cursor)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .chartYAxis {
             // One set of gridlines, the battery's; the kW labels stand at the same heights.

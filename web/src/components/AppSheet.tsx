@@ -76,8 +76,8 @@ export function AppField({ label, onChange, error, ...input }: FieldProps) {
 }
 
 // A password field with its own Show button. Shown is the caller's when two fields go together.
-export function AppPassword({ label, value, onChange, error, autoComplete, shown, onShow }: {
-  label: string; value: string; onChange: (v: string) => void; error?: string | null; autoComplete: string; shown?: boolean; onShow?: () => void;
+export function AppPassword({ label, value, onChange, error, autoComplete, shown, onShow, onBlur }: {
+  label: string; value: string; onChange: (v: string) => void; error?: string | null; autoComplete: string; shown?: boolean; onShow?: () => void; onBlur?: () => void;
 }) {
   const id = useId();
   const [own, setOwn] = useState(false);
@@ -87,7 +87,7 @@ export function AppPassword({ label, value, onChange, error, autoComplete, shown
       <label htmlFor={id} className="as-field">{label}</label>
       <span className="as-in">
         <input id={id} type={show ? "text" : "password"} autoComplete={autoComplete} autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={value}
-          onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : undefined} />
+          onChange={(e) => onChange(e.target.value)} onBlur={onBlur} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : undefined} />
         {(shown === undefined || onShow) && (
           <button type="button" onClick={onShow ?? (() => setOwn(!own))}>{show ? "Hide" : "Show"}</button>
         )}
@@ -102,6 +102,7 @@ export function AppNewPassword({ onChange }: { onChange: (password: string) => v
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [shown, setShown] = useState(false);
+  const [left, setLeft] = useState(false); // the second field: while it is typed, a beginning that fits is no mistake yet
   const type = (p: string, a: string) => {
     setPassword(p);
     setAgain(a);
@@ -121,9 +122,22 @@ export function AppNewPassword({ onChange }: { onChange: (password: string) => v
           );
         })}
       </ul>
-      <AppPassword label="Password again" autoComplete="new-password" value={again} shown={shown} onChange={(v) => type(password, v)}
-        error={again.length > 0 && !password.startsWith(again) ? "The two passwords don't match." : null} />
+      <AppPassword label="Password again" autoComplete="new-password" value={again} shown={shown} onChange={(v) => { type(password, v); setLeft(false); }} onBlur={() => setLeft(true)}
+        error={again.length > 0 && (left ? password !== again : !password.startsWith(again)) ? "The two passwords don't match." : null} />
     </>
+  );
+}
+
+// The box to tick for a new account.
+export function AppTerms({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="as-terms">
+      <input type="checkbox" checked={ticked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="as-link">Terms</a> and{" "}
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="as-link">Privacy Policy</a>
+      </span>
+    </label>
   );
 }
 

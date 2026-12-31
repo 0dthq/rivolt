@@ -371,9 +371,9 @@ function Panels(props: {
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const measure = () => setWidth(Math.max(260, Math.round(el.getBoundingClientRect().width)));
-    measure();
-    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
+    const measure = (px: number) => setWidth(Math.max(260, Math.round(px)));
+    measure(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(e.contentRect.width); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

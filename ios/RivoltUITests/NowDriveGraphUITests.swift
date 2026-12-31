@@ -57,6 +57,20 @@ final class NowDriveGraphUITests: XCTestCase {
         shot(app, "now-drive-graph-top")
     }
 
+    /// Live while driving (ios_live_v2, as the web's): the map leads, then the arrival, the next stop and the drive's own figures.
+    func testLiveWhileDrivingShowsTheDrive() {
+        let app = launch()
+        let link = element(app, "now-live-link")
+        XCTAssertTrue(link.waitForExistence(timeout: 30))
+        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(element(app, "live-drive-map").waitForExistence(timeout: 30), "the way driven is on a map")
+        for id in ["live-arrival", "live-next-stop", "live-elevation", "live-efficiency", "live-also", "live-footer"] {
+            XCTAssertTrue(element(app, id).waitForExistence(timeout: 10), id)
+        }
+        shot(app, "live-driving")
+    }
+
     /// An old reading: the screen still hands the card the truck's arrival.
     func testAnOldReadingKeepsTheArrival() {
         let app = launch(age: 75)
@@ -64,11 +78,11 @@ final class NowDriveGraphUITests: XCTestCase {
         XCTAssertTrue(chipText(app).hasPrefix("Last seen "), chipText(app))
     }
 
-    /// Offline for longer than the reading's own limit: the drive's figures stay on the card.
-    func testAnOfflineTruckKeepsTheDrivesFigures() {
+    /// No new position for more than ten minutes: the card says when the drive was last seen, and its figures stay.
+    func testADriveOutOfTouchReadsLastSeenAndKeepsItsFigures() {
         let app = launch(age: 700)
         XCTAssertTrue(card(app, says: "Distance").waitForExistence(timeout: 30))
-        XCTAssertEqual(chipText(app), "Offline")
+        XCTAssertTrue(chipText(app).hasPrefix("Last seen driving · "), chipText(app))
     }
 
     /// Leaving the app and coming back keeps the drive's graph while the new read is out.
@@ -86,7 +100,7 @@ final class NowDriveGraphUITests: XCTestCase {
         XCTAssertFalse(element(app, "live-destination").exists, "and not the older block")
     }
 
-    /// The route map is Live's: the Now card keeps the graph and the figures and does not repeat the frame; Live has the map, and Back is a real button named "Back".
+    /// The map is Live's: the Now card keeps the graph and the figures and does not repeat the frame; Live has the map, and Back is a real button named "Back".
     func testNowAndLiveDoNotShowTheSameFrameWhileDriving() {
         let app = launch()
         XCTAssertTrue(element(app, "now-drive-graph").waitForExistence(timeout: 30))
@@ -94,7 +108,7 @@ final class NowDriveGraphUITests: XCTestCase {
         shot(app, "now-driving-no-map")
         app.buttons["now-live-link"].firstMatch.tap()
         XCTAssertTrue(element(app, "now-live-screen").waitForExistence(timeout: 10))
-        XCTAssertTrue(element(app, "live-destination-map").waitForExistence(timeout: 20), "Live keeps the route map")
+        XCTAssertTrue(element(app, "live-drive-map").waitForExistence(timeout: 20), "Live has the drive's map")
         XCTAssertFalse(element(app, "now-drive-graph").exists, "and Now's graph is not repeated on Live")
         shot(app, "live-driving-map")
         XCTAssertTrue(app.buttons["Back"].firstMatch.exists, "Back is findable as a button by its label")

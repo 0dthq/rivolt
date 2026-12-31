@@ -71,11 +71,12 @@ var appWrites = map[string]bool{
 	"POST /api/settings/charging/networks/reset": true, // back to the seeded defaults
 	"PUT /api/settings/planner":                  true, // drive mode and the Tesla adapter defaults (404 while the planner flag is off)
 	// "Price earlier sessions at this rate" on the phone's networks screen (owner, Dec 22: the app does not send the person to the web
-	// for this). The rate is the account's own saved one, never in the body, and only sessions with a public-price estimate or no price
-	// at that network are touched: never a price the person entered, a Rivian bill, a receipt or a charge still in progress
-	// (charges.Store.ApplyNetworkRate). What a leaked token can do: save a wrong rate and price those sessions at it. Each can be priced
-	// again one by one, but the estimate it replaced (its month and source) is not restored. Audited, 30 a minute per user.
-	"POST /api/charges/apply-rate": true,
+	// for this), and its Undo. The rate is the account's own saved one, never in the body, and only sessions with a public-price estimate,
+	// an estimate at the account's earlier rate (when asked for) or no price at that network are touched: never a price the person
+	// entered, a Rivian bill, a receipt or a charge still in progress (charges.Store.ApplyNetworkRate). What a leaked token can do: save a
+	// wrong rate and price those sessions at it, which Undo or the next write puts right. Audited, 30 a minute per user.
+	"POST /api/charges/apply-rate":      true,
+	"POST /api/charges/apply-rate/undo": true,
 	// The monthly statement email (owner, Dec 22): on or off and its time zone. The mail goes only to the account's own address, which this
 	// cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn that mail on or off.
 	"PUT /api/settings/statement-email": true,

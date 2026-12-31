@@ -23,7 +23,8 @@ export type Place = "home" | "away" | "unknown";
 // `asleep` flag, or power_state=sleep): it reads "plugged" but its
 // frames arrive every ~3 min like any sleeping truck's.
 const FRESHNESS: Record<"driving" | "charging" | "parked" | "asleep", { stale: number; offline: number }> = {
-  driving: { stale: 30, offline: 180 },
+  // A drive is offline by driveLostSinceMs alone (DRIVE_LOST_SEC).
+  driving: { stale: 30, offline: Infinity },
   charging: { stale: 120, offline: 600 },
   parked: { stale: 120, offline: 900 },
   asleep: { stale: 1800, offline: 2700 },
@@ -38,6 +39,29 @@ export const CRITICAL_SOC_PCT = 10;
 export const LOW_TIRE_BAR = 2.2;
 // Matches the ledger's home geofence so Now and Money agree.
 const HOME_RADIUS_M = 250;
+
+// A drive with no new position for this long was last seen driving. The frame's own time cannot tell (Rivian's cloud re-sends the last
+// snapshot every few minutes, and each copy gets a new time). A truck standing in gear normally keeps sending positions, so a tunnel or a
+// traffic jam stays "driving"; it can also go silent for longer (a long jam, a ferry), and then "last seen" is still true and clears with
+// the next position. The one rule for a lost drive, on Now and on Live.
+export const DRIVE_LOST_SEC = 600;
+
+// When a truck that still reads as driving was last heard from: its newest position's time, the frame's own when it has none (0001-01-01 is
+// none). Null while that is DRIVE_LOST_SEC old or less.
+export function driveLostSinceMs(at: string, fixes: (string | null | undefined)[], nowMs: number): number | null {
+  const times = fixes.map((f) => (f ? Date.parse(f) : NaN)).filter((t) => t > 0);
+  const seen = times.length > 0 ? Math.max(...times) : Date.parse(at);
+  return seen > 0 && nowMs - seen > DRIVE_LOST_SEC * 1000 ? seen : null;
+}
+
+// "2:31 AM" today, with the day before it otherwise.
+export function seenWhen(ms: number, nowMs: number): string {
+  const timeZone = displayTimeZone();
+  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { timeZone });
+  if (day(ms) === day(nowMs)) return clock(ms);
+  const date: Intl.DateTimeFormatOptions = nowMs - ms < 6 * 86_400_000 ? { weekday: "short" } : { month: "short", day: "numeric" };
+  return `${new Date(ms).toLocaleDateString(undefined, { ...date, timeZone })} ${clock(ms)}`;
+}
 
 export type NowInput = {
   state: VehicleState;
@@ -90,6 +114,8 @@ export type NowView = {
   atLimit: boolean;
   // Driving
   speedMph: number | null;
+  // Set when a drive has had no new position for a while: when that was, as words (driveLostSinceMs).
+  lastSeenDriving: string | null;
   // From /now (null when absent).
   replay: boolean;
   locationFixMs: number | null;
@@ -172,9 +198,6 @@ export function computeNow(i: NowInput): NowView {
   const stateAtMs = new Date(s.at).getTime();
   const serverAtMs = i.server?.at ? new Date(i.server.at).getTime() : NaN;
   const atMs = Math.max(Number.isFinite(stateAtMs) ? stateAtMs : 0, Number.isFinite(serverAtMs) ? serverAtMs : 0);
-  const lastContactMs = atMs > 0 ? atMs : 0;
-  const ageSec = lastContactMs > 0 ? Math.max(0, (i.nowMs - lastContactMs) / 1000) : Infinity;
-
   let kind: Exclude<NowKind, "offline"> = rawKind(s, i.server);
   // 2-minute sleep debounce: a brief sleep reads as parked.
   if (kind === "asleep") {
@@ -182,12 +205,16 @@ export function computeNow(i: NowInput): NowView {
     if (sleptSec < SLEEP_HYSTERESIS_SEC) kind = "parked";
   }
 
+  const lostMs = kind === "driving" ? driveLostSinceMs(atMs > 0 ? new Date(atMs).toISOString() : s.at, [s.location_fix_at, i.server?.location_fix_at], i.nowMs) : null;
+  const lastContactMs = lostMs ?? (atMs > 0 ? atMs : 0);
+  const ageSec = lastContactMs > 0 ? Math.max(0, (i.nowMs - lastContactMs) / 1000) : Infinity;
+
   // A plugged-in truck that is asleep follows the asleep cadence, not
   // the awake 2-minute limit (its frames come every ~3 min).
   const sleepingNow = i.server?.asleep ?? (s.power_state || "").toLowerCase() === "sleep";
   const fKey = kind === "plugged" ? (sleepingNow ? "asleep" : "parked") : kind;
   const lim = FRESHNESS[fKey];
-  const offline = ageSec > lim.offline;
+  const offline = lostMs != null || ageSec > lim.offline;
   const stale = !offline && ageSec > lim.stale;
 
   const soc = Number.isFinite(s.battery_level_pct) ? s.battery_level_pct : 0;
@@ -261,6 +288,7 @@ export function computeNow(i: NowInput): NowView {
     priceUnknown,
     atLimit: limitPct != null && soc >= limitPct - 1.5,
     speedMph: kind === "driving" && s.speed_kph >= 0 ? s.speed_kph / KM_PER_MI : null,
+    lastSeenDriving: lostMs != null ? seenWhen(lostMs, i.nowMs) : null,
     replay: i.server?.connection === "replay",
     locationFixMs: i.server?.location_fix_at ? Date.parse(i.server.location_fix_at) || null : null,
     stateSinceMs: i.server?.state_since ? Date.parse(i.server.state_since) || null : null,

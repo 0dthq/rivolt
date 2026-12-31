@@ -265,6 +265,10 @@ type Deps struct {
 	// AppleIAPTransaction, when non-nil, is POST /api/billing/apple/transaction: the signed-in account reports the signed transaction of its
 	// purchase. Verified, bound to the account by appAccountToken, then granted. nil: the route does not exist.
 	AppleIAPTransaction *applebill.Transaction
+	// AppFullHistoryMinBuild (RIVOLT_IOS_FULL_HISTORY_MIN_BUILD) is the first iPhone build whose lists and charts stay
+	// smooth over years of history. Builds from it up get the whole period from /api/activity and /api/chart-points;
+	// earlier ones keep the limits they were built under. 0: none does.
+	AppFullHistoryMinBuild int
 	// AppleNotifications, when non-nil, is POST /api/auth/apple/notifications: Apple's
 	// server-to-server notifications (consent revoked, Apple account deleted, relay email
 	// off or on). Public (Apple calls it, no cookie), behind a body cap and a per-IP limit.
@@ -1817,14 +1821,14 @@ func New(d Deps) http.Handler {
 			// refresh is three calls and the app caches for 15 minutes; a loop is not.
 			aggLimiter := ls.user("aggregates", 30)
 			r.With(win, freeVeh, aggLimiter.Middleware, gz).Get("/activity", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleActivity(d.Drives.For(uid), d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid))(w, r)
+				handleActivity(d.Drives.For(uid), d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid), d.AppFullHistoryMinBuild)(w, r)
 			}))
 			// Home / Away / Fast charge split for the iPhone (charge_split.go).
 			r.With(win, freeVeh, aggLimiter.Middleware).Get("/charge-split", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleChargeSplit(d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
 			r.With(win, freeVeh, aggLimiter.Middleware, gz).Get("/chart-points", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleChartPoints(d.Drives.For(uid), d.Charges.For(uid))(w, r)
+				handleChartPoints(d.Drives.For(uid), d.Charges.For(uid), d.AppFullHistoryMinBuild)(w, r)
 			}))
 			// "Your year in Rivolt": the signed-in user's own year, computed here (year_in_rivolt.go). Same ceiling as the other aggregates.
 			r.With(aggLimiter.Middleware).Get("/year-in-rivolt", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -1845,6 +1849,19 @@ func New(d Deps) http.Handler {
 			}))
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
+			}))
+			// Its own budget: Settings reads it once per priced network, which must not use up Activity's.
+			ratePreviewLimiter := ls.user("rate-preview", 60)
+			r.With(ratePreviewLimiter.Middleware).Get("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
+			}))
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUndoApplyRate(st)(w, r)
 			}))
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/confirm-all", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
