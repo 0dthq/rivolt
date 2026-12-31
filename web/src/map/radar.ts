@@ -11,7 +11,7 @@ export const RADAR_OPACITY = 0.6;
 // RADAR_REFRESH_MS: the feed updates about every 2 minutes; 3 minutes is well inside the 2-5 minute ask and the server caches per frame.
 export const RADAR_REFRESH_MS = 3 * 60 * 1000;
 // Layers the radar must stay under: the route line and its glow/casing.
-const ROUTE_LAYER_PREFIXES = ["rivolt-track", "rivolt-drive", "rivolt-route"];
+const ROUTE_LAYER_PREFIXES = ["rivolt-track", "rivolt-drive", "rivolt-route", "rivolt-way"];
 
 export type RadarFrame = { frameUnix: number };
 
@@ -42,8 +42,9 @@ export async function fetchRadarFrame(signal?: AbortSignal): Promise<RadarFrame 
 // radarBeforeId is the layer the radar goes under: the lowest route layer, else the first label, so the route and the names stay on top.
 export function radarBeforeId(map: MLMap): string | undefined {
   const layers = map.getStyle()?.layers ?? [];
-  const route = layers.find((l) => ROUTE_LAYER_PREFIXES.some((p) => l.id.startsWith(p)));
-  return route?.id ?? firstLabelLayer(map);
+  // Whichever comes first: two lanes lie above the names (wayRoute.ts).
+  const under = layers.find((l) => l.type === "symbol" || ROUTE_LAYER_PREFIXES.some((p) => l.id.startsWith(p)));
+  return under?.id ?? firstLabelLayer(map);
 }
 
 // radarTiles is the tile template for one frame; the frame time in the URL keys both the browser cache and the server's.
