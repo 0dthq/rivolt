@@ -1,0 +1,1 @@
+- Links to the iPhone app on shared trips and on rivolt.dev say which of the two you came from, so Apple can count downloads by place. Nothing about you is in the link.

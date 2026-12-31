@@ -48,6 +48,18 @@ describe("LandingPage", () => {
     expect(screen.getByText(/Apple and the Apple logo are trademarks of Apple Inc\./)).toBeTruthy();
   });
 
+  it("marks the badge as the site's campaign link once the provider token is set", () => {
+    const f = cfg.features as Record<string, unknown>;
+    f.iosAppPt = "987654";
+    try {
+      renderPage();
+      const link = screen.getByRole("img", { name: "Download on the App Store" }).closest("a");
+      expect(link).toHaveAttribute("href", "https://apps.apple.com/us/app/rivolt/id6825161352?ct=site&mt=8&pt=987654");
+    } finally {
+      delete f.iosAppPt;
+    }
+  });
+
   it("hides the demo links on a self-host without the demo, and always offers connect", () => {
     renderPage();
     expect(screen.queryByRole("link", { name: /demo|sample trip/i })).toBeNull();

@@ -42,14 +42,14 @@ export function ColdRangeCard({ vehicleID }: { vehicleID: string }) {
   const limit: ProLimit | null = plan.free ? { code: "pro_required" } : proLimitOf(q.error);
   if (limit) {
     return (
-      <Card title="Range at different temperatures" span="full" pro>
+      <Card title="Range at different temperatures" span="full">
         <ProLimitNotice limit={limit} />
       </Card>
     );
   }
   const d = q.data;
   return (
-    <Card title="Range at different temperatures" span="full" pro>
+    <Card title="Range at different temperatures" span="full">
       <div data-cold-range className="space-y-3">
         {q.isPending && <div className="h-16 animate-pulse rounded-sm bg-neutral-900/50" />}
         {q.isError && (

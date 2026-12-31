@@ -1,5 +1,4 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type KeyboardEvent, type ReactNode } from "react";
-import { ProTag } from "./ProTag";
 
 // clickableRowProps makes a non-interactive element (a table <tr>)
 // behave like a real control for keyboard and assistive-tech users:
@@ -55,7 +54,6 @@ export function Card({
   id,
   span,
   area,
-  pro,
 }: {
   title?: ReactNode;
   children: ReactNode;
@@ -65,8 +63,6 @@ export function Card({
   span?: "full";
   // Named slot in a cockpit grid.
   area?: string;
-  // A Pro feature: the public demo marks the title with a small "Pro" tag (nothing elsewhere).
-  pro?: boolean;
 }) {
   return (
     <section id={id} data-span={span} data-ui-area={area} className="rounded-xl border border-neutral-800 bg-neutral-900/50 scroll-mt-20">
@@ -75,7 +71,6 @@ export function Card({
           {title && (
             <h2 className="text-sm font-medium text-neutral-200">
               {title}
-              {pro && <ProTag className="ml-2" />}
             </h2>
           )}
           {/* No sideways gap, so actions that fit beside the title stay on its row; when they wrap they keep the right edge. */}
