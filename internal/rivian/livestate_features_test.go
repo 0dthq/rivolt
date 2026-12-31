@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ const featuresBody = `{"data":{"currentUser":{"vehicles":[
   {"id":"veh-a","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"AVAILABLE"}]}}},
   {"id":"veh-b","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"UNAVAILABLE"}]}}}]}}}`
 
-// pod builds a monitor ("a pod") against a fake gateway that answers SupportedFeatures after delay and counts the calls.
+// pod builds a monitor ("a pod") against a fake gateway that answers SupportedFeatures once gate (if any) is closed, and counts the calls.
 func featuresPod(t *testing.T, hits *atomic.Int32, gate <-chan struct{}, store LiveStateStore, fast bool) *StateMonitor {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -73,10 +74,12 @@ func TestSupportedFeaturesAreSharedBetweenPods(t *testing.T) {
 	// The gateway answers nothing until the start has its map, so a start that waits for it never returns.
 	gate := make(chan struct{})
 	old := featuresPod(t, &hitsOld, gate, store, true)
+	open := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(open) // before the server closes: it waits for its handlers
 	if got, err = old.supportedFeaturesFor(context.Background(), "veh-a", false); err != nil || got[FeatureConnectivityParallax] != FeatureStatusAvailable {
 		t.Fatalf("old entry: %v %v", got, err)
 	}
-	close(gate)
+	open()
 	// Only a refresh that runs behind the start is answered: one the start waited for would have timed out before the gate opened.
 	for dl := time.Now().Add(time.Minute); time.Now().Before(dl); time.Sleep(5 * time.Millisecond) {
 		if _, at, _, _ := store.GetFeatures(context.Background(), "veh-a"); time.Since(at) < featuresRefreshAge {

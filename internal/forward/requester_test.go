@@ -87,9 +87,11 @@ func (f *fleet) owner(pod string, epoch int64, held bool, mut func(*forward.Owne
 	ctx, cancel := context.WithCancel(context.Background())
 	f.stops = append(f.stops, cancel)
 	go o.Run(ctx)
-	deadline := time.Now().Add(2 * time.Second)
-	for !f.mr.Exists(f.keys.Ready(pod)) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	// Ready is waited for however slow the machine is; the limit only ends a run whose owner will never be.
+	for dl := time.Now().Add(time.Minute); !f.mr.Exists(f.keys.Ready(pod)); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(dl) {
+			f.t.Fatalf("%s never became ready", pod)
+		}
 	}
 }
 
@@ -965,14 +967,23 @@ func busyFleet(t *testing.T, mod func(*forward.RequesterConfig)) (*fleet, *forwa
 	f.runners["pod-a"].Entered = entered
 	fw := f.requester(mod)
 	var wg sync.WaitGroup
-	for range 2 {
-		wg.Go(func() { _, _, _ = fw.Do(context.Background(), callFresh, (&localCounter{}).fn) })
-	}
-	<-entered // both slots are taken
-	<-entered
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate) }); wg.Wait() }
 	t.Cleanup(release)
+	returned := make(chan string, 2)
+	for range 2 {
+		wg.Go(func() {
+			_, outcome, _ := fw.Do(context.Background(), callFresh, (&localCounter{}).fn)
+			returned <- outcome
+		})
+	}
+	for range 2 { // both slots are taken
+		select {
+		case <-entered:
+		case outcome := <-returned:
+			t.Fatalf("a call that should hold a slot returned %q", outcome)
+		}
+	}
 	return f, fw, release
 }
 
