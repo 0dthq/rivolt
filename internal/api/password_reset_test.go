@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
@@ -46,7 +48,13 @@ func (l *resetLinks) Claim(ctx context.Context, t string) (uuid.UUID, error) {
 	l.used = l.used || err == nil
 	return uid, err
 }
-func (l *resetLinks) Release(context.Context, string) error { l.used = false; return nil }
+func (l *resetLinks) Release(ctx context.Context, _ string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	l.used = false
+	return nil
+}
 
 // cancelLinks counts the accounts whose pending link was ended.
 type cancelLinks struct {
@@ -87,7 +95,10 @@ type revokeAll struct {
 	fail bool
 }
 
-func (s *revokeAll) RevokeAll(context.Context, uuid.UUID) (int64, error) {
+func (s *revokeAll) RevokeAll(ctx context.Context, _ uuid.UUID) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if s.fail {
 		return 0, errors.New("db down")
 	}
@@ -262,6 +273,78 @@ func TestResetPasswordThatDoesNotFinishCanBeRepeated(t *testing.T) {
 		e.sess.fail = false
 		if rec := e.post(e.api.reset, `{"token":"`+tok+`","new":"`+goodReset+`"}`); rec.Code != 200 {
 			t.Errorf("%s, again: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+// What an operator's mailbox, or a disabled account's, must not open: no mail, and a link mailed before no longer works.
+func TestPasswordResetIsNotForAdminsOrDisabledAccounts(t *testing.T) {
+	for name, spoil := range map[string]func(*resetEnv){
+		"admin for the other tools": func(e *resetEnv) { e.k.role = "admin" },
+		"disabled, or admin in Rivolt": func(e *resetEnv) {
+			e.api.Account = func(context.Context, string) (uuid.UUID, bool, error) { return uuid.Nil, false, nil }
+		},
+	} {
+		e := newResetEnv(t)
+		tok, _ := e.links.Create(context.Background(), uuid.New())
+		spoil(e)
+		if rec := e.post(e.api.reset, `{"token":"`+tok+`","new":"`+goodReset+`"}`); rec.Code != http.StatusGone || len(e.k.puts) != 0 || !e.links.used {
+			t.Errorf("%s, a link from before: %d %s, puts %d, used %v", name, rec.Code, rec.Body, len(e.k.puts), e.links.used)
+		}
+		if rec := e.post(e.api.forgot, `{"email":"owner@x.test"}`); rec.Code != 200 || len(e.mail.sent) != 0 || e.links.made != 1 {
+			t.Errorf("%s: %d, mails %v, links %d", name, rec.Code, e.mail.sent, e.links.made)
+		}
+	}
+}
+
+type hungRevoker struct{ calls int }
+
+func (h *hungRevoker) RevokeRemembered(ctx context.Context, _ uuid.UUID) error {
+	if h.calls++; h.calls == 1 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
+}
+
+// An identity server that hangs after the password change: the sessions still end, the link can be used again, and the mail claims nothing
+// that did not happen.
+func TestResetPasswordSignsOutWhenTheIdentityServerHangs(t *testing.T) {
+	e := newResetEnv(t)
+	e.api.step, e.api.Remembered = 50*time.Millisecond, &hungRevoker{}
+	tok, _ := e.links.Create(context.Background(), uuid.New())
+	body := `{"token":"` + tok + `","new":"` + goodReset + `"}`
+	if rec := e.post(e.api.reset, body); rec.Code != 502 || e.sess.n != 1 || e.links.used {
+		t.Fatalf("%d %s, sessions ended %d, link used up %v", rec.Code, rec.Body, e.sess.n, e.links.used)
+	}
+	if text := e.mail.sent[0].Text; strings.Contains(text, "every device was signed out") || !strings.Contains(text, "did not work yet") {
+		t.Errorf("notice:\n%s", text)
+	}
+	if rec := e.post(e.api.reset, body); rec.Code != 200 || e.sess.n != 2 || !strings.Contains(e.mail.sent[1].Text, "every device was signed out") {
+		t.Errorf("again: %d %s, %+v", rec.Code, rec.Body, e.mail.sent)
+	}
+}
+
+func TestPasswordResetRoutesAreLimited(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		max  int
+		many bool // each request from its own visitor
+	}{{"/request", 5, false}, {"/request", 200, true}, {"/check", 20, false}, {"", 20, false}} {
+		e, r, passed := newResetEnv(t), chi.NewRouter(), 0
+		mountPasswordReset(r, nil, e.api)
+		for i := range c.max + 10 {
+			req := httptest.NewRequest(http.MethodPost, "/password-reset"+c.path, strings.NewReader(`{}`))
+			if c.many {
+				req.RemoteAddr = fmt.Sprintf("203.0.%d.%d:1", 113+i/250, 1+i%250)
+			}
+			rec := httptest.NewRecorder()
+			if r.ServeHTTP(rec, req); rec.Code != http.StatusTooManyRequests {
+				passed++
+			}
+		}
+		if passed != c.max {
+			t.Errorf("%q, many visitors %v: %d passed, want %d", c.path, c.many, passed, c.max)
 		}
 	}
 }

@@ -106,7 +106,7 @@ function Reset({ token }: { token: string }) {
           <h1>Check your inbox</h1>
           <p className="as-lead">If <strong>{email.trim()}</strong> has a Rivolt account, we just sent an email to it. The link in it works for 30 minutes.</p>
           {app && <p className="as-lead">After you set your new password, close this page and sign in from the app.</p>}
-          <p className="as-note">No mail? Look in your spam folder, or check the address.</p>
+          <p className="as-note">No mail? Look in your spam folder, or check the address. Still nothing? Write to support@rivolt.dev.</p>
           <p className="as-note"><button type="button" className="as-link" onClick={() => setStep("email")}>Use another email</button></p>
         </AppSheet>
       );

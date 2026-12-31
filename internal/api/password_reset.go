@@ -1,11 +1,14 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +52,7 @@ type passwordResetAPI struct {
 	Mail       interface {
 		Send(context.Context, email.Message) error
 	}
-	// Account is the enabled account an address signs in to; Address is the other way round.
+	// Account is the enabled account an address signs in to, never an admin's; Address is the other way round.
 	Account func(ctx context.Context, addr string) (uuid.UUID, bool, error)
 	Address func(ctx context.Context, uid uuid.UUID) (string, error)
 	// Sent counts the mails per address, across the pods; Logins is the sign-in form's count of wrong passwords, cleared by a reset.
@@ -57,6 +60,7 @@ type passwordResetAPI struct {
 	Observe      ForgetObserver
 	Logger       *slog.Logger
 	BaseURL      string
+	step         time.Duration // how long each step after the password change may take; 0 is 15 s
 	// wg, when set, counts the background work (tests wait on it).
 	wg *sync.WaitGroup
 }
@@ -74,7 +78,7 @@ func (d Deps) passwordResetAPI(logins *failLimiter) *passwordResetAPI {
 		Kratos: d.Kratos, Links: passwordreset.New(d.SystemDB), Sessions: d.SessionRevoker, Remembered: d.RememberedRevoker, Mail: d.Email,
 		// System pool: the person is not signed in.
 		Account: func(ctx context.Context, addr string) (uuid.UUID, bool, error) {
-			return db.EnabledUserByUsername(ctx, d.SystemDB, addr)
+			return passwordResetAccount(ctx, d.SystemDB, addr)
 		},
 		Address: func(ctx context.Context, uid uuid.UUID) (string, error) {
 			return db.RawUsernameByID(ctx, d.SystemDB, uid)
@@ -121,12 +125,8 @@ func (a *passwordResetAPI) forgot(w http.ResponseWriter, r *http.Request) {
 
 // mailWayIn runs after the answer. Every way out without a mail looks the same to whoever asked.
 func (a *passwordResetAPI) mailWayIn(ctx context.Context, addr, from string) error {
-	uid, ok, err := a.Account(ctx, addr)
+	uid, id, ok, err := a.account(ctx, addr)
 	if err != nil || !ok {
-		return err
-	}
-	id, err := a.Kratos.IdentityIDByEmail(ctx, addr)
-	if err != nil {
 		return err
 	}
 	if !a.Sent.take(emailLimitKey(addr)) {
@@ -140,6 +140,40 @@ func (a *passwordResetAPI) mailWayIn(ctx context.Context, addr, from string) err
 		return err
 	}
 	return a.Mail.Send(ctx, resetMail(a.BaseURL, addr, from, token))
+}
+
+// passwordResetAccount is the account an address signs in to, unless it is disabled or an admin's.
+func passwordResetAccount(ctx context.Context, d *sql.DB, addr string) (uuid.UUID, bool, error) {
+	uid, ok, err := db.EnabledUserByUsername(ctx, d, addr)
+	if err != nil || !ok {
+		return uuid.Nil, false, err
+	}
+	role, err := db.RoleFor(ctx, d, uid)
+	if err != nil || role != "user" {
+		return uuid.Nil, false, err
+	}
+	return uid, true, nil
+}
+
+// account is the account a reset by mail is for, and its identity ("": it has no password). Not for a disabled account, and not for an admin:
+// that sign-in also opens the operator's tools, so the mailbox alone must not be enough. Two places say who is an admin, the users table for
+// Rivolt and the identity for the other tools; one is enough.
+func (a *passwordResetAPI) account(ctx context.Context, addr string) (uid uuid.UUID, identity string, ok bool, err error) {
+	uid, ok, err = a.Account(ctx, addr)
+	if err != nil || !ok {
+		return uuid.Nil, "", false, err
+	}
+	if identity, err = a.Kratos.IdentityIDByEmail(ctx, addr); err != nil || identity == "" {
+		return uid, "", err == nil, err
+	}
+	who, err := a.Kratos.GetIdentity(ctx, identity)
+	if err != nil {
+		return uuid.Nil, "", false, err
+	}
+	if slices.Contains(groupsForRole(who.MetadataPublic.Role), "admins") {
+		return uuid.Nil, "", false, nil
+	}
+	return uid, identity, true, nil
 }
 
 // resetPage is the page that asks for the mail; with #token it sets the password.
@@ -234,9 +268,15 @@ func (a *passwordResetAPI) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr := ""
+	// Each step from the password change on has its own time: one that hangs must not leave the next with none.
+	ownTime := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(a.step, 15*time.Second))
+	}
 	// failed gives the link back, so the same button works again. Setting the same password twice and signing out twice are harmless.
 	failed := func(step string, code int, body map[string]any, err error) {
-		if rerr := a.Links.Release(ctx, in.Token); rerr != nil {
+		rctx, cancel := ownTime()
+		defer cancel()
+		if rerr := a.Links.Release(rctx, in.Token); rerr != nil {
 			a.Logger.Error("password reset: could not give the link back", "err", logging.ScrubErr(rerr))
 		}
 		if err != nil {
@@ -249,18 +289,17 @@ func (a *passwordResetAPI) reset(w http.ResponseWriter, r *http.Request) {
 		failed("address", http.StatusBadGateway, unavailable, errors.Join(err, errors.New("no address")))
 		return
 	}
-	// Disabled or gone since the mail: no reset.
-	if _, enabled, err := a.Account(ctx, addr); err != nil || !enabled {
-		if err != nil {
-			failed("account", http.StatusBadGateway, unavailable, err)
-			return
-		}
+	_, id, allowed, err := a.account(ctx, addr)
+	if err != nil {
+		failed("account", http.StatusBadGateway, unavailable, err)
+		return
+	}
+	if !allowed { // disabled, gone or made an admin since the mail
 		writeJSON(w, http.StatusGone, map[string]any{"error": "link_invalid"})
 		return
 	}
-	id, err := a.Kratos.IdentityIDByEmail(ctx, addr)
-	if err != nil || id == "" {
-		failed("identity", http.StatusBadGateway, unavailable, errors.Join(err, errors.New("no identity")))
+	if id == "" {
+		failed("identity", http.StatusBadGateway, unavailable, errors.New("no identity"))
 		return
 	}
 	if err := a.Kratos.SetPassword(ctx, id, in.New); err != nil {
@@ -272,16 +311,22 @@ func (a *passwordResetAPI) reset(w http.ResponseWriter, r *http.Request) {
 		failed("set_password", http.StatusBadGateway, unavailable, err)
 		return
 	}
-	// The password is changed. The owner is told whether or not the rest works.
-	defer a.notify(ctx, addr, uid)
+	// The password is changed. The remembered sign-in goes first, or it could open a new session after the others are closed.
 	var errs []error
 	if a.Remembered != nil {
-		err := a.Remembered.RevokeRemembered(ctx, uid)
+		rctx, cancel := ownTime()
+		err := a.Remembered.RevokeRemembered(rctx, uid)
+		cancel()
 		a.Observe.observe("password_reset", err)
 		errs = append(errs, err)
 	}
-	_, err = a.Sessions.RevokeAll(ctx, uid)
-	if err := errors.Join(append(errs, err)...); err != nil {
+	sctx, cancelSessions := ownTime()
+	defer cancelSessions()
+	_, err = a.Sessions.RevokeAll(sctx, uid)
+	err = errors.Join(append(errs, err)...)
+	// The owner is told in any case, and only what happened.
+	goTracked(a.wg, func() { a.notify(ctx, addr, uid, err == nil) })
+	if err != nil {
 		failed("sign_out", http.StatusBadGateway, map[string]any{"error": "sign_out_incomplete", "password_changed": true}, err)
 		return
 	}
@@ -291,12 +336,16 @@ func (a *passwordResetAPI) reset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (a *passwordResetAPI) notify(ctx context.Context, to string, uid uuid.UUID) {
+func (a *passwordResetAPI) notify(ctx context.Context, to string, uid uuid.UUID, signedOut bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
+	devices := ", and every device was signed out.\n\n"
+	if !signedOut {
+		devices = ". Signing out every device did not work yet. Please open the link again and set the password once more.\n\n"
+	}
 	if err := a.Mail.Send(ctx, email.Message{
 		To: to, Subject: "Your Rivolt password was changed", IdempotencyKey: "password-reset-" + uuid.NewString(),
-		Text: "The password of your Rivolt account was just reset with a link we emailed you, and every device was signed out.\n\n" +
+		Text: "The password of your Rivolt account was just reset with a link we emailed you" + devices +
 			"If you added passkeys, they still work. You can look at them and remove any you don't recognise in Settings → Security.\n\n" +
 			"If this wasn't you, write to support@rivolt.dev right away.\n",
 	}); err != nil {
