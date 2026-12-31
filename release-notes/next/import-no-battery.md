@@ -1,1 +1,1 @@
-- An imported file without battery columns no longer shows 0% for the battery.
+- An imported file without battery columns no longer shows 0% for the battery, or "No energy added" for a charge it says nothing about.
