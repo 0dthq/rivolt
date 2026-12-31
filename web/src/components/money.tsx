@@ -369,8 +369,9 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                   {formatMoney(billedPart, r.sessions.find((x) => x.billed_cost != null)?.billed_currency || currency)} billed by Rivian
                 </span>
               </span>
-            ) : unpriced || panels.length > 0 ? null : (
-              // With the Confirm button or the green mark below, a grey word would say it twice.
+            ) : unpriced || (panels.length > 0 && !observed) ? null : (
+              // With the Confirm button or the green mark below, a grey word would say it twice. A typical public price keeps
+              // its line: the panel does not say it is not the person's rate.
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>

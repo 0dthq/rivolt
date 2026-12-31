@@ -323,7 +323,7 @@ async function twoPartStop(page: Page, first: Record<string, unknown>, second: R
     const receipt = {
       ...base, receipt_id: "rcpt_charge-1", started_at: s.rows[0].StartedAt, ended_at: s.rows[1].EndedAt, session_count: 2, sessions, flags: [],
       cost: s.rows.reduce((a, c) => a + (c.Cost as number), 0), cost_source: s.rows.every((c) => c.CostSource === s.rows[0].CostSource) ? s.rows[0].CostSource : "mixed", rate: null, kwh: 100, network: null,
-      network_state: null, needs_rate: false,
+      network_state: null, needs_rate: false, estimate_month: (s.rows[0].estimate_month as string) ?? null,
     };
     return r.fulfill({ json: ledgerMonthFromReceipts(currentMonth(new Date(e2eNow())), [receipt as unknown as Receipt], { now: new Date(e2eNow()) }) });
   });
@@ -389,4 +389,16 @@ test("a second pick asks about the stop again", async ({ page }) => {
   // The other session kept the first network picked for the stop: the next pick does not claim it.
   await pick("Electrify America");
   await expect(offer).toHaveCount(0);
+});
+
+test("a typical public price says so beside Confirm, and after it", async ({ page }) => {
+  const typical = { ...open("Tesla Supercharger"), CostSource: "observed_estimate", estimate_month: "2026-10" };
+  await twoPartStop(page, typical, typical);
+  await page.goto("/money");
+  const panel = page.getByTestId("price-actions");
+  await panel.getByRole("button", { name: "Confirm" }).waitFor();
+  await expect(moneyRow(page)).toContainText("Estimate: typical price seen by DCFC Tracker, Oct 2026");
+  await panel.getByRole("button", { name: "Confirm" }).click();
+  await expect(panel).toContainText("Confirmed");
+  await expect(moneyRow(page)).toContainText("Estimate: typical price seen by DCFC Tracker, Oct 2026");
 });
