@@ -181,7 +181,6 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
                 {[s.battery_level_pct > 0 ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
               </span>
             )}
-            <span className="text-[11px] text-neutral-500">Updated {new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
             <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
           </div>
         </div>
@@ -191,6 +190,9 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
           </p>
         )}
         {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} picture={picture && s && isPluggedIn(s) ? <PlugPicture kw={s.charger_power_kw} className="mx-auto w-full max-w-sm">{picture}</PlugPicture> : picture} />}
+        <p data-testid="live-footer" className="text-[11px] text-neutral-500">
+          {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
+        </p>
       </div>
     );
   }

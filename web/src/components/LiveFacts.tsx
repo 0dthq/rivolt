@@ -8,13 +8,27 @@ const MIN_ELSEWHERE = 0.05;
 
 const ALL_SHUT = "All closed and locked";
 
+// The doors' bits in closures_open (internal/rivian/closures.go).
+export const DOORS: [number, string][] = [
+  [1 << 10, "front left"],
+  [1 << 11, "front right"],
+  [1 << 12, "rear left"],
+  [1 << 13, "rear right"],
+];
+
+// The open doors by name, when the server says which; else just "a door".
+export function openDoors(s: VehicleState): string[] {
+  const named = DOORS.filter(([bit]) => ((s.closures_open ?? 0) & bit) !== 0).map(([, name]) => `${name} door`);
+  return named.length > 0 ? named : ["a door"];
+}
+
 // What is open or unlocked, in one line. "All closed and locked" only when the truck reported every door, closure, lock and window.
 export function closureLine(s: VehicleState): string | null {
   const known = (name: string) => !s.closures_unreported?.includes(name);
   const windows = [s.window_front_left_closed, s.window_front_right_closed, s.window_rear_left_closed, s.window_rear_right_closed];
   const open = (
     [
-      ["a door", known("doors") && !s.doors_closed],
+      [openDoors(s).join(", "), known("doors") && !s.doors_closed],
       ["frunk", known("frunk") && !s.frunk_closed],
       ["liftgate", known("liftgate") && !s.liftgate_closed],
       ["tailgate", known("tailgate") && !s.tailgate_closed],

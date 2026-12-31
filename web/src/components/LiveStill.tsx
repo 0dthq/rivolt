@@ -2,21 +2,18 @@
 // columns. A value the truck does not report has no row.
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { backend, type Charge, type Drive, type LiveSession, type Vehicle, type VehicleState } from "../lib/api";
+import { backend, type LiveSession, type Vehicle, type VehicleState } from "../lib/api";
 import { Card } from "./ui";
 import { num, pct } from "../lib/format";
-import { detailPath } from "../lib/demo";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { fieldHidden, fieldLabel } from "../lib/fieldSupport";
 import { formatDriveMode } from "../lib/driveMode";
-import { tireWheels } from "../lib/truckHealth";
-import { chargeAddedNothing } from "../lib/activityFeed";
-import { cellsText, chargerWarning, ChargerWarning, ClosureNote, closureLine, EnergySplit } from "./LiveFacts";
+import { otaStepFromState, otaStepLine, tireWheels } from "../lib/truckHealth";
+import { cellsText, chargerWarning, ChargerWarning, ClosureNote, closureLine, EnergySplit, openDoors } from "./LiveFacts";
 import {
   chargingFieldsVisible, formatBoolish, formatChargeDuration, formatChargerState, formatChargerStatus, formatClosed, formatGear,
   formatHeading, formatOpenClosed, formatOtaAvailable, formatPower, formatPrecondition, formatTitle, formatTwelveVolt, formatWindow,
-  formatYesNo, timeAgo,
+  formatYesNo,
 } from "./LivePanel";
 
 type Row = { k: string; v: string | null | false | undefined; warn?: boolean };
@@ -57,7 +54,7 @@ function closureRows(s: VehicleState, model: string): Row[] {
       ? [{ k: "Windows", v: "All closed" }]
       : reported.map(([key, name]) => ({ k: `Window, ${name}`, v: formatWindow(s[key] as string), warn: s[key] === "open" }));
   return [
-    shut("doors", "Doors", s.doors_closed),
+    ...(known("doors") && !s.doors_closed && s.closures_open ? openDoors(s).map((d) => ({ k: d.charAt(0).toUpperCase() + d.slice(1), v: "open", warn: true })) : [shut("doors", "Doors", s.doors_closed)]),
     shut("frunk", "Frunk", s.frunk_closed),
     shut("liftgate", "Liftgate", s.liftgate_closed),
     ...(model === "R1T" ? [shut("tailgate", "Tailgate", s.tailgate_closed), shut("tonneau", "Tonneau", s.tonneau_closed)] : []),
@@ -92,54 +89,54 @@ function Tires({ state }: { state: VehicleState }) {
   );
 }
 
-function LastSessions() {
-  const drives = useQuery<Drive[]>({ queryKey: ["drives", "last"], queryFn: () => backend.drives(1), staleTime: 60_000 });
-  const charges = useQuery<Charge[]>({ queryKey: ["charges", "last"], queryFn: () => backend.charges(1), staleTime: 60_000 });
-  const d = drives.data?.[0];
-  const c = charges.data?.[0];
-  if (!d && !c) return null;
-  const line = "flex items-baseline justify-between gap-3 text-sm hover:text-emerald-300";
-  return (
-    <Card title="Before this">
-      <div className="space-y-2">
-        {d && (
-          <Link to={detailPath("drives", d.ID)} className={line}>
-            <span className="text-neutral-400">Last drive</span>
-            <span className="tabular-nums text-neutral-100">
-              {num(d.DistanceMi, 1, "mi")} · {timeAgo(d.EndedAt)}
-            </span>
-          </Link>
-        )}
-        {c && !chargeAddedNothing(c) && (
-          <Link to={detailPath("charges", c.ID)} className={line}>
-            <span className="text-neutral-400">Last charge</span>
-            <span className="tabular-nums text-neutral-100">
-              {pct(c.StartSoCPct, 0)} to {pct(c.EndSoCPct, 0)} · {timeAgo(c.EndedAt)}
-            </span>
-          </Link>
-        )}
-      </div>
-    </Card>
-  );
+// What needs a look, only when it does: the first thing on the page.
+function problems(s: VehicleState): string[] {
+  const out: string[] = [];
+  if (["true", "1", "on", "yes", "active"].includes((s.charging_disabled_all || "").toLowerCase())) out.push("Charging blocked by the truck");
+  const line = closureLine(s);
+  if (line && line !== "All closed and locked") out.push(line);
+  for (const w of tireWheels(s) ?? []) if (w.psi != null && (w.low || w.rivianLow)) out.push(`${w.label} tire low: ${Math.round(w.psi)} psi`);
+  const twelve = formatTwelveVolt(s.twelve_volt_battery_health);
+  if (twelve !== "—" && twelve !== "Normal") out.push(`12V battery: ${twelve.toLowerCase()}`);
+  const wiper = (s.wiper_fluid_state || "").toLowerCase();
+  if (wiper && !["normal", "unknown", "undefined"].includes(wiper)) out.push(`Wiper fluid: ${formatTitle(wiper).toLowerCase()}`);
+  if (isOn(s.alarm_sound_status)) out.push("Alarm on");
+  return out;
 }
 
 export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode; picture: ReactNode }) {
   const { temperatureUnit } = usePreferences();
   const session = useQuery<LiveSession>({ queryKey: ["rivian", "live-session", vehicle.id], queryFn: () => backend.liveSession(vehicle.id), enabled: charging != null, refetchInterval: 10_000, retry: 1 });
+  const step = otaStepFromState(s);
+  // Plug, port and remote charging: one quiet line.
+  const quiet = (
+    [
+      ["Plug", s.charger_status && formatChargerStatus(s.charger_status)],
+      ["Port", s.charge_port_state && formatOpenClosed(s.charge_port_state)],
+      ["Remote charging", formatBoolish(s.remote_charging_available)],
+    ] as [string, string][]
+  ).flatMap(([k, v]) => (v && v !== "—" ? [`${k} ${v.toLowerCase()}`] : []));
   const temp = (c: number | null | undefined) => (c ? formatTemperature(c, temperatureUnit, 0) : null);
   const cells = cellsText(s, temperatureUnit);
   const warning = chargerWarning(charging != null ? "charging" : "parked", s);
-  const blocked = ["true", "1", "on", "yes", "active"].includes((s.charging_disabled_all || "").toLowerCase());
   const miles = (km: number) => (km > 0 ? `${Math.round(km * 0.6213711922).toLocaleString()} mi` : null);
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
-  const truckLine = [vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null].filter(Boolean).join(" · ");
   const closures = closureRows(s, vehicle.model);
-  const hasStatus = closureLine(s) != null;
+  const allShut = closureLine(s) === "All closed and locked";
+  const wrong = problems(s);
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+      {(warning || wrong.length > 0) && (
+        <div data-testid="live-problems" className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 lg:col-span-2">
+          {warning && <ChargerWarning warning={warning} />}
+          {wrong.map((w) => (
+            <p key={w} className="text-sm text-amber-300">
+              {w}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="space-y-3">
-        {warning && <ChargerWarning warning={warning} />}
-        {blocked && <p className="text-sm text-amber-300">Charging blocked by the truck</p>}
         {charging != null && (
           <Card>
             {charging}
@@ -147,9 +144,9 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
           </Card>
         )}
         <Facts title="Doors and security" rows={closures} testid="live-closures-card">
-          {hasStatus || (charging == null && picture) ? (
+          {allShut || (charging == null && picture) ? (
             <div className="mb-3">
-              <ClosureNote state={s} />
+              {allShut && <ClosureNote state={s} />}
               {charging == null && picture}
             </div>
           ) : undefined}
@@ -175,16 +172,15 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
           rows={[
             { k: "Charge limit", v: s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
             { k: "Charger", v: s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state) },
-            { k: "Plug", v: s.charger_status && formatChargerStatus(s.charger_status) },
-            { k: "Port", v: s.charge_port_state && formatOpenClosed(s.charge_port_state) },
-            { k: "Remote charging", v: formatBoolish(s.remote_charging_available) },
             { k: fieldLabel(vehicle, "charge_time_remaining", "Time to full"), v: s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins) },
             {
               k: "Trip target",
               v: s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && (s.trip_target_mins_remaining > 0 ? `${pct(s.trip_target_soc_pct, 0)} · ${formatChargeDuration(s.trip_target_mins_remaining)}` : pct(s.trip_target_soc_pct, 0)),
             },
           ]}
-        />
+        >
+          {quiet.length > 0 ? <p data-testid="live-plug" className="mb-3 text-xs text-neutral-500">{quiet.join(" · ")}</p> : undefined}
+        </Facts>
         <Facts
           title="Truck"
           testid="live-truck-card"
@@ -194,8 +190,8 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
             { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
             { k: "Software", v: s.ota_current_version },
             { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
-            { k: "Update status", v: s.ota_status && formatTitle(s.ota_status) },
-            { k: "Installing", v: s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
+            { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
+            { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
             { k: "Power", v: s.power_state && formatPower(s.power_state) },
             { k: "Gear", v: s.gear && formatGear(s.gear) },
             { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
@@ -203,10 +199,7 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
             { k: "Altitude", v: s.altitude_m !== 0 && s.altitude_m != null && num(s.altitude_m * 3.2808399, 0, "ft") },
             { k: "Driver", v: s.active_driver_name?.trim() },
           ]}
-        >
-          {truckLine ? <p className="mb-3 text-xs text-neutral-500">{truckLine}</p> : undefined}
-        </Facts>
-        {charging == null && <LastSessions />}
+        />
       </div>
     </div>
   );

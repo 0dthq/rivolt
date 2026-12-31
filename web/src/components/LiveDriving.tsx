@@ -11,6 +11,8 @@ import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle } from "../lib/vehicleSamples";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { tireWheels } from "../lib/truckHealth";
+import { formatDriveMode } from "../lib/driveMode";
+import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 
 const MI_PER_KM = 0.6213711922;
@@ -59,6 +61,13 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
   const stop = dest?.next_stop;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
+  // Said quietly under the rest.
+  const also = [
+    state.drive_mode ? formatDriveMode(state.drive_mode) : null,
+    state.heading_deg > 0 ? `Heading ${formatHeading(state.heading_deg)}` : null,
+    state.altitude_m ? `Altitude ${Math.round(state.altitude_m * FT_PER_M).toLocaleString()} ft` : null,
+    state.active_driver_name?.trim() ? `Driver ${state.active_driver_name.trim()}` : null,
+  ].filter(Boolean);
   const low = (tireWheels(state) ?? []).filter((w) => w.psi != null && (w.low || w.rivianLow));
   const facts = [
     cost ? { k: "Cost so far", v: cost, note: "estimate, at your home rate" } : null,
@@ -144,6 +153,11 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
             </Card>
           )}
         </div>
+      )}
+      {also.length > 0 && (
+        <p data-testid="live-also" className="text-xs text-neutral-500 lg:col-span-2">
+          {also.join(" · ")}
+        </p>
       )}
     </div>
   );

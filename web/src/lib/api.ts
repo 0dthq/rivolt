@@ -351,6 +351,8 @@ export type VehicleState = {
   // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
   // Every door, closure and lock this model has was reported.
   closures_complete?: boolean;
+  // One bit per door, closure and lock that last said open or unlocked (internal/rivian/closures.go).
+  closures_open?: number;
   closures_unreported?: string[];
   cabin_temp_c: number;
   outside_temp_c: number;

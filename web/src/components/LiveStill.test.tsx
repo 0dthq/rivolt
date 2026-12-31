@@ -38,18 +38,27 @@ afterEach(cleanup);
 describe("the Live page while parked", () => {
   it("has no row and no card for what the truck does not report", () => {
     show({});
-    for (const id of ["live-closures-card", "live-tires", "live-charging-card"]) expect(screen.queryByTestId(id)).toBeNull();
-    expect(screen.getByTestId("live-truck-card").textContent).toBe("R1S");
+    for (const id of ["live-closures-card", "live-tires", "live-charging-card", "live-truck-card", "live-problems"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(document.body.textContent).not.toContain("—");
   });
 
   it("shows what is open first, then each reported thing", () => {
     show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
-    expect(screen.getByTestId("live-closures").textContent).toBe("Open: frunk, a window · Unlocked");
+    expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, a window · Unlocked");
     expect(screen.getByTestId("live-closures-card").textContent).toContain("FrunkOpen");
     expect(screen.getByTestId("live-closures-card").textContent).toContain("Window, front leftOpen");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("12V batteryNormal");
     expect(screen.getByTestId("live-tires").textContent).toContain("42 psi");
+  });
+
+  it("names the open door and says one line when everything is shut", () => {
+    show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 12 });
+    expect(screen.getByTestId("live-problems").textContent).toBe("Open: rear left door");
+    expect(screen.getByTestId("live-closures-card").textContent).toContain("Rear left doorOpen");
+    cleanup();
+    show({ closures_unreported: [], locked: true, closures_complete: true, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
+    expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
+    expect(screen.queryByTestId("live-problems")).toBeNull();
   });
 });
