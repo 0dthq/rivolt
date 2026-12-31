@@ -10,7 +10,10 @@ function importForm(files: File[], c: ImportChoices): FormData {
   if (c.packKWh && c.packKWh > 0) fd.append("pack_kwh", String(c.packKWh));
   if (c.vehicle) fd.append("vehicle", c.vehicle);
   if (c.kind) fd.append("kind", c.kind);
-  if (c.columns) fd.append("columns", JSON.stringify(Object.fromEntries(Object.entries(c.columns).filter(([, v]) => v !== "").map(([k, v]) => [k, Number(v)]))));
+  // "_" names are the card's own (the file picked in a ZIP); with no picks yet the server is asked for the columns.
+  const picks = Object.entries(c.columns ?? {}).filter(([k, v]) => v !== "" && !k.startsWith("_"));
+  if (picks.length > 0) fd.append("columns", JSON.stringify(Object.fromEntries(picks.map(([k, v]) => [k, Number(v)]))));
+  if (c.entry) fd.append("entry", c.entry);
   for (const f of files) fd.append("file", f, f.name);
   return fd;
 }
