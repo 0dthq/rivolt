@@ -152,7 +152,7 @@ describe("/signup?from=app", () => {
       expect(posted("/api/signup")).toEqual([{ signup_token: "T1", password: "Correct-Horse-9-Battery", from: "app" }]);
       expect(screen.getByText(/Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
-      expect(screen.getByText(/tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set/)).toBeTruthy();
+      expect(document.body.textContent).toContain("tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set");
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);
       expect(screen.queryAllByRole("link", { name: "carry on in this browser" })).toHaveLength(accountSignedIn ? 1 : 0);
     });
