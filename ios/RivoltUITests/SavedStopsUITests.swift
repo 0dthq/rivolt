@@ -21,16 +21,16 @@ final class SavedStopsUITests: XCTestCase {
         add(a)
     }
 
-    private func launched(_ appearance: String, _ more: [String] = []) -> XCUIApplication {
+    private func launched(_ appearance: String, _ more: [String] = [], holdSave: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launchEnvironment["RIVOLT_UITEST_HOLD_SAVE"] = holdSave
         app.launchArguments += ["-uitest-saved-stops", "-rivolt.appearance", appearance] + more
         app.launch()
         let tab = app.buttons["Plan"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapTab()
         return app
     }
 
@@ -42,11 +42,12 @@ final class SavedStopsUITests: XCTestCase {
     }
 
     /// Opens a saved trip and goes to the page with everything on it.
-    private func open(_ name: String, in app: XCUIApplication) {
+    private func open(_ name: String, in app: XCUIApplication, onScreen: () -> Void = {}) {
         // A plan that arrives goes back to the map; the list is on the page behind Edit.
         if !app.buttons[name].firstMatch.exists, app.buttons["Edit"].firstMatch.exists { edit(app) }
         reach(app.buttons[name].firstMatch, in: app, name)
         app.buttons[name].firstMatch.tap()
+        onScreen()
         edit(app)
     }
 
@@ -160,12 +161,17 @@ final class SavedStopsUITests: XCTestCase {
     }
 
     func testASaveThatIsStillRunningLeavesTheNextTripAlone() {
-        let app = launched("dark", ["-uitest-slow"])
+        // The save is held until the other trip is on screen: opening a trip clears what was said about a save that has finished.
+        let release = NSTemporaryDirectory() + "release-save-" + UUID().uuidString
+        let app = launched("dark", holdSave: release)
         open("Seattle to Spokane", in: app)
         let first = app.buttons["Update \u{201C}Seattle to Spokane\u{201D}"].firstMatch
         reach(first, in: app, "Update")
         first.tap()
-        open("Two days to Spokane", in: app)
+        // Released between the tap and the way back to the form: "Save as a new trip" is not there while a save runs.
+        open("Two days to Spokane", in: app) {
+            XCTAssertTrue(FileManager.default.createFile(atPath: release, contents: nil), "the save may answer now")
+        }
         XCTAssertTrue(app.staticTexts["Saved as \u{201C}Seattle to Spokane\u{201D}."].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Update \u{201C}Two days to Spokane\u{201D}"].firstMatch.exists, "Update is about the trip on screen")
         XCTAssertFalse(first.exists)

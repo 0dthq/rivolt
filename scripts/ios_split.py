@@ -15,7 +15,7 @@ import sys
 TIMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "ci", "ios-times.tsv")
 # Shard -> seconds that job spends on other things than UI tests. "unit" is the job named build-test: it also builds and runs the unit
 # tests. The last one is the catch-all.
-SHARDS = {"unit": 480, "data": 0, "trips": 0, "rest": 0}
+SHARDS = {"unit": 660, "data": 0, "trips": 0, "rest": 0}
 CATCH_ALL = "rest"
 TARGET = "RivoltUITests"
 

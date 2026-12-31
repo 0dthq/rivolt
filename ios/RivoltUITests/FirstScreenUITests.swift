@@ -32,10 +32,11 @@ final class FirstScreenUITests: XCTestCase {
         field.typeText("http://rivolt.example.com")
         let keyboard = app.keyboards.firstMatch
         // The element is there before the keyboard is: only one that covers part of the screen counts.
+        // Ceilings, not waits: on a GitHub Mac one look at the keyboard and the window took over 3 s, and a 5 s limit ran out first (Dec 31).
         let up = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in keyboard.exists && keyboard.frame.minY < app.frame.maxY - 100 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [up], timeout: 5), .completed, "the keyboard is on the screen")
+        XCTAssertEqual(XCTWaiter.wait(for: [up], timeout: 30), .completed, "the keyboard is on the screen")
         let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in field.frame.maxY <= keyboard.frame.minY }, object: nil)
-        let seen = XCTWaiter.wait(for: [above], timeout: 5)
+        let seen = XCTWaiter.wait(for: [above], timeout: 30)
         picture("typed")
         XCTAssertEqual(seen, .completed, "the page moves the field above the keyboard: field \(field.frame), keyboard \(keyboard.frame)")
         app.typeText("\n")
