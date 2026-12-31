@@ -117,6 +117,15 @@ describe("where names go", () => {
     expect(boxesMeet(textBox(10, 50, "80% · Nov 1", "start"), textBox(10, 80, "65% · Nov 1", "start"))).toBe(false);
     expect(textBox(100, 50, "abc", "end").x1).toBe(100);
   });
+  it("a name in the low zone is outlined in the zone's tint, one above it in the card's colour", () => {
+    const day = new Date(2026, 9, 3, 12).getTime();
+    const trend = [{ x: day, y: 90 }, { x: day + 10 * DAY, y: 11 }];
+    const domain: [number, number] = [new Date(2026, 9, 1).getTime(), new Date(2026, 10, 1).getTime()];
+    const { container } = render(<SocTrendChart trend={trend} charges={[]} domain={domain} limit={null} />);
+    const outline = (id: string) => (container.querySelector(`[data-testid='${id}']`) as SVGElement).style.stroke;
+    expect(outline("soc-max")).toBe("var(--color-neutral-900)");
+    expect(outline("soc-min")).toContain("#f43f5e 4.5%");
+  });
   it("the limit's value is on the left axis, in place of a grey one it would lie on, and the caption says what orange is", () => {
     const day = new Date(2026, 9, 3, 12).getTime();
     const trend = [{ x: day, y: 60 }, { x: day + DAY, y: 70 }];

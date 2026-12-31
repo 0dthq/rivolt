@@ -4,7 +4,7 @@ import { axisLabelWidth, CHART_AXIS_PX, fitAxisLabels } from "../lib/chartAxis";
 
 // Battery (SoC) trend for the app, calm, the same chart as the iPhone's: a soft band for each day from
 // its lowest to highest level (smoothed between days), one smooth line over it for where the day ended, only the
-// period's highest and lowest points named inside the plot (outlined in the card's colour, so the line does not run
+// period's highest and lowest points named inside the plot (outlined in the colour behind them, so the line does not run
 // through the words), one faint line for the charge limit with its value on the left axis in the same orange, a tiny
 // tick on the axis for each day it charged and a barely visible tint under 20%. A road trip reads as a deep, wide dip
 // in the band. No bars, strip or legend: one caption says what the marks are.
@@ -18,6 +18,11 @@ export type LimitStep = { x0: number; x1: number; pct: number };
 const SOC_GREEN = "#10b981";
 const SOC_LIMIT = "#f59e0b";
 const LOW_ZONE = 20;
+const LOW_TINT = "#f43f5e";
+const LOW_TINT_OPACITY = 0.045;
+// A name's outline is the colour behind it: the card's, or in the low zone the card's under the tint.
+const CARD = "var(--color-neutral-900)";
+const CARD_LOW = `color-mix(in srgb, ${LOW_TINT} ${LOW_TINT_OPACITY * 100}%, ${CARD})`;
 
 const validLimit = (p: number | null | undefined): p is number => p != null && Number.isFinite(p) && p > 0 && p <= 100;
 
@@ -295,7 +300,7 @@ export function SocTrendChart({
         // Below 260 px (Safari's aA 300 %) the chart is drawn at 260 and scaled down to its column, not cut off.
         className="h-auto max-w-full touch-pan-y"
       >
-        <rect x={PAD.l} y={Y(LOW_ZONE)} width={iw} height={Y(0) - Y(LOW_ZONE)} fill="#f43f5e" opacity={0.045} data-draw="low-zone" />
+        <rect x={PAD.l} y={Y(LOW_ZONE)} width={iw} height={Y(0) - Y(LOW_ZONE)} fill={LOW_TINT} opacity={LOW_TINT_OPACITY} data-draw="low-zone" />
         {[0, 50, 100].map((v) => (
           <g key={v}>
             <line x1={PAD.l} x2={PAD.l + iw} y1={Y(v)} y2={Y(v)} className="text-neutral-800" stroke="currentColor" strokeOpacity={0.5} />
@@ -334,7 +339,7 @@ export function SocTrendChart({
                 {n.dots.map((d, i) => (
                   <circle key={i} cx={d.x} cy={d.y} r={3} fill="currentColor" className="text-neutral-100" />
                 ))}
-                <text x={n.x} y={n.y} textAnchor={n.anchor} className="fill-neutral-100 text-[11px] font-semibold" stroke="var(--color-neutral-900)" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" data-testid={n.id}>
+                <text x={n.x} y={n.y} textAnchor={n.anchor} className="fill-neutral-100 text-[11px] font-semibold" style={{ stroke: n.y - 4 > Y(LOW_ZONE) ? CARD_LOW : CARD }} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" data-testid={n.id}>
                   {n.text}
                 </text>
               </g>
