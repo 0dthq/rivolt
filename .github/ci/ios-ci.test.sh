@@ -7,9 +7,11 @@ mkdir "$work/bin"
 cat > "$work/bin/xcodebuild" <<'F'
 #!/usr/bin/env bash
 case " $* " in *" test-without-building "*) ;; *) exit 0 ;; esac
+args="$*"
 while [ $# -gt 0 ]; do [ "$1" = -resultBundlePath ] && bundle=$2; shift; done
 mkdir -p "$bundle"
-case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; exit 65 ;; esac
+case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; [ ! -e "$FAKE/goes-silent" ] || exec sleep 60; exit 65 ;; esac
+printf '%s\n' "$args" > "$FAKE/again.args"
 cat "$FAKE/again.log" 2>/dev/null
 exit "$(cat "$FAKE/again.rc" 2>/dev/null || echo 0)"
 F
@@ -85,6 +87,31 @@ summary again-summary.json 0 1 "ATests/testOne()" "XCTAssertTrue failed"
 echo 65 > "$dir/again.rc"
 run
 has "ui-tests rc=65"; hasnt "passed on"
+
+# A frozen xcodebuild (run 52896107477): one test passed, the next started, then nothing.
+export IOS_QUIET_START_S=3 IOS_QUIET_S=3 IOS_QUIET_END_S=3 IOS_QUIET_KILL_S=1
+name="a run that goes silent is ended, and what had not passed runs on a fresh simulator"; case_dir silent
+printf '%s\n' "Test Case '-[RivoltUITests.ATests testOne]' started." "Test Case '-[RivoltUITests.ATests testOne]' passed (3.000 seconds)." \
+  "Test Case '-[RivoltUITests.ATests testTwo]' started." > "$dir/first.log"
+touch "$dir/goes-silent"
+test_json "ATests/testTwo()" Passed > "$dir/again-tests.json"
+summary again-summary.json 2 0
+before=$SECONDS
+run
+[ $((SECONDS - before)) -lt 40 ] || { echo "FAIL $name: the silent run was not ended"; fail=1; }
+has "went silent in ATests/testTwo"; has "ui-tests rc=0"; has "stalled: ATests/testTwo"; has "ui-summary rc=0"; hasnt "passed on"
+args=$(cat "$dir/again.args" 2>/dev/null)
+case "$args" in *"-skip-testing:RivoltUITests/ATests/testOne"*) ;; *) echo "FAIL $name: the passed test runs again: $args"; fail=1 ;; esac
+case "$args" in *"-skip-testing:RivoltUITests/ATests/testTwo"*) echo "FAIL $name: the frozen test is skipped"; fail=1 ;; esac
+[ "$(jq -r .totalTestCount "$dir/tmp/summary.json")" = 3 ] || { echo "FAIL $name: the test passed before the silence is not counted"; fail=1; }
+grep -q "Stalled:" "$dir/step" || { echo "FAIL $name: not in the job summary"; fail=1; }
+
+name="a silent run whose second try fails stays red"; case_dir silent-red
+cp "$work/silent/first.log" "$dir/first.log"; touch "$dir/goes-silent"
+summary again-summary.json 1 1 "ATests/testTwo()" "XCTAssertTrue failed"
+echo 65 > "$dir/again.rc"
+run
+has "ui-tests rc=65"; has "stalled: ATests/testTwo"
 
 [ "$fail" = 0 ] && echo "ios-ci.sh: all cases pass"
 exit "$fail"

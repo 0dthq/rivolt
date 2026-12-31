@@ -10,6 +10,8 @@
 # that "crashed while preparing to run tests" or "timed out waiting for AX loaded notification" fails the whole shard before any test ran. The same tests
 # pass in other runs. So the shard's failed tests (at most MAX_AGAIN of them; more is a real break) or, when no test ran at all, the whole
 # shard, run once more on the same simulator erased and booted again, and that run decides. A test rescued this way is named as a flake.
+# A test run that goes silent is ended by scripts/ios_quiet.py; the test it stood in and every test not yet run go on the erased simulator.
+# It costs up to 6 minutes, and the rerun only what is left: inside the step's 65 unless the Mac is the slowest seen, which then ends red.
 # A simulator stall (STALL below: seen Dec 30 with the app's main thread idle) is named as a stall, so it can be counted apart from flaky tests.
 set -uo pipefail
 
@@ -45,7 +47,7 @@ boot() { xcrun simctl bootstatus "$1" -b >/dev/null; }
 # The lines are also kept in $LOG for the summary: a test cut off by its allowance has only that in the result bundle, the reason only here.
 # Returns xcodebuild's own status.
 test_run() {
-  NSUnbufferedIO=YES xcodebuild test-without-building "$@" 2>&1 |
+  NSUnbufferedIO=YES python3 -I scripts/ios_quiet.py "${LOG:-$tmp/ui}.froze" xcodebuild test-without-building "$@" 2>&1 |
     { grep --line-buffered -E -e '^(Test [Ss]uite|Test [Cc]ase|Testing |Restarting after|Failing tests)|^Writing result bundle at path:|error:|exceeded execution time|^\*\* TEST' -e $'^\t' || true; } | tee "${LOG:-/dev/null}"
   return "${PIPESTATUS[0]}"
 }
@@ -82,9 +84,13 @@ ui_tests() {
   echo "phase: simulator not up after the build for $((SECONDS - t)) s"
 
   local rc=0
-  rm -rf "$first" "$again" "$tmp/first.log" "$tmp/again.log"
+  rm -rf "$first" "$again" "$tmp/first.log" "$tmp/again.log" "$tmp/first.log.froze" "$tmp/again.log.froze" "$tmp/froze.txt"
   LOG="$tmp/first.log" test_run "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
   [ "$rc" = 0 ] && return 0
+  if [ -e "$tmp/first.log.froze" ]; then
+    after_silence "$udid" "${common[@]}" "${run[@]}" -resultBundlePath "$again" "$@"
+    return
+  fi
 
   local failed ran n
   failed=$(xcrun xcresulttool get test-results tests --path "$first" --compact 2>/dev/null \
@@ -110,6 +116,33 @@ ui_tests() {
   xcrun simctl erase "$udid" || return "$rc"
   boot "$udid" || return "$rc"
   LOG="$tmp/again.log" test_run "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
+}
+
+# From a run's log: "passed|failed|skipped|started Class/test" for every test case line.
+cases() {
+  sed -nE "s/^Test [Cc]ase '-\[RivoltUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (started|passed|failed|skipped).*/\3 \1\/\2/p" "$1" 2>/dev/null
+}
+# Tests that ended well (passed, or skipped), and those that failed and never passed.
+ended_well() { cases "$1" | awk '$1 == "passed" || $1 == "skipped" {print $2}' | sort -u; }
+only_failed() { comm -23 <(cases "$1" | awk '$1 == "failed" {print $2}' | sort -u) <(ended_well "$1"); }
+# The test that was running when the log stops.
+standing() { cases "$1" | awk '$1 == "started" {t = $2; next} $2 == t {t = ""} END {if (t != "") print t}'; }
+
+# The first run went silent: everything that has not passed runs once more on the erased simulator.
+after_silence() {
+  local udid=$1; shift
+  local stood skip=() id
+  stood=$(standing "$tmp/first.log")
+  echo "${stood:-the test runner (no test running)}" > "$tmp/froze.txt"
+  if [ "$(only_failed "$tmp/first.log" | grep -c .)" -gt "$MAX_AGAIN" ]; then
+    echo "more than $MAX_AGAIN UI tests had failed before the run went silent; not running again"; return 98
+  fi
+  while read -r id; do [ -z "$id" ] || skip+=("-skip-testing:RivoltUITests/$id"); done <<<"$(ended_well "$tmp/first.log")"
+  echo "::warning::the UI test run went silent in $(cat "$tmp/froze.txt"); running it and the tests not yet run on a fresh simulator"
+  xcrun simctl shutdown "$udid" 2>/dev/null || true
+  xcrun simctl erase "$udid" || return 98
+  boot "$udid" || return 98
+  LOG="$tmp/again.log" test_run "$@" ${skip[@]+"${skip[@]}"}
 }
 
 # "Class/test() reason" for every assertion or XCTest error line in the logs.
@@ -149,10 +182,40 @@ retried() {
     | jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Passed" and ([.. | objects | select(.nodeType? == "Repetition" and .result? == "Failed")] | length) > 0) | .nodeIdentifier // .name' || true
 }
 
+# After a silent run the first bundle may be cut short: its count comes from the log, the rest from the second run's bundle.
+silent_summary() {
+  local shard=$1 s2="$tmp/summary-again.json" sum="$tmp/summary.json" froze early
+  froze=$(cat "$tmp/froze.txt")
+  echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+  {
+    echo "### iOS UI tests ($shard)"; echo
+    echo "Stalled: the test run printed nothing and was ended; this test and those not yet run went on a fresh simulator:"
+    echo "- $froze"
+  } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "stalled: $froze"
+  report "$again" "$s2" || exit 1
+  early=$(ended_well "$tmp/first.log" | grep -c .)
+  jq --argjson n "$early" '.passedTests += $n | .totalTestCount += $n' "$s2" > "$sum"
+  if [ "$(jq -r .totalTestCount "$sum")" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
+  # Failed before the silence and passed now: flaky like any other.
+  local rescued
+  rescued=$(comm -12 <(only_failed "$tmp/first.log") <(ended_well "$tmp/again.log") | grep -vxF "$froze")
+  [ -z "$rescued" ] || echo "passed on a fresh simulator: $(paste -sd, - <<<"$rescued")"
+  {
+    jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"
+    if [ -n "$rescued" ]; then echo; echo "Failed, then passed on a fresh simulator (flaky):"; sed 's/^/- /' <<<"$rescued"; fi
+  } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
 ui_summary() {
   local shard=$1 s1="$tmp/summary-first.json" s2="$tmp/summary-again.json" sum="$tmp/summary.json"
   local have1=0 have2=0
   rm -f "$sum" "$tmp/rescued.txt" "$tmp/stalled.txt"
+  if [ -e "$tmp/froze.txt" ]; then
+    echo "the first run went silent in: $(cat "$tmp/froze.txt")"
+    silent_summary "$shard"
+    return
+  fi
   report "$first" "$s1" && have1=1
   if [ -e "$again" ]; then
     echo "-- once more, on a fresh simulator:"
