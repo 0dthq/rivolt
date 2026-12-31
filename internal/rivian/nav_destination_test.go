@@ -382,7 +382,7 @@ func TestNavSentinelNeverLeaks(t *testing.T) {
 func TestNavTripIsNotReachableFromStateTypes(t *testing.T) {
 	banned := map[reflect.Type]bool{
 		reflect.TypeOf(NavTrip{}): true, reflect.TypeOf(NavInfo{}): true, reflect.TypeOf(NavProgress{}): true,
-		reflect.TypeOf(NavFrame{}): true, reflect.TypeOf(&navStore{}): true, reflect.TypeOf(navStore{}): true,
+		reflect.TypeOf(NavFrame{}): true, reflect.TypeOf(NavStop{}): true, reflect.TypeOf(&navStore{}): true, reflect.TypeOf(navStore{}): true,
 	}
 	var walk func(t reflect.Type, path string, seen map[reflect.Type]bool)
 	walk = func(rt reflect.Type, path string, seen map[reflect.Type]bool) {
@@ -544,6 +544,42 @@ func TestNavTripNextStop(t *testing.T) {
 		trip, ok := s.get("v")
 		if !ok || !reflect.DeepEqual(trip.NextStop, tc.want) {
 			t.Fatalf("next %d: got %+v ok=%v, want %+v", tc.next, trip.NextStop, ok, tc.want)
+		}
+	}
+}
+
+// A stop added on the way: the last progress frame counted the old list, so no next stop is named until a new one.
+func TestNavTripNextStopAfterStopsChange(t *testing.T) {
+	s := newNavStore(func() time.Time { return navNow })
+	info := func(names ...string) *NavFrame {
+		return &NavFrame{Info: &NavInfo{Name: "Home", Lat: 40, Lon: -100, Stops: len(names), LegMetres: make([]float64, len(names)), StopNames: names}}
+	}
+	progress := &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: 0, LegMetres: 500, HasLegDist: true}}
+	s.apply("v", info("Cafe", "Home"))
+	s.apply("v", progress)
+	s.apply("v", info("Charger", "Cafe", "Home"))
+	if trip, ok := s.get("v"); !ok || trip.NextStop != nil {
+		t.Fatalf("after the change: ok=%v next %+v", ok, trip.NextStop)
+	}
+	s.apply("v", progress)
+	if trip, _ := s.get("v"); trip.NextStop == nil || trip.NextStop.Name != "Charger" {
+		t.Fatalf("after new progress: next %+v", trip.NextStop)
+	}
+}
+
+// A stop whose name cannot be read is left out; the trip stays.
+func TestDecodeNavInfoUnreadableStopName(t *testing.T) {
+	for _, bad := range []string{"\xff\xfe", strings.Repeat("a", navMaxNameBytes+1), ""} {
+		route := fxStops(fxWaypoint("Via", 40.1, -100.1), fxWaypoint(bad, 40.2, -100.2), fxWaypoint("Home", 40.3, -100.3))
+		info, err := decodeNavInfo(fxTripInfo(append(route, fxLeg(1000), fxLeg(2000), fxLeg(3000))...))
+		if err != nil || !reflect.DeepEqual(info.StopNames, []string{"Via", "", "Home"}) {
+			t.Fatalf("%.8q: err %v info %+v", bad, err, info)
+		}
+		s := newNavStore(func() time.Time { return navNow })
+		s.apply("v", &NavFrame{Info: info})
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: 1, LegMetres: 500, HasLegDist: true}})
+		if trip, ok := s.get("v"); !ok || trip.Name != "Home" || trip.NextStop != nil {
+			t.Fatalf("%.8q: ok=%v trip %+v", bad, ok, trip)
 		}
 	}
 }

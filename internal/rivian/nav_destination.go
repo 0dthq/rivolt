@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"math"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -407,6 +408,8 @@ type navEntry struct {
 	infoAt time.Time
 	prog   *NavProgress
 	progAt time.Time
+	// stopsChanged: the stops were edited after the last progress frame, whose next-stop number and leg distance are of the old list.
+	stopsChanged bool
 }
 
 func newNavStore(now func() time.Time) *navStore {
@@ -458,6 +461,9 @@ func (s *navStore) apply(vehicleID string, f *NavFrame) {
 			e.prog = nil // a progress frame of the old trip must not time the new one
 			s.cleared(NavClearNewTrip)
 		}
+		if e.info.Stops != f.Info.Stops || !slices.Equal(e.info.StopNames, f.Info.StopNames) {
+			e.stopsChanged = true
+		}
 		e.info, e.infoAt = f.Info, s.now()
 	case f.Progress != nil:
 		if e == nil {
@@ -468,7 +474,7 @@ func (s *navStore) apply(vehicleID string, f *NavFrame) {
 			s.cleared(NavClearEnded)
 			return
 		}
-		e.prog, e.progAt = f.Progress, s.now()
+		e.prog, e.progAt, e.stopsChanged = f.Progress, s.now(), false
 	}
 }
 
@@ -494,7 +500,7 @@ func (s *navStore) get(vehicleID string) (NavTrip, bool) {
 		left += e.info.LegMetres[i]
 	}
 	trip := NavTrip{Name: e.info.Name, Lat: e.info.Lat, Lon: e.info.Lon, ETA: e.prog.ETA, MetresLeft: left, HasDist: e.prog.HasLegDist, Route: e.info.Route}
-	if i := e.prog.NextStop; i < e.info.Stops-1 && i < len(e.info.StopNames) && e.info.StopNames[i] != "" {
+	if i := e.prog.NextStop; !e.stopsChanged && i < e.info.Stops-1 && i < len(e.info.StopNames) && e.info.StopNames[i] != "" {
 		trip.NextStop = &NavStop{Name: e.info.StopNames[i], Metres: e.prog.LegMetres, HasDist: e.prog.HasLegDist}
 	}
 	return trip, true
