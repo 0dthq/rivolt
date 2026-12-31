@@ -72,9 +72,9 @@ func TestConsentPageLoadsOnlyTheFont(t *testing.T) {
 	if m := pageAsksOutside.FindString(page); m != "" {
 		t.Errorf("the page has %q", m)
 	}
-	// One look for the whole way: the same style as the first page, whose example truck is only there.
+	// One look for the whole way: the same style as the first page, whose example card is only there.
 	if first := choosePage(t, Deps{}); !strings.Contains(first, `class="now"`) || strings.Contains(page, `class="now"`) {
-		t.Error("the truck card belongs on the first page only")
+		t.Error("the example card belongs on the first page only")
 	} else if glow := "radial-gradient(120% 30rem at 50% -4rem,var(--glow)"; !strings.Contains(first, glow) || !strings.Contains(page, glow) {
 		t.Error("the two pages have different backgrounds")
 	}

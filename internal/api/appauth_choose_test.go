@@ -150,6 +150,10 @@ func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
 		if m := pageAsksOutside.FindString(page); m != "" {
 			t.Errorf("%s: the page has %q", name, m)
 		}
+		// No drawing of a truck: the example card's only picture is the charge ring.
+		if card, _, _ := strings.Cut(page[strings.Index(page, `<div class="now"`):], `<h1>`); strings.Count(card, "<svg") != 1 || !strings.Contains(card, `<div class="ring"><svg`) {
+			t.Errorf("%s: the example card has a picture beside the charge ring", name)
+		}
 	}
 	// The build names the file after this source; renamed, the page would quietly lose the font.
 	if _, err := os.Stat("../../web/src/assets/fonts/geist-latin-wght-normal.woff2"); err != nil {
