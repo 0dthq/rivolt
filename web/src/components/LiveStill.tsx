@@ -64,7 +64,7 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
   const miles = (km: number) => (km > 0 ? `${Math.round(km * 0.6213711922).toLocaleString()} mi` : null);
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
   const wrong = problems(s, vehicle.model);
-  const truck = <LiveTruck model={vehicle.model} state={s} charging={charging != null} small={charging != null} />;
+  const truck = <LiveTruck vehicle={vehicle} state={s} charging={charging != null} small={charging != null} />;
   const battery = (
     <Facts
       title="Battery and cabin"

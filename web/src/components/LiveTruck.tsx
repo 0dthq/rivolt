@@ -1,102 +1,119 @@
-// The Live page's picture of the truck while it stands: the side drawing with the tire pressures under the wheels, and whatever is open
-// marked in yellow and named just above it. "All closed and locked" is one line below; what is open or unlocked is said at the top of the page.
-import type { VehicleState } from "../lib/api";
-import { tireWheels } from "../lib/truckHealth";
-import { CarSketch } from "./CarSketch";
+// The Live page's picture of the truck while it stands: the owner's own side picture from Rivian (left side, nose to the left), with the tire
+// pressures and whatever is open. Where the picture was measured (R1S) the pressures stand under the wheels and open parts are outlined.
+// Without a picture the same figures are plain rows. What is open or unlocked is also said at the top of the page.
+import { useState } from "react";
+import type { Vehicle, VehicleState } from "../lib/api";
+import { tireWheels, type TirePos } from "../lib/truckHealth";
+import { pickSideImage, useIsLight } from "../lib/vehicleImage";
+import { Card } from "./ui";
 import { closureLine, ClosureNote, DOORS } from "./LiveFacts";
 
-// An area of the drawing (400 x 160, nose to the right) as a polygon.
-type Area = { door: string; points: string; x: number };
-const rect = (door: string, x1: number, y1: number, x2: number, y2: number): Area => ({ door, points: `${x1},${y1} ${x2},${y1} ${x2},${y2} ${x1},${y2}`, x: (x1 + x2) / 2 });
-
-type Shape = {
-  wheels: [number, number]; // rear and front hub
-  doors: { front: Area; rear: Area };
-  windows: { front: Area; rear: Area };
-  frunk: Area;
-  liftgate?: Area;
-  tailgate?: Area;
-  tonneau?: Area;
-};
+// All coordinates are pixels of Rivian's 1080x708 side picture.
+type Box = { x: number; y: number; w: number; h: number };
+type Part = "front-door" | "rear-door" | "front-window" | "rear-window" | "frunk" | "liftgate" | "tailgate" | "tonneau";
+type Shape = { crop: Box; wheels?: { front: number; rear: number }; port?: [number, number]; parts: Partial<Record<Part, string>> };
 
 const R1S_SHAPE: Shape = {
-  wheels: [108, 301.6],
-  doors: { front: rect("door", 207, 65, 267, 122), rear: rect("door", 143, 65, 204, 122) },
-  windows: { front: { door: "window", points: "207,36 255,36 279,62 207,62", x: 236 }, rear: rect("window", 136, 36, 204, 62) },
-  // Its name stands right of the charging bolt, which ends at 312.
-  frunk: { door: "frunk", points: "289,66 356,72 361,85 289,80", x: 335 },
-  liftgate: rect("liftgate", 39, 32, 55, 80),
-  tailgate: rect("tailgate", 39, 82, 55, 114),
+  crop: { x: 80, y: 180, w: 910, h: 355 },
+  wheels: { front: 246, rear: 789 },
+  port: [137, 368],
+  parts: {
+    "front-door": "350,298 548,298 545,422 350,422",
+    "rear-door": "550,298 743,298 745,348 718,372 698,422 549,422",
+    "front-window": "414,262 466,222 540,222 532,293 420,295",
+    "rear-window": "571,221 725,221 722,291 571,293",
+    frunk: "112,322 172,303 300,292 344,297 338,308 180,317 118,332",
+    liftgate: "920,213 949,216 969,305 937,306",
+    tailgate: "937,322 969,325 973,385 938,396",
+  },
 };
+// A model whose picture was not measured: a wider crop, no outlines, and nothing placed by where its wheels might be.
+const OTHER_SHAPE: Shape = { crop: { x: 60, y: 150, w: 960, h: 410 }, parts: {} };
 
-const R1T_SHAPE: Shape = {
-  wheels: [95.2, 312.8],
-  doors: { front: rect("door", 218, 65, 278, 122), rear: rect("door", 147, 65, 215, 122) },
-  windows: { front: { door: "window", points: "218,36 266,36 292,62 218,62", x: 248 }, rear: rect("window", 150, 36, 215, 62) },
-  frunk: { door: "frunk", points: "302,67 369,72 373,85 302,81", x: 338 },
-  tailgate: rect("tailgate", 26, 66, 42, 114),
-  tonneau: rect("tonneau", 30, 58, 141, 68),
-};
+// A character of the 12px name is about 17 units wide on a phone, where the picture is smallest; a row of names is 48 high.
+const CHAR = 17;
+const ROW = 48;
+const GAP = 20;
 
-// Where a part's name stands (drawing units, y grows down): over the roof, or over the hood or bed for the parts that sit low. A character of the
-// 12-unit label is about 6.5 units wide.
-const NAME_HIGH = 8;
-const NAME_LOW = 46;
-const NAME_HEADROOM = 24;
-const CHAR = 6.5;
-
-// Names of one height, centred over their part where there is room and pushed apart where there is not, so no two overlap.
-export function placeNames<T extends { name: string; x: number }>(items: T[]): (T & { at: number })[] {
-  const half = (s: string) => (s.length * CHAR) / 2;
-  const out = [...items].sort((a, b) => a.x - b.x).map((m) => ({ ...m, at: m.x }));
-  let edge = 0;
-  for (const m of out) {
-    m.at = Math.max(m.at, edge + half(m.name));
-    edge = m.at + half(m.name) + 8;
-  }
-  edge = 400;
-  for (let i = out.length - 1; i >= 0; i--) {
-    out[i].at = Math.min(out[i].at, edge - half(out[i].name));
-    edge = out[i].at - half(out[i].name) - 8;
-  }
-  return out;
-}
-
-// The drawing shows the truck's right side. With only left-side doors or windows open it is turned round, so the marked one is the open one.
-export function showsLeftSide(marks: { name: string }[]): boolean {
-  const names = marks.map((m) => m.name.toLowerCase());
-  return names.some((n) => n.includes(" left ")) && !names.some((n) => n.includes(" right ") || n.startsWith("both "));
-}
+export type Mark = { key: Part; name: string };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// What to mark: one entry per area of the drawing, with the name written over it. A side-on drawing shows a left and a right door in the
-// same place, so the name says which.
-export function openMarks(s: VehicleState, model: string): { key: string; areas: Area[]; name: string; x: number }[] {
-  const shape = model === "R1T" ? R1T_SHAPE : R1S_SHAPE;
+// What is open, one entry per part. The picture shows the left side, so the name says which side.
+export function openMarks(s: VehicleState, model: string): Mark[] {
   const known = (name: string) => !s.closures_unreported?.includes(name);
-  const out: { key: string; areas: Area[]; name: string; x: number }[] = [];
+  const out: Mark[] = [];
   const openDoorNames = known("doors") && !s.doors_closed ? DOORS.filter(([bit]) => ((s.closures_open ?? 0) & bit) !== 0).map(([, name]) => name) : [];
-  for (const row of ["rear", "front"] as const) {
-    for (const [kind, areas] of [["door", shape.doors], ["window", shape.windows]] as const) {
+  for (const row of ["front", "rear"] as const) {
+    for (const kind of ["door", "window"] as const) {
       const sides = (["left", "right"] as const).filter((side) =>
         kind === "door" ? openDoorNames.includes(`${row} ${side}`) : s[`window_${row}_${side}_closed`] === "open",
       );
       if (sides.length === 0) continue;
-      const which = sides.length === 2 ? `Both ${row} ${kind}s` : `${cap(row)} ${sides[0]} ${kind}`;
-      out.push({ key: `${row}-${kind}`, areas: [areas[row]], name: which, x: areas[row].x });
+      out.push({ key: `${row}-${kind}`, name: sides.length === 2 ? `Both ${row} ${kind}s` : `${cap(row)} ${sides[0]} ${kind}` });
     }
   }
-  const simple: [string, Area | undefined, boolean][] = [
-    ["frunk", shape.frunk, s.frunk_closed],
-    ["liftgate", shape.liftgate, s.liftgate_closed],
-    ["tailgate", shape.tailgate, s.tailgate_closed],
-    ["tonneau", shape.tonneau, s.tonneau_closed],
+  const r1t = model === "R1T";
+  const simple: [Part, boolean, boolean][] = [
+    ["frunk", true, s.frunk_closed],
+    ["liftgate", !r1t, s.liftgate_closed],
+    ["tailgate", true, s.tailgate_closed],
+    ["tonneau", r1t, s.tonneau_closed],
   ];
-  for (const [name, area, closed] of simple) {
-    if (area && known(name) && !closed) out.push({ key: name, areas: [area], name: cap(name), x: area.x });
+  for (const [name, has, closed] of simple) {
+    if (has && known(name) && !closed) out.push({ key: name, name: cap(name) });
   }
-  return out.sort((a, b) => a.x - b.x);
+  return out;
+}
+
+const points = (poly: string) => poly.split(" ").map((p) => p.split(",").map(Number) as [number, number]);
+const middle = (poly: string) => {
+  const xs = points(poly).map((p) => p[0]);
+  return (Math.min(...xs) + Math.max(...xs)) / 2;
+};
+
+// Names in rows above the picture: each centred over its part where there is room, pushed aside where there is not, and on a new row when the
+// line is full.
+export function placeNames<T extends { name: string; x: number }>(items: T[], box: { x: number; w: number }): (T & { at: number; row: number })[] {
+  const half = (s: string) => (s.length * CHAR) / 2;
+  const rows: T[][] = [];
+  let used = 0;
+  for (const item of [...items].sort((a, b) => a.x - b.x)) {
+    const need = item.name.length * CHAR + GAP;
+    if (rows.length === 0 || used + need > box.w + GAP) {
+      rows.push([]);
+      used = 0;
+    }
+    rows[rows.length - 1].push(item);
+    used += need;
+  }
+  return rows.flatMap((items, row) => {
+    const out = items.map((m) => ({ ...m, at: m.x, row }));
+    let edge = box.x;
+    for (const m of out) {
+      m.at = Math.max(m.at, edge + half(m.name));
+      edge = m.at + half(m.name) + GAP;
+    }
+    edge = box.x + box.w;
+    for (let i = out.length - 1; i >= 0; i--) {
+      out[i].at = Math.min(out[i].at, edge - half(out[i].name));
+      edge = out[i].at - half(out[i].name) - GAP;
+    }
+    return out;
+  });
+}
+
+// A door and a window of one row share one name: "Front left door, window", or the window in full when it is on another side.
+function named(marks: Mark[]): { name: string; keys: Part[] }[] {
+  const rowOf = (key: string) => key.replace(/-(door|window)$/, "");
+  const side = (name: string) => name.replace(/ (door|window)s?$/, "");
+  return marks.flatMap((m) => {
+    const other = marks.find((o) => o.key !== m.key && rowOf(o.key) === rowOf(m.key));
+    if (other && m.key.endsWith("-window")) return [];
+    if (!other) return [{ name: m.name, keys: [m.key] }];
+    const name = side(other.name) === side(m.name) ? `${m.name}, window` : `${m.name}, ${other.name.toLowerCase()}`;
+    return [{ name, keys: [m.key, other.key] }];
+  });
 }
 
 // Short of "All closed and locked" (the truck left something unreported), say only what it did report.
@@ -109,79 +126,128 @@ function knownShut(s: VehicleState, model: string): string | null {
   return parts.join(" · ") || null;
 }
 
-export function LiveTruck({ model, state: s, charging, small = false }: { model: string; state: VehicleState; charging: boolean; small?: boolean }) {
-  const r1t = model === "R1T";
-  const shape = r1t ? R1T_SHAPE : R1S_SHAPE;
+const TIRE_ROWS = ["front", "rear"] as const;
+
+export function LiveTruck({ vehicle, state: s, charging, small = false }: { vehicle: Vehicle; state: VehicleState; charging: boolean; small?: boolean }) {
+  const model = vehicle.model;
+  const light = useIsLight();
+  const [broken, setBroken] = useState("");
+  const url = pickSideImage(vehicle.images, light);
   const marks = openMarks(s, model);
   const line = closureLine(s, model);
   const allShut = line === "All closed and locked";
-  const shut = line || marks.length > 0 ? null : knownShut(s, model);
+  // "Unlocked" is said at the top of the page; what is shut is still worth saying under the truck.
+  const shut = (line && line !== "Unlocked") || marks.length > 0 ? null : knownShut(s, model);
   const wheels = (tireWheels(s) ?? []).filter((w) => w.psi != null);
   if (!allShut && !shut && marks.length === 0 && wheels.length === 0) return null;
-  const left = showsLeftSide(marks);
-  const flip = (x: number) => (left ? 400 - x : x);
-  const at = (x: number) => ({ left: `${x / 4}%` });
-  // A door and a window of one row share one name, over the door: "Front left door, window", or the window in full when it is on another side.
-  const rowOf = (key: string) => key.replace(/-(door|window)$/, "");
-  const spots = marks.flatMap((m) => {
-    const other = marks.find((o) => o.key !== m.key && rowOf(o.key) === rowOf(m.key));
-    if (other && m.key.endsWith("-window")) return [];
-    const side = (name: string) => name.replace(/ (door|window)s?$/, "");
-    const name = !other ? m.name : side(other.name) === side(m.name) ? `${m.name}, window` : `${m.name}, ${other.name.toLowerCase()}`;
-    const areas = [...m.areas, ...(other?.areas ?? [])];
-    const top = Math.min(...areas.flatMap((a) => a.points.split(" ").map((pt) => Number(pt.split(",")[1]))));
-    // The hood and the bed lie low, so their names stand just over them; everything else is named over the roof.
-    const low = m.key === "frunk" || m.key === "tailgate" || m.key === "tonneau";
-    return [{ x: flip(m.x), name, top, height: low ? NAME_LOW : NAME_HIGH }];
+
+  const pressures = (row: (typeof TIRE_ROWS)[number]) => wheels.filter((w) => w.pos.startsWith(row[0])).sort((a, b) => a.pos.localeCompare(b.pos));
+  const psi = (pos: TirePos, value: number, warn: boolean) => (
+    <span key={pos} className={`mx-1 ${warn ? "text-amber-300" : ""}`}>
+      <span className="text-xs font-normal text-neutral-500">{pos.endsWith("l") ? "L" : "R"} </span>
+      {Math.round(value)}
+    </span>
+  );
+  const closures = allShut ? <ClosureNote state={s} model={model} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>;
+
+  const tireRows = (
+    <dl className="space-y-2 text-sm">
+      {TIRE_ROWS.map((row) => {
+        const pair = pressures(row);
+        return (
+          pair.length > 0 && (
+            <div key={row} className="flex items-baseline justify-between gap-3">
+              <dt className="text-neutral-400">{cap(row)} tires, psi</dt>
+              <dd className="font-medium tabular-nums text-neutral-100">{pair.map((w) => psi(w.pos, w.psi as number, w.low || w.rivianLow))}</dd>
+            </div>
+          )
+        );
+      })}
+    </dl>
+  );
+
+  if (!url || broken === url) {
+    return (
+      <Card title="Tires and doors">
+        <div data-testid="live-truck-rows">
+          {tireRows}
+          <dl className="mt-2 space-y-2 text-sm empty:hidden">
+            {named(marks).map((m) => (
+              <div key={m.name} data-testid="live-open-row" className="flex items-baseline justify-between gap-3">
+                <dt className="text-neutral-400">{m.name}</dt>
+                <dd className="font-medium text-amber-300">Open</dd>
+              </div>
+            ))}
+          </dl>
+          {closures && <div className="mt-3">{closures}</div>}
+        </div>
+      </Card>
+    );
+  }
+
+  const shape = model === "R1S" ? R1S_SHAPE : OTHER_SHAPE;
+  const { crop } = shape;
+  const spots = named(marks).map((m, i) => {
+    const polys = m.keys.flatMap((k) => shape.parts[k] ?? []);
+    const top = polys.length > 0 ? Math.min(...polys.flatMap((p) => points(p).map((xy) => xy[1]))) : null;
+    return { name: m.name, top, x: polys.length > 0 ? middle(polys[0]) : crop.x + (crop.w * (i + 1)) / (marks.length + 1) };
   });
-  const names = [NAME_HIGH, NAME_LOW].flatMap((y) => placeNames(spots.filter((o) => o.height === y)));
+  const names = placeNames(spots, crop);
+  const head = names.length > 0 ? (Math.max(...names.map((n) => n.row)) + 1) * ROW + 6 : 0;
+  const view = { x: crop.x, y: crop.y - head, w: crop.w, h: crop.h + head };
+  const left = (x: number) => ((x - view.x) / view.w) * 100;
+  const top = (y: number) => ((y - view.y) / view.h) * 100;
   return (
-    <div data-testid="live-truck-view" className={`mx-auto w-full ${small ? "max-w-[340px]" : "max-w-[520px]"}`}>
-      {/* Room above the drawing for the names, only when there is something to name. 24 of the drawing's 400 units. */}
-      <div className={`relative ${marks.length > 0 ? "pt-[6%]" : ""}`}>
-        <CarSketch model={model} charging={charging} className={`!max-w-none ${left ? "-scale-x-100 [&>span]:-scale-x-100" : ""}`} />
-        {marks.length > 0 && (
-          <svg viewBox={`0 -${NAME_HEADROOM} 400 ${160 + NAME_HEADROOM}`} className="absolute inset-0 h-full w-full overflow-visible">
-            <g aria-hidden="true" transform={left ? "matrix(-1 0 0 1 400 0)" : undefined} data-testid={left ? "live-left-side" : undefined}>
-              {marks.flatMap((m) => m.areas.map((a) => <polygon key={m.key} data-testid={`live-open-${m.key}`} points={a.points} className="fill-amber-400/60 stroke-amber-300" strokeWidth="1.5" strokeLinejoin="round" />))}
+    <div data-testid="live-truck-view" className={`mx-auto w-full ${small ? "max-w-[420px]" : "max-w-[640px]"}`}>
+      <div className="relative w-full overflow-hidden" style={{ aspectRatio: `${view.w} / ${view.h}` }}>
+        <img
+          data-testid="live-truck-picture"
+          src={url}
+          alt=""
+          onError={() => setBroken(url)}
+          className="absolute max-w-none"
+          style={{ width: `${(1080 / view.w) * 100}%`, left: `${(-view.x / view.w) * 100}%`, top: `${(-view.y / view.h) * 100}%` }}
+        />
+        <svg aria-hidden="true" viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} className="absolute inset-0 h-full w-full">
+          {marks.flatMap((m) =>
+            shape.parts[m.key] ? [<polygon key={m.key} data-testid={`live-open-${m.key}`} points={shape.parts[m.key]} className="fill-amber-400/40 stroke-amber-400" strokeWidth="4" strokeLinejoin="round" />] : [],
+          )}
+          {names.map((n) =>
+            n.top == null ? null : <line key={n.name} x1={n.at} y1={view.y + (n.row + 1) * ROW - 6} x2={n.x} y2={n.top} className="stroke-amber-400" strokeWidth="2.5" />,
+          )}
+          {charging && shape.port && (
+            <g data-testid="live-charge-port" transform={`translate(${shape.port[0]} ${shape.port[1]})`}>
+              <circle r="17" className="fill-emerald-500" />
+              <path d="M3 -12 L-8 3 H-1 L-3 12 L8 -3 H1 Z" fill="#06080C" />
             </g>
-            <g data-testid="live-open-names">
-              {names.map((n) => (
-                <g key={n.name}>
-                  <line aria-hidden="true" x1={n.at} y1={n.height + 4} x2={n.x} y2={n.top} className="stroke-amber-300" strokeWidth="1" />
-                  <text x={n.at} y={n.height} textAnchor="middle" fontSize="12" className="fill-amber-300 font-medium">
-                    {n.name}
-                  </text>
-                </g>
-              ))}
-            </g>
-          </svg>
+          )}
+        </svg>
+        {names.length > 0 && (
+          <div data-testid="live-open-names">
+            {names.map((n) => (
+              <span key={n.name} className="absolute -translate-x-1/2 whitespace-nowrap text-xs font-medium text-amber-300" style={{ left: `${left(n.at)}%`, top: `${top(view.y + n.row * ROW)}%` }}>
+                {n.name}
+              </span>
+            ))}
+          </div>
         )}
       </div>
-      {wheels.length > 0 && (
+      {wheels.length > 0 && !shape.wheels && <div data-testid="live-tires">{tireRows}</div>}
+      {wheels.length > 0 && shape.wheels && (
         <div data-testid="live-tires" className="relative h-9">
-          {(["rear", "front"] as const).map((row, i) => {
-            const pair = wheels.filter((w) => w.pos.startsWith(row[0])).sort((a, b) => a.pos.localeCompare(b.pos));
+          {TIRE_ROWS.map((row) => {
+            const pair = pressures(row);
             if (pair.length === 0) return null;
             return (
-              <div key={row} style={at(flip(shape.wheels[i]))} className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-center">
+              <div key={row} style={{ left: `${left(shape.wheels![row])}%` }} className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-center">
                 <p className="text-[11px] text-neutral-500">{cap(row)} tires, psi</p>
-                <p className="text-sm font-medium tabular-nums text-neutral-100">
-                  {pair.map((w) => (
-                    <span key={w.pos} className={`mx-1 ${w.low || w.rivianLow ? "text-amber-300" : ""}`}>
-                      <span className="text-xs font-normal text-neutral-500">{w.pos.endsWith("l") ? "L" : "R"} </span>
-                      {Math.round(w.psi as number)}
-                    </span>
-                  ))}
-                </p>
+                <p className="text-sm font-medium tabular-nums text-neutral-100">{pair.map((w) => psi(w.pos, w.psi as number, w.low || w.rivianLow))}</p>
               </div>
             );
           })}
         </div>
       )}
-      <div className="mt-2 text-center">
-        {allShut ? <ClosureNote state={s} model={model} /> : shut && <p data-testid="live-closures" className="text-sm text-neutral-300">{shut}</p>}
-      </div>
+      <div className="mt-2 text-center">{closures}</div>
     </div>
   );
 }

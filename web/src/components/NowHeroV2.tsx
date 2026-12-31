@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArcGauge } from "./ArcGauge";
 import { PlugPicture } from "./PlugPicture";
-import { CarSketch } from "./CarSketch";
 import { useColdRange } from "./AmbientTempLine";
 import { pickImageForNow, useIsLight, type PlacedImage } from "../lib/vehicleImage";
 import { useAmbientTemp } from "../lib/ambientTemp";
@@ -76,7 +75,6 @@ export default function NowHeroV2({
   telemetryLink,
   critical,
   images,
-  model,
   stateSlot,
   nowMs = 0,
   asleepTodayS = null,
@@ -105,9 +103,8 @@ export default function NowHeroV2({
   footer: React.ReactNode;
   telemetryLink: boolean;
   critical: boolean;
-  // The vehicle's Rivian images; without any the line-art sketch of the model shows instead.
+  // The vehicle's Rivian images; without one, or when it fails to load, the card has no picture.
   images?: PlacedImage[];
-  model?: string | null;
   // Design "now_slot": the state's figures in place of the picture (null keeps the picture).
   stateSlot?: React.ReactNode;
   nowMs?: number;
@@ -167,7 +164,7 @@ export default function NowHeroV2({
       ? `Full charge today ${fullCharge} ${distanceUnit}`
       : null;
   const carUrl = pickImageForNow(images, view.kind, light);
-  // A Rivian image that fails to load (moved or blocked) gives way to the drawn truck instead of a broken picture.
+  // A Rivian image that fails to load (moved or blocked) leaves the card without a picture instead of a broken one.
   const [failedUrl, setFailedUrl] = useState("");
   const [info, setInfo] = useState(false);
   const chipEl = (
@@ -206,7 +203,7 @@ export default function NowHeroV2({
       </button>
     );
   const picture =
-    stateSlot ? null : carUrl && carUrl !== failedUrl ? (
+    !stateSlot && carUrl && carUrl !== failedUrl ? (
       view.kind === "plugged" || view.kind === "charging" ? (
         <PlugPicture kw={view.powerKw} className="w-full">
           <img data-testid="now-car" src={carUrl} alt="" loading="lazy" onError={() => setFailedUrl(carUrl)} className="max-h-32 w-full object-contain object-left min-[900px]:max-h-60 min-[900px]:object-center" />
@@ -214,9 +211,7 @@ export default function NowHeroV2({
       ) : (
         <img data-testid="now-car" src={carUrl} alt="" loading="lazy" onError={() => setFailedUrl(carUrl)} className="max-h-32 w-full object-contain object-left min-[900px]:max-h-60 min-[900px]:object-center" />
       )
-    ) : (
-      <CarSketch model={model} charging={charging} className="min-[900px]:mx-auto min-[900px]:max-w-[440px]" />
-    );
+    ) : null;
   if (soft) {
     const driving = view.kind === "driving";
     const live = !offline && !view.stale;

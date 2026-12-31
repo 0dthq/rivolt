@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
 
 // The Now hero shows the vehicle's Rivian image: three-quarter when parked (a charge shows the charging card instead), the design
-// that matches the theme. Without images, or when one fails to load, the sketch of the model shows. Image URLs here are made up and served by the test.
+// that matches the theme. Without images, or when one fails to load, the card has no picture, no drawing and no gap. Image URLs here are made up and served by the test.
 const names = ["front", "in-use", "overhead", "rear", "side-charging", "side-rear", "side", "three-quarter"];
 const images = names.flatMap((placement) =>
   ["dark", "light"].map((design) => ({ vehicle_id: VEHICLE_ID, url: `https://img.example/${placement}-${design}.png`, placement, design, size: "large", resolution: "xxhdpi" })),
@@ -28,7 +28,6 @@ test("@webkit parked: the three-quarter image in the dark design, beside the gau
   await open(page, {});
   const car = page.getByTestId("now-car");
   await expect(car).toHaveAttribute("src", "https://img.example/three-quarter-dark.png");
-  await expect(page.locator("[data-now-v2] svg[viewBox='0 0 240 104']")).toHaveCount(0);
 });
 
 test("light theme picks the light design", async ({ page }) => {
@@ -36,7 +35,7 @@ test("light theme picks the light design", async ({ page }) => {
   await expect(page.getByTestId("now-car")).toHaveAttribute("src", "https://img.example/three-quarter-light.png");
 });
 
-test("charging with no power reading shows the charging card, not the picture or the sketch", async ({ page }) => {
+test("charging with no power reading shows the charging card, not the picture", async ({ page }) => {
   await open(page, { scenario: "charging" });
   await expect(page.getByTestId("now-pill")).toHaveText("Starting to charge…");
   await expect(page.getByTestId("now-charge-power")).toHaveCount(0);
@@ -45,27 +44,30 @@ test("charging with no power reading shows the charging card, not the picture or
   await expect(hero).not.toContainText("when done");
   await expect(hero).not.toContainText("mi/h");
   await expect(page.getByTestId("now-car")).toHaveCount(0);
-  await expect(page.getByTestId("now-car-sketch")).toHaveCount(0);
 });
 
-test("no images: no broken picture, the sketch of the model shows (R1T, R1S, anything else is R1S), in both themes", async ({ page }) => {
-  await open(page, { withImages: false });
+// The card without a picture: nothing stands in for it, the state's lines follow each other at the card's usual spacing, and the rest is there.
+async function expectNoPicture(page: Page) {
+  const hero = page.locator("[data-now-v2]");
+  await expect(page.getByTestId("now-live-link")).toBeVisible();
+  await expect(hero).toContainText("range");
+  await expect(page.getByTestId("now-month")).toBeVisible();
   await expect(page.getByTestId("now-car")).toHaveCount(0);
-  const sketch = page.getByTestId("now-car-sketch");
-  await expect(sketch).toHaveAttribute("data-model", "R1S");
-  await expect(sketch.getByRole("img", { name: "Rivian R1S" })).toBeVisible();
-  for (const [model, want] of [["R1T", "R1T"], ["R2", "R1S"]] as const) {
-    await open(page, { withImages: false, model });
-    await expect(page.getByTestId("now-car-sketch")).toHaveAttribute("data-model", want);
-  }
-  // The body colour comes from --car-body and differs between the themes.
-  const body = async () => page.getByTestId("now-car-sketch").locator("path[fill*='car-body']").first().evaluate((e) => getComputedStyle(e).fill);
-  const dark = await body();
-  await open(page, { withImages: false, theme: "light" });
-  expect(await body()).not.toBe(dark);
+  await expect(hero.locator("img")).toHaveCount(0);
+  await expect(hero.getByRole("img", { name: /Rivian/ })).toHaveCount(0);
+  // No empty box where the picture was: every block of the lower half has a height.
+  const heights = await hero.locator("div.space-y-4").first().evaluate((e) => [...e.children].map((c) => c.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(0);
+  expect(Math.min(...heights)).toBeGreaterThan(0);
+}
+
+test("@webkit no images: no picture, no drawing, no gap, everything else there", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await open(page, { withImages: false });
+  await expectNoPicture(page);
 });
 
-test("an image that 404s gives way to the sketch on Now, and is dropped on Live; a good one shows on both", async ({ page }) => {
+test("an image that 404s is dropped from Now and from Live; a good one shows on both", async ({ page }) => {
   const FULL = { ...JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "ios", "RivoltTests", "Fixtures", "state_full.json"), "utf8")), ...vehicleState("parked"), latitude: 0, longitude: 0 };
   await open(page, {});
   await page.route(`**/api/state/${VEHICLE_ID}`, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(FULL) }));
@@ -75,8 +77,7 @@ test("an image that 404s gives way to the sketch on Now, and is dropped on Live;
   await page.reload();
   await expect(page.getByRole("img", { name: "Sample R1S" })).toHaveCount(0);
   await page.goto("/");
-  await expect(page.getByTestId("now-car")).toHaveCount(0);
-  await expect(page.getByTestId("now-car-sketch")).toBeVisible();
+  await expectNoPicture(page);
 });
 
 test("the Live pill has its own row: the image starts at least 8 px below it", async ({ page }) => {
