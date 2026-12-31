@@ -23,8 +23,10 @@ const R1S_SHAPE: Shape = {
   wheels: [108, 301.6],
   doors: { front: rect("door", 207, 65, 267, 122), rear: rect("door", 143, 65, 204, 122) },
   windows: { front: { door: "window", points: "207,36 255,36 279,62 207,62", x: 236 }, rear: rect("window", 136, 36, 204, 62) },
-  frunk: { door: "frunk", points: "289,66 356,72 361,85 289,80", x: 325 },
-  liftgate: rect("liftgate", 39, 32, 55, 114),
+  // Its name stands right of the charging bolt, which ends at 312.
+  frunk: { door: "frunk", points: "289,66 356,72 361,85 289,80", x: 335 },
+  liftgate: rect("liftgate", 39, 32, 55, 80),
+  tailgate: rect("tailgate", 39, 82, 55, 114),
 };
 
 const R1T_SHAPE: Shape = {
@@ -100,7 +102,7 @@ export function openMarks(s: VehicleState, model: string): { key: string; areas:
 // Short of "All closed and locked" (the truck left something unreported), say only what it did report.
 function knownShut(s: VehicleState, model: string): string | null {
   const known = (name: string) => !s.closures_unreported?.includes(name);
-  const names = ["doors", "frunk", ...(model === "R1T" ? ["tailgate", "tonneau"] : ["liftgate"])].filter(known);
+  const names = ["doors", "frunk", ...(model === "R1T" ? ["tailgate", "tonneau"] : ["liftgate", "tailgate"])].filter(known);
   const windows = [s.window_front_left_closed, s.window_front_right_closed, s.window_rear_left_closed, s.window_rear_right_closed];
   if (windows.every((w) => w === "closed")) names.push("windows");
   const parts = [names.length > 0 ? `${cap(names.join(", "))} closed` : "", known("locked") && s.locked ? "Locked" : ""].filter(Boolean);
@@ -111,7 +113,7 @@ export function LiveTruck({ model, state: s, charging, small = false }: { model:
   const r1t = model === "R1T";
   const shape = r1t ? R1T_SHAPE : R1S_SHAPE;
   const marks = openMarks(s, model);
-  const line = closureLine(s);
+  const line = closureLine(s, model);
   const allShut = line === "All closed and locked";
   const shut = line || marks.length > 0 ? null : knownShut(s, model);
   const wheels = (tireWheels(s) ?? []).filter((w) => w.psi != null);
