@@ -68,6 +68,8 @@ for (const width of [393, 1280]) {
         // Settings is drawn, so the planner is gone; Back brings up a new one, with the typed trip still in it.
         await expect(page.locator("[data-plan-form]")).toHaveCount(0);
         await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+        // The planner keeps the trip in its cleanup, which runs a moment after Settings is drawn: gone Back before that, there is nothing to bring up.
+        await page.waitForFunction(() => sessionStorage.getItem("rivolt.plannerKept") !== null);
         await page.goBack();
         await expect(page.locator("[data-plan-form]")).toBeVisible();
         await expect(page.getByRole("group", { name: "From" })).toContainText(/Home|Pasadena/); // the sample start is named Home
