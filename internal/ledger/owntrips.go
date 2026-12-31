@@ -238,7 +238,7 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 			}
 		}
 		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: x.trip(i, evs, in.Config), Own: &info,
-			Directions: ownDirections(evs, in.Config.Home, info), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
+			Directions: ownDirections(evs, x.byVeh[o.VehicleID], in.Config.Home, info), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
 		if w.Days == nil {
 			w.Days = []TripDay{}
 		}
@@ -275,15 +275,73 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 	return WholeTrip{}, false
 }
 
-// ownDirections are the way there and back, told only for a set that is one whole outing: it begins at home and nothing in it is missing or left out.
-// One that doesn't end at home is read like a trip still under way.
-func ownDirections(evs []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
-	ds := outingDrives(evs)
-	if len(ds) == 0 || info.Gaps || info.MissingDrives > 0 || !isHomePoint(ds[0].StartLat, ds[0].StartLon, home) {
+// ownDirections are the way there and back, told only for a set that begins at home with no picked drive gone. With something left out it is told
+// only when leaving it out can't have changed anything (stayed), and then it is read from every drive from the first picked to the last. One that
+// doesn't end at home is read like a trip still under way.
+func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
+	picked := outingDrives(evs)
+	if len(picked) == 0 || info.MissingDrives > 0 || !isHomePoint(picked[0].StartLat, picked[0].StartLon, home) {
 		return map[string]string{}
 	}
-	last := ds[len(ds)-1]
-	return directionsOf(evs, home, !isHomePoint(last.EndLat, last.EndLon, home))
+	span := evs
+	if info.Gaps {
+		var ok bool
+		if span, ok = stayed(picked, history, home); !ok {
+			return map[string]string{}
+		}
+	}
+	last := picked[len(picked)-1]
+	dirs := directionsOf(span, home, !isHomePoint(last.EndLat, last.EndLon, home))
+	out := map[string]string{}
+	for _, d := range picked {
+		if w, ok := dirs[d.ID]; ok {
+			out[d.ID] = w
+		}
+	}
+	return out
+}
+
+// stayed is everything from the first picked drive to the last, and whether what was left out of it can't turn a way around: every position is
+// known, each drive starts where the one before ended (no hole in the history), each picked drive starts where the picked one before it ended,
+// the truck didn't come home before the last, and what was left out didn't go past the furthest picked point and away from it.
+func stayed(picked []*Drive, history []tripEvent, home *LatLon) ([]tripEvent, bool) {
+	first, last := picked[0], picked[len(picked)-1]
+	mine := map[string]bool{}
+	var far LatLon
+	best := 0.0
+	for i, d := range picked {
+		a, b := pointOf(d.StartLat, d.StartLon), pointOf(d.EndLat, d.EndLon)
+		if a == nil || b == nil || i > 0 && !within(d.StartLat, d.StartLon, *pointOf(picked[i-1].EndLat, picked[i-1].EndLon), HomeRadiusKM) {
+			return nil, false
+		}
+		mine[d.ID] = true
+		if km, ok := kmFrom(d.EndLat, d.EndLon, home); ok && km > best {
+			best, far = km, *b
+		}
+	}
+	var span []tripEvent
+	var prev *Drive
+	for _, e := range history {
+		d := e.drive
+		if d == nil || prev == nil && d.ID != first.ID {
+			continue
+		}
+		at := pointOf(d.EndLat, d.EndLon)
+		if at == nil || prev != nil && !within(d.StartLat, d.StartLon, *pointOf(prev.EndLat, prev.EndLon), HomeRadiusKM) {
+			return nil, false
+		}
+		span, prev = append(span, e), d
+		if d.ID == last.ID {
+			return span, true
+		}
+		if isHomePoint(d.EndLat, d.EndLon, home) {
+			return nil, false
+		}
+		if km, _ := kmFrom(d.EndLat, d.EndLon, home); !mine[d.ID] && km > best && !within(d.EndLat, d.EndLon, far, wholeTripFarKM) {
+			return nil, false
+		}
+	}
+	return nil, false
 }
 
 // OwnTripOf is the own trip that has any of an automatic trip's activities: while it exists, that one is listed instead.

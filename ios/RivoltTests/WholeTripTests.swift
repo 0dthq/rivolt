@@ -38,6 +38,13 @@ final class WholeTripTests: XCTestCase {
         XCTAssertEqual(t.days, try trip().days)
     }
 
+    @MainActor
+    func testTheLegendNamesNoWayWhenNoneIsKnown() {
+        let drive = { (way: TripWay) in ActivityMapModel.Drive(id: way.rawValue, startedAt: Date(), points: [], way: way) }
+        XCTAssertEqual(ActivityMapModel.legendWays([drive(.local), drive(.local)]), [])
+        XCTAssertEqual(ActivityMapModel.legendWays([drive(.out)]), [.out])
+    }
+
     func testDatesFollowThePhonesZoneAndADaysLabelNeverShifts() throws {
         let t = try trip().trip
         XCTAssertEqual(WholeTripLogic.dates(t, calendar: utc), "Jun 12 to Jun 15")
