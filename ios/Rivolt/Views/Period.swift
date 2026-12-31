@@ -191,14 +191,17 @@ struct Period: Equatable, Hashable {
         return out
     }
 
-    /// The axis labels the charts share, as the web's `axisDayIndices`: every day up to a week, the 1st, 11th, 21st and the last day up to
-    /// a month, and four evenly spaced days beyond.
-    func axisDays(calendar: Calendar) -> [Date] {
-        let all = allDays(calendar: calendar)
-        guard let last = all.last else { return [] }
+    /// The axis labels the charts share, as the web's `axisDayIndices`: every day up to a week; the 1st, 11th and 21st up to a month, and the
+    /// last day when it is far enough from them; four evenly spaced days beyond. Two labels closer than that print over each other.
+    func axisDays(calendar: Calendar) -> [Date] { Self.axisDays(of: allDays(calendar: calendar), calendar: calendar) }
+
+    static func axisDays(of all: [Date], calendar: Calendar) -> [Date] {
+        guard !all.isEmpty else { return [] }
         if all.count <= 8 { return all }
-        if all.count <= 32 { return all.filter { [1, 11, 21].contains(calendar.component(.day, from: $0)) } + [last] }
-        return (0..<4).map { all[min(all.count - 1, $0 * (all.count - 1) / 3)] }
+        if all.count > 32 { return (0..<4).map { all[$0 * (all.count - 1) / 3] } }
+        var out = all.indices.filter { [1, 11, 21].contains(calendar.component(.day, from: all[$0])) }
+        if out.last.map({ all.count - 1 - $0 >= 4 }) ?? true { out.append(all.count - 1) }
+        return out.map { all[$0] }
     }
 
     // MARK: Remembering the choice

@@ -91,6 +91,20 @@ final class PeriodTests: XCTestCase {
         XCTAssertEqual(Period(kind: .day, containing: now, calendar: cal).days(now: now, calendar: cal), [d(2026, 10, 25)])
     }
 
+    /// Truck's sleep chart printed "Oct 31" over "Nov 1"; a range ending on a 2nd or a 22nd did the same on Now.
+    func testTwoAxisLabelsAreNeverNextToEachOther() {
+        func gaps(_ p: Period) -> [Int] {
+            let marks = p.axisDays(calendar: cal)
+            return zip(marks, marks.dropFirst()).map { cal.dateComponents([.day], from: $0, to: $1).day! }
+        }
+        for length in 9...120 {
+            for last in [d(2026, 10, 31), d(2026, 11, 1), d(2026, 11, 2), d(2026, 11, 22)] {
+                let p = Period.custom(from: cal.date(byAdding: .day, value: 1 - length, to: last)!, to: last, calendar: cal)
+                XCTAssertGreaterThanOrEqual(gaps(p).min() ?? 99, 3, "\(length) days to \(last)")
+            }
+        }
+    }
+
     func testTheChoiceIsRememberedAsKindAndOffsetSoTodayStaysToday() throws {
         let yesterday = Period(kind: .day, containing: now, calendar: cal).shifted(by: -1, calendar: cal)
         let saved = yesterday.stored(now: now, calendar: cal)
