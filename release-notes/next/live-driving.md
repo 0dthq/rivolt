@@ -1,1 +1,1 @@
-- Live now has its own page in every mode: the map and the drive figures while driving, the charge in detail while charging, and, while parked, your truck drawn with its tire pressures and anything open.
+- Live on the web is a new page. Driving shows the map and the drive's figures, charging shows the session in detail, and parked shows your truck with its tire pressures and anything open.
