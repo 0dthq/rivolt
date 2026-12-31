@@ -38,7 +38,8 @@ func (m *linkMail) send(_ context.Context, to, link string) error {
 
 // Email signup requests under the signup cap are approved at once and mailed
 // a link; over the cap they wait for an admin; an address with an account or
-// over its daily limit gets the same answer and no mail; the cap is checked
+// over its daily limit gets the same answer and no link (the mail to an
+// address with an account: account_exists_mail_test.go); the cap is checked
 // again when an automatic link is used, and an admin's link is exempt.
 func TestSignupRequestAutoApprove(t *testing.T) {
 	ctx, pool := openGateDB(t)

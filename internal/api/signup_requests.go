@@ -421,9 +421,13 @@ type autoApprove struct {
 	// userExists reports whether an account already uses the email.
 	userExists func(ctx context.Context, email string) (bool, error)
 	// send mails the signup link (the Cloudflare email client in production).
-	send    func(ctx context.Context, to, link string) error
-	baseURL string
-	now     func() time.Time
+	send func(ctx context.Context, to, link string) error
+	// tellExisting mails an address that has an account already the way back in (accountExistsMail); existingSent counts those mails per
+	// address, across the pods. nil: no such mail.
+	tellExisting func(ctx context.Context, to, from string) error
+	existingSent *failLimiter
+	baseURL      string
+	now          func() time.Time
 	// wg, when set, counts in-flight background sends (tests wait on it).
 	wg *sync.WaitGroup
 	// metrics, when set, counts the mails sent.
@@ -443,13 +447,19 @@ const (
 // the address already has an account or was throttled.
 func (a *autoApprove) try(w http.ResponseWriter, r *http.Request, store *signuprequests.Store, logger *slog.Logger, reqEmail, message, from string) bool {
 	ctx := r.Context()
+	exists, err := a.userExists(ctx, reqEmail)
+	exists = err == nil && exists
+	if exists {
+		a.mailExisting(ctx, logger, reqEmail, from)
+	}
 	ok, err := a.capOK(ctx)
 	if err != nil || !ok {
+		// Also for an address with an account: a new one's second request is answered differently here, so both must go the same way.
 		return false // over the cap (or unknown): the request waits for an admin
 	}
 	reply := func() { writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "auto_approved": true}) }
-	if exists, err := a.userExists(ctx, reqEmail); err == nil && exists {
-		reply() // already registered: nothing to send, same answer
+	if exists {
+		reply() // already registered: no link, same answer
 		return true
 	}
 	now := time.Now()
@@ -489,8 +499,7 @@ func (a *autoApprove) try(w http.ResponseWriter, r *http.Request, store *signupr
 		token = *row.SignupToken
 	}
 	// Reply first and mail in the background, so how long the answer takes
-	// does not depend on whether a mail was sent (an address with an account
-	// answers without one). The send gets its own bounded context: the
+	// does not depend on whether, or which, mail was sent. The send gets its own bounded context: the
 	// request's ends with the reply.
 	to, link := row.Email, signupLink(a.baseURL, token, from)
 	if a.wg != nil {

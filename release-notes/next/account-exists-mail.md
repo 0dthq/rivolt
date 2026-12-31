@@ -1,0 +1,1 @@
+- If you ask for a sign-up link with an email that already has an account, you now get an email that says so and how to sign in.

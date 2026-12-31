@@ -2388,7 +2388,11 @@ func newAutoApprove(d Deps) *autoApprove {
 		send: func(ctx context.Context, to, link string) error {
 			return sendApprovalEmail(ctx, d.Email, to, link)
 		},
-		baseURL: d.BaseURL,
-		metrics: d.Metrics,
+		tellExisting: func(ctx context.Context, to, from string) error {
+			return d.Email.Send(ctx, accountExistsMail(d.BaseURL, to, from, existingSignInWay(ctx, d.Kratos, to)))
+		},
+		existingSent: newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(d.Redis, d.RedisPrefix, "account-exists-mail", d.FailLimiterKey, d.failLimiterFallback()),
+		baseURL:      d.BaseURL,
+		metrics:      d.Metrics,
 	}
 }
