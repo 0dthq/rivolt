@@ -105,3 +105,21 @@ func TestOwnTrip_ToldDirectionsAreTheWholeSets(t *testing.T) {
 		t.Fatalf("only %d sets told anything", told)
 	}
 }
+
+// Moving the truck at home, or a short errand, before leaving or after coming back isn't coming home from the trip.
+func TestOwnTrip_MovesNearHomeKeepTheWays(t *testing.T) {
+	h, a, b := latHome, latHome+1.5, latHome+2.5
+	for name, near := range map[string]float64{"moved at home": h + 0.0005, "short errand": h + 0.05} {
+		wantWays(t, name+" before leaving", []float64{h, near, h, a, b, b + 0.005, b, a, h}, []string{"d1", "d2", "d3", "d4", "d7", "d8"}, "",
+			map[string]string{"d1": "out", "d2": "out", "d3": "out", "d4": "out", "d7": "back", "d8": "back"})
+		wantWays(t, name+" after coming back", []float64{h, a, b, b + 0.005, b, a, h, near, h}, []string{"d1", "d2", "d5", "d6", "d7", "d8"}, "",
+			map[string]string{"d1": "out", "d2": "out", "d5": "back", "d6": "back", "d7": "back", "d8": "back"})
+	}
+}
+
+// A set that never gets 25 km from home has no there and back, so nothing calls its drive home "While there".
+func TestOwnTrip_NeverFarFromHomeTellsNoDirections(t *testing.T) {
+	h, near := latHome, latHome+0.1
+	wantWays(t, "complete", []float64{h, near, h}, []string{"d1", "d2"}, "", map[string]string{})
+	wantWays(t, "one left out", []float64{h, near, near + 0.005, near, h}, []string{"d1", "d4"}, "", map[string]string{})
+}

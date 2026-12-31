@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -275,12 +276,19 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 	return WholeTrip{}, false
 }
 
-// ownDirections are the way there and back, told only for a set that begins at home with no picked drive gone. With something left out it is told
+// ownDirections are the way there and back, told only for a set that begins at home with no picked drive gone and gets farther than
+// wholeTripFarKM from it: nearer than that there is no there to be at. With something left out it is told
 // only when leaving it out can't have changed anything (stayed), and then it is read from every drive from the first picked to the last. One that
 // doesn't end at home is read like a trip still under way.
 func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
 	picked := outingDrives(evs)
 	if len(picked) == 0 || info.MissingDrives > 0 || !isHomePoint(picked[0].StartLat, picked[0].StartLon, home) {
+		return map[string]string{}
+	}
+	if !slices.ContainsFunc(picked, func(d *Drive) bool {
+		km, ok := kmFrom(d.EndLat, d.EndLon, home)
+		return ok && km > wholeTripFarKM
+	}) {
 		return map[string]string{}
 	}
 	span := evs
@@ -303,7 +311,7 @@ func ownDirections(evs, history []tripEvent, home *LatLon, info OwnTripInfo) map
 
 // stayed is everything from the first picked drive to the last, and whether what was left out of it can't turn a way around: every position is
 // known, each drive starts where the one before ended (no hole in the history), each picked drive starts where the picked one before it ended,
-// the truck didn't come home before the last, and what was left out didn't go past the furthest picked point and away from it.
+// the truck didn't come home from far away and go far again (moving it at or near home isn't that), and what was left out didn't go past the furthest picked point and away from it.
 func stayed(picked []*Drive, history []tripEvent, home *LatLon) ([]tripEvent, bool) {
 	first, last := picked[0], picked[len(picked)-1]
 	mine := map[string]bool{}
@@ -321,6 +329,7 @@ func stayed(picked []*Drive, history []tripEvent, home *LatLon) ([]tripEvent, bo
 	}
 	var span []tripEvent
 	var prev *Drive
+	gone, back := false, false
 	for _, e := range history {
 		d := e.drive
 		if d == nil || prev == nil && d.ID != first.ID {
@@ -331,13 +340,18 @@ func stayed(picked []*Drive, history []tripEvent, home *LatLon) ([]tripEvent, bo
 			return nil, false
 		}
 		span, prev = append(span, e), d
+		km, _ := kmFrom(d.EndLat, d.EndLon, home)
+		if km > wholeTripFarKM {
+			if back {
+				return nil, false
+			}
+			gone = true
+		}
+		back = back || gone && isHomePoint(d.EndLat, d.EndLon, home)
 		if d.ID == last.ID {
 			return span, true
 		}
-		if isHomePoint(d.EndLat, d.EndLon, home) {
-			return nil, false
-		}
-		if km, _ := kmFrom(d.EndLat, d.EndLon, home); !mine[d.ID] && km > best && !within(d.EndLat, d.EndLon, far, wholeTripFarKM) {
+		if !mine[d.ID] && km > best && !within(d.EndLat, d.EndLon, far, wholeTripFarKM) {
 			return nil, false
 		}
 	}
