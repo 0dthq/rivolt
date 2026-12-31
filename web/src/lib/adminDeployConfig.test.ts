@@ -65,6 +65,45 @@ describe("settingRows", () => {
     const changes = view([old("ingest"), old("api"), now("ingest"), now("api")], [E("cloud", "api")]).releases[0].changes;
     expect(changes.map((c) => [c.name, c.parts.join(", ")])).toEqual([["RIVOLT_RADAR", "lab"]]);
   });
+  it("leaves a dev build out of what releases changed, unless it is the one started last", () => {
+    const at = (version: string, day: number, extra: DeployVar[]) => part("api", extra, { pod: `api-${version}`, version, running: false, started_at: `2026-12-0${day}T00:00:00Z` });
+    const radar = V("RIVOLT_RADAR", "1");
+    const listed = (reports: DeployReport[]) => view(reports, []).releases.map((r) => [r.version, r.changes.map((c) => c.name).join()]);
+    const released = [at("1.5.49", 1, []), at("1.5.50-dev.2+sha-abc1234", 2, [radar]), at("1.5.50", 3, [radar])];
+    expect(listed(released)).toEqual([["1.5.50", "RIVOLT_RADAR"]]);
+    expect(listed(released.slice(0, 2))).toEqual([["1.5.50-dev.2+sha-abc1234", "RIVOLT_RADAR"]]);
+  });
+  it("lists a setting changed between two starts of one version, once, apart from what the version changed", () => {
+    const at = (pod: string, version: string, day: number, extra: DeployVar[]) => part("api", extra, { pod, version, running: false, started_at: `2026-12-0${day}T12:00:00Z` });
+    const radar = V("RIVOLT_RADAR", "1");
+    const reports = [at("a", "1.5.49", 1, []), at("b", "1.5.50", 2, []), at("c", "1.5.50", 3, [radar]), at("d", "1.5.50", 4, [radar]), at("e", "1.5.51", 5, [radar])];
+    expect(view(reports, []).releases.map((r) => [r.version, r.again ?? false, r.since.slice(8, 10), r.changes.map((c) => c.name).join()])).toEqual([
+      ["1.5.51", false, "05", ""],
+      ["1.5.50", true, "03", "RIVOLT_RADAR"],
+      ["1.5.50", false, "02", ""],
+    ]);
+  });
+  const start = (pod: string, role: string, version: string, day: number, extra: DeployVar[] = []) =>
+    part(role, extra, { pod, version, running: false, started_at: `2026-12-0${day}T12:00:00Z` });
+  const radar = [V("RIVOLT_RADAR", "1")];
+  it("counts a part once however many of its pods restarted", () => {
+    const reports = [
+      start("a1", "api", "1.5.50", 1), start("a2", "api", "1.5.50", 2), { ...start("j1", "jobs", "1.5.50", 1), running: true },
+      start("a3", "api", "1.5.50", 3, radar), { ...start("a4", "api", "1.5.50", 3, radar), running: true },
+    ];
+    expect(view(reports, [E("cloud", "api")]).releases.flatMap((r) => r.changes.map((c) => c.parts.join()))).toEqual(["lab api"]);
+  });
+  it("says since when only from the builds it compares, and never past what is kept", () => {
+    const devs = [start("a", "api", "1.5.50-dev.1", 1), start("b", "api", "1.5.50-dev.2", 2, radar), start("c", "api", "1.5.50-dev.3", 3, radar)];
+    expect(view(devs, []).from?.slice(8, 10)).toBe("03");
+    const longAgo = [part("api", [], { pod: "old", started_at: "2026-01-01T00:00:00Z" })];
+    const kept = Date.parse(view(longAgo, []).from!);
+    expect(Date.now() - kept).toBeLessThanOrEqual(30 * 86_400_000 + 60_000);
+  });
+  it("compares a release with what ran before it, not with a later roll back", () => {
+    const reports = [start("a", "api", "1.5.50", 1), start("b", "api", "1.5.51", 2), start("c", "api", "1.5.50", 3, radar)];
+    expect(view(reports, []).releases.filter((r) => r.version === "1.5.51").flatMap((r) => r.changes)).toEqual([]);
+  });
   it("does not call a Secret's setting unset on the standby, which Git does not render", () => {
     const row = find(rows(reports(), expected()), "RIVOLT_KEK");
     expect(say(row)).toEqual([["secret, set", "", ""]]);
