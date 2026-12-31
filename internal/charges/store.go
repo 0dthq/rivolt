@@ -531,6 +531,15 @@ var ErrRangeTooLarge = errors.New("window holds more rows than one answer carrie
 
 var maxRangeRows = 9000
 
+// MaxListRows is the most rows one list answer carries; a read may ask for one more to learn whether older ones were left out.
+const MaxListRows = 20000
+
+// ListWindow returns at most limit charges that started in [from, to) (either may be nil), newest first: one truck's, or every
+// truck's for an empty id.
+func (s *Store) ListWindow(ctx context.Context, rivianVehicleID string, from, to *time.Time, limit int) ([]Charge, error) {
+	return s.listWindow(ctx, limit, rivianVehicleID, from, to)
+}
+
 // ListRange returns the user's listed charges that started in [from, to), newest first, from every truck. A window with more
 // than maxRangeRows returns ErrRangeTooLarge rather than a partial list.
 func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, error) {
@@ -548,8 +557,8 @@ func (s *Store) ListRange(ctx context.Context, from, to time.Time) ([]Charge, er
 func (s *Store) listWindow(ctx context.Context, limit int, rivianVehicleID string, from, to *time.Time) ([]Charge, error) {
 	if limit <= 0 {
 		limit = 50
-	} else if limit > 10000 {
-		limit = 10000
+	} else if limit > MaxListRows+1 {
+		limit = MaxListRows + 1
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.external_id, v.rivian_vehicle_id,
@@ -1697,8 +1706,8 @@ const MaxChartRows = 5000
 
 // ListChartPoints returns the user's charges that started in [since, until), oldest
 // first, narrowed to ChartCharge; the same rows the list shows (at least a minute).
-// rivianVehicleID "" means every truck; at most MaxChartRows, the newest if more.
-func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, rivianVehicleID string) ([]ChartCharge, error) {
+// rivianVehicleID "" means every truck; at most max, the newest if more (cut then says so).
+func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, rivianVehicleID string, max int) (points []ChartCharge, cut bool, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.started_at, c.ended_at, COALESCE(c.start_soc_pct,0), COALESCE(c.end_soc_pct,0), c.charge_limit_pct
 		FROM charges c
@@ -1708,28 +1717,33 @@ func (s *Store) ListChartPoints(ctx context.Context, since, until time.Time, riv
 		  AND c.started_at >= $2 AND c.started_at < $3
 		  AND ($4 = '' OR v.rivian_vehicle_id = $4)
 		ORDER BY c.started_at DESC
-		LIMIT $5`, s.userID, since, until, rivianVehicleID, MaxChartRows)
+		LIMIT $5`, s.userID, since, until, rivianVehicleID, max+1)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 	var out []ChartCharge
+	read := 0
 	for rows.Next() {
+		if read++; read > max {
+			cut = true
+			break
+		}
 		var c ChartCharge
 		var limit sql.NullFloat64
 		if err := rows.Scan(&c.StartedAt, &c.EndedAt, &c.StartSoCPct, &c.EndSoCPct, &limit); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		c.ChargeLimitPct = floatFromNull(limit)
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
-	return out, nil
+	return out, cut, nil
 }
 
 // LocationRecorded is the location override "where the truck was" (the charge's own lat/lon).

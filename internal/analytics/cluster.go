@@ -144,26 +144,7 @@ func ClusterCharges(points []ChargePoint, p Params) []Cluster {
 		geo = append(geo, pt)
 	}
 
-	// Standard DBSCAN over the slow-located pool. labels[i]==0 means
-	// unassigned, >0 is a cluster id, -1 is noise.
-	n := len(geo)
-	labels := make([]int, n)
-	visited := make([]bool, n)
-	cid := 0
-	for i := 0; i < n; i++ {
-		if visited[i] {
-			continue
-		}
-		visited[i] = true
-		neigh := regionQuery(geo, i, p.EpsilonMeters)
-		if len(neigh) < p.MinPoints {
-			labels[i] = -1
-			continue
-		}
-		cid++
-		labels[i] = cid
-		expandCluster(geo, labels, visited, neigh, cid, p.EpsilonMeters, p.MinPoints)
-	}
+	labels := dbscan(geo, p.EpsilonMeters, p.MinPoints)
 
 	// Group DBSCAN output. Noise points become singleton clusters so
 	// they still render on the map but never win the Home label below.
@@ -235,47 +216,141 @@ func ClusterCharges(points []ChargePoint, p Params) []Cluster {
 	return clusters
 }
 
-// expandCluster is the inner loop of DBSCAN: walk the transitive
-// closure of ε-reachable neighbours and attach them to cluster cid.
-func expandCluster(
-	geo []ChargePoint,
-	labels []int,
-	visited []bool,
-	seeds []int,
-	cid int,
-	eps float64,
-	minPts int,
-) {
-	queue := append([]int{}, seeds...)
-	for len(queue) > 0 {
-		j := queue[0]
-		queue = queue[1:]
-		if !visited[j] {
-			visited[j] = true
-			neigh := regionQuery(geo, j, eps)
-			if len(neigh) >= minPts {
-				queue = append(queue, neigh...)
-			}
+// dbscan labels each point with its cluster (1, 2, ... in the order of each cluster's first core point) or -1 for noise:
+// the textbook result, found without comparing every point with every other. An account's charges are mostly at one
+// place, where that is hundreds of millions of distances and gigabytes of neighbour lists.
+//
+// Points are filed in cubes (on the sphere, in metres) small enough that two in one cube are within eps of each other,
+// so a neighbour is at most two cubes away. A cube with minPts points is all core points; core points in one cube are
+// one cluster; two cubes join on the first pair within eps.
+func dbscan(geo []ChargePoint, eps float64, minPts int) []int {
+	side := eps * 0.999 / math.Sqrt(3)
+	const R = 6371000.0
+	cellOf := make([]cell, len(geo))
+	cells := map[cell][]int{}
+	var order []cell // cubes in the order first seen, so a run is repeatable
+	for i, pt := range geo {
+		lat, lon := pt.Lat*math.Pi/180, pt.Lon*math.Pi/180
+		c := cell{
+			int32(math.Floor(R * math.Cos(lat) * math.Cos(lon) / side)),
+			int32(math.Floor(R * math.Cos(lat) * math.Sin(lon) / side)),
+			int32(math.Floor(R * math.Sin(lat) / side)),
 		}
-		if labels[j] <= 0 {
-			labels[j] = cid
+		cellOf[i] = c
+		if _, ok := cells[c]; !ok {
+			order = append(order, c)
 		}
+		cells[c] = append(cells[c], i)
 	}
-}
+	near := func(i, j int) bool {
+		return haversineMeters(geo[i].Lat, geo[i].Lon, geo[j].Lat, geo[j].Lon) <= eps
+	}
 
-// regionQuery returns indices within eps metres of geo[i]. O(n²) but
-// fine for our corpus (hundreds of charges, not millions).
-func regionQuery(geo []ChargePoint, i int, eps float64) []int {
-	out := []int{i}
-	for j := range geo {
-		if j == i {
+	core := make([]bool, len(geo))
+	for i := range geo {
+		if len(cells[cellOf[i]]) >= minPts {
+			core[i] = true
 			continue
 		}
-		if haversineMeters(geo[i].Lat, geo[i].Lon, geo[j].Lat, geo[j].Lon) <= eps {
-			out = append(out, j)
+		n := 1 // itself
+		cellOf[i].around(func(c cell) bool {
+			for _, j := range cells[c] {
+				if j != i && near(i, j) {
+					n++
+				}
+				if n >= minPts {
+					return false
+				}
+			}
+			return true
+		})
+		core[i] = n >= minPts
+	}
+
+	cores := map[cell][]int{}
+	parent := map[cell]cell{}
+	for _, c := range order {
+		for _, i := range cells[c] {
+			if core[i] {
+				cores[c] = append(cores[c], i)
+				parent[c] = c
+			}
 		}
 	}
-	return out
+	find := func(c cell) cell {
+		for parent[c] != c {
+			parent[c] = parent[parent[c]]
+			c = parent[c]
+		}
+		return c
+	}
+	touch := func(a, b []int) bool {
+		for _, i := range a {
+			for _, j := range b {
+				if near(i, j) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, a := range order {
+		if len(cores[a]) == 0 {
+			continue
+		}
+		a.around(func(b cell) bool {
+			if len(cores[b]) > 0 {
+				if ra, rb := find(a), find(b); ra != rb && touch(cores[a], cores[b]) {
+					parent[ra] = rb
+				}
+			}
+			return true
+		})
+	}
+
+	labels := make([]int, len(geo))
+	ids := map[cell]int{}
+	for i := range geo {
+		if core[i] {
+			r := find(cellOf[i])
+			if ids[r] == 0 {
+				ids[r] = len(ids) + 1
+			}
+			labels[i] = ids[r]
+		}
+	}
+	// A point that is not core joins the earliest cluster with a core point within reach, else it is noise.
+	for i := range geo {
+		if core[i] {
+			continue
+		}
+		best := -1
+		cellOf[i].around(func(c cell) bool {
+			for _, j := range cores[c] {
+				if id := labels[j]; (best < 0 || id < best) && near(i, j) {
+					best = id
+				}
+			}
+			return true
+		})
+		labels[i] = best
+	}
+	return labels
+}
+
+type cell struct{ x, y, z int32 }
+
+// around calls f for every cube within two of c, c included, until f returns false.
+func (c cell) around(f func(cell) bool) {
+	for x := c.x - 2; x <= c.x+2; x++ {
+		for y := c.y - 2; y <= c.y+2; y++ {
+			for z := c.z - 2; z <= c.z+2; z++ {
+				if !f(cell{x, y, z}) {
+					return
+				}
+			}
+		}
+	}
 }
 
 func build(geo []ChargePoint, idxs []int) Cluster {

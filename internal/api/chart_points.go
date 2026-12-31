@@ -9,8 +9,8 @@ import (
 	"github.com/apohor/rivolt/internal/histwin"
 )
 
-// maxChartWindow is the widest span one /api/chart-points answer covers. It stays short while app versions that freeze
-// drawing years of days are in use.
+// maxChartWindow is the widest span one /api/chart-points answer covers for an app build from before full history
+// (Deps.AppFullHistoryMinBuild): such a build freezes drawing years of days.
 const maxChartWindow = 400 * 24 * time.Hour
 
 // maxPeriodWindow is the widest span of the routes that answer rows or sums: far past any truck's history, so "All time" (the
@@ -66,19 +66,25 @@ func windowWithin(w http.ResponseWriter, r *http.Request, widest time.Duration, 
 	return since, until, vehicleID, true
 }
 
-func handleChartPoints(ds *drives.Store, cs *charges.Store) http.HandlerFunc {
+func handleChartPoints(ds *drives.Store, cs *charges.Store, fullFrom int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		since, until, vehicleID, ok := chartWindow(w, r)
+		window, maxDrives, maxCharges := chartWindow, drives.MaxChartRows, charges.MaxChartRows
+		if appBuildAtLeast(r, fullFrom) {
+			window, maxDrives, maxCharges = periodWindow, drives.MaxListRows, charges.MaxListRows
+		}
+		since, until, vehicleID, ok := window(w, r)
 		if !ok {
 			return
 		}
 		out := struct {
 			Drives  []drives.ChartDrive   `json:"drives"`
 			Charges []charges.ChartCharge `json:"charges"`
+			// OlderLeftOut: the window holds more than one answer carries, and its oldest rows are not here.
+			OlderLeftOut bool `json:"older_left_out,omitempty"`
 		}{Drives: []drives.ChartDrive{}, Charges: []charges.ChartCharge{}}
 		if ds != nil {
-			rows, err := ds.ListChartPoints(r.Context(), since, until, vehicleID)
+			rows, cut, err := ds.ListChartPoints(r.Context(), since, until, vehicleID, maxDrives)
 			if err != nil {
 				http.Error(w, "could not read drives", http.StatusInternalServerError)
 				return
@@ -86,9 +92,10 @@ func handleChartPoints(ds *drives.Store, cs *charges.Store) http.HandlerFunc {
 			if rows != nil {
 				out.Drives = rows
 			}
+			out.OlderLeftOut = cut
 		}
 		if cs != nil {
-			rows, err := cs.ListChartPoints(r.Context(), since, until, vehicleID)
+			rows, cut, err := cs.ListChartPoints(r.Context(), since, until, vehicleID, maxCharges)
 			if err != nil {
 				http.Error(w, "could not read charges", http.StatusInternalServerError)
 				return
@@ -96,6 +103,7 @@ func handleChartPoints(ds *drives.Store, cs *charges.Store) http.HandlerFunc {
 			if rows != nil {
 				out.Charges = rows
 			}
+			out.OlderLeftOut = out.OlderLeftOut || cut
 		}
 		writeJSON(w, http.StatusOK, out)
 	}

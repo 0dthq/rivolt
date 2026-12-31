@@ -31,12 +31,13 @@ func handleCharges(store *charges.Store, settingsStore *settings.Store, billed f
 		if !ok {
 			return
 		}
-		var out []charges.Charge
-		var err error
-		if vehicleID != "" {
-			out, err = store.ListRecentForVehicle(r.Context(), vehicleID, limit)
-		} else {
-			out, err = store.ListRecent(r.Context(), limit)
+		before, ok := listBefore(w, r)
+		if !ok {
+			return
+		}
+		out, err := store.ListWindow(r.Context(), vehicleID, nil, before, limit)
+		if err == nil {
+			noteOlder(w, len(out), limit, func() time.Time { return out[len(out)-1].StartedAt })
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

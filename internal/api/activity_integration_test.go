@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestActivity(t *testing.T) {
 	get := func(uid uuid.UUID, q string) (int, activityResponse, string) {
 		req := httptest.NewRequest(http.MethodGet, "/api/activity"+q, nil).WithContext(auth.WithUser(ctx, uid))
 		w := httptest.NewRecorder()
-		handleActivity(df.For(uid), cf.For(uid), sf.For(uid), nil)(w, req)
+		handleActivity(df.For(uid), cf.For(uid), sf.For(uid), nil, 0)(w, req)
 		var out activityResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out, w.Body.String()
@@ -155,6 +156,99 @@ func TestActivity(t *testing.T) {
 	}
 }
 
+// Six years of history, 6,000 drives: a period early in it shows its own drives, however many came after them.
+func TestActivityOldPeriodAfterManyDrives(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "act-many")
+	ds := drives.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	start := time.Date(2021, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := ds.Upsert(ctx, drives.Drive{ID: "many-0", VehicleID: "many-rv", StartedAt: start, EndedAt: start.Add(20 * time.Minute), DistanceMi: 5, Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	// 5,999 more, one every 8h45m, to the start of 2027. None returns to where it started, so none merge.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source)
+		SELECT user_id, vehicle_id, 'many-' || g, started_at + g * interval '525 minutes', ended_at + g * interval '525 minutes', 5, source
+		FROM drives, generate_series(1, 5999) g WHERE user_id = $1 AND external_id = 'many-0'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	// Build 200 is the first with full history here.
+	call := func(build, since, until string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=many-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
+		req.Header.Set(appBuildHeader, build)
+		w := httptest.NewRecorder()
+		handleActivity(ds, nil, settings.NewFactory(pool).For(uid), nil, 200)(w, req)
+		return w
+	}
+	get := func(since, until string) activityResponse {
+		t.Helper()
+		began := time.Now()
+		w := call("200", since, until)
+		var out activityResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s..%s: %d %s", since, until, w.Code, w.Body.String())
+		}
+		t.Logf("%s..%s: %d drives, %d bytes, %v", since, until, len(out.Drives), w.Body.Len(), time.Since(began))
+		return out
+	}
+	if n := len(get("2021-03-01T00:00:00Z", "2021-04-01T00:00:00Z").Drives); n < 80 {
+		t.Errorf("March 2021: %d drives, want the month's 85", n)
+	}
+	// The app's "All time": 1 January 2020 to tomorrow.
+	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 6000 || out.OlderLeftOut {
+		t.Errorf("All time: %d drives (cut %v), want all 6000", len(out.Drives), out.OlderLeftOut)
+	}
+
+	// A build before it keeps its limit on All time.
+	if w := call("199", "2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); w.Code != http.StatusBadRequest {
+		t.Errorf("an older build, All time: %d, want 400", w.Code)
+	}
+
+	// The website's list: the newest page, then the older ones from where the answer says.
+	ids, before, pages := map[string]bool{}, "", 0
+	for {
+		q := "/api/drives?limit=5000&slim=1"
+		if before != "" {
+			q += "&before=" + url.QueryEscape(before)
+		}
+		req := httptest.NewRequest(http.MethodGet, q, nil).WithContext(auth.WithUser(ctx, uid))
+		w := httptest.NewRecorder()
+		handleDrives(ds, nil, settings.NewFactory(pool).For(uid))(w, req)
+		var rows []struct{ ID string }
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &rows) != nil {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+		for _, r := range rows {
+			ids[r.ID] = true
+		}
+		pages++
+		if before = w.Header().Get("X-Older-Before"); before == "" || pages > 3 {
+			break
+		}
+	}
+	if len(ids) != 6000 || pages != 2 {
+		t.Errorf("pages: %d drives in %d pages, want 6000 in 2", len(ids), pages)
+	}
+
+	// Past what one answer carries, it says so.
+	was, oldWas := activityMaxRows, activityOldMaxRows
+	activityMaxRows, activityOldMaxRows = 100, 50
+	t.Cleanup(func() { activityMaxRows, activityOldMaxRows = was, oldWas })
+	var month activityResponse
+	if w := call("199", "2021-03-01T00:00:00Z", "2021-04-01T00:00:00Z"); json.Unmarshal(w.Body.Bytes(), &month) != nil || len(month.Drives) != 50 || !month.OlderLeftOut {
+		t.Errorf("an older build, a month past its cap: %d drives, older_left_out %v", len(month.Drives), month.OlderLeftOut)
+	}
+	if out := get("2020-01-01T06:00:00Z", "2027-01-02T06:00:00Z"); len(out.Drives) != 100 || !out.OlderLeftOut {
+		t.Errorf("cut: %d drives, older_left_out %v", len(out.Drives), out.OlderLeftOut)
+	}
+}
+
 // "All time" (over 400 days) is answered up to 1,000 drives and charges together, and refused above that as it was before.
 // A shorter period is answered whatever it holds.
 func TestActivityLongPeriodRowLimit(t *testing.T) {
@@ -186,7 +280,7 @@ func TestActivityLongPeriodRowLimit(t *testing.T) {
 	get := func(since, until string) (int, activityResponse) {
 		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=long-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
 		w := httptest.NewRecorder()
-		handleActivity(ds, cs, settings.NewFactory(pool).For(uid), nil)(w, req)
+		handleActivity(ds, cs, settings.NewFactory(pool).For(uid), nil, 0)(w, req)
 		var out activityResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out
@@ -204,5 +298,86 @@ func TestActivityLongPeriodRowLimit(t *testing.T) {
 	}
 	if code, out := get("2024-01-01T00:00:00Z", "2025-01-01T00:00:00Z"); code != http.StatusOK || len(out.Drives) == 0 {
 		t.Errorf("one year of it: %d with %d drives, want 200", code, len(out.Drives))
+	}
+}
+
+// Older rows are not crowded out: by later charges, by re-parking rows that are never shown, or by a chart's newest-rows bound.
+func TestFullHistoryKeepsOldRows(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "act-old")
+	vr := db.NewVehicleResolverFactory(pool)
+	ds, cs := drives.NewFactory(pool, vr).For(uid), charges.NewFactory(pool, vr).For(uid)
+	march := time.Date(2021, 3, 1, 12, 0, 0, 0, time.UTC)
+	if err := cs.Upsert(ctx, charges.Charge{ID: "old-c", VehicleID: "old-rv", StartedAt: march, EndedAt: march.Add(time.Hour), EnergyAddedKWh: 10, FinalState: "charging_complete", Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	// 60 charges a year later.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, energy_added_kwh, final_state, source)
+		SELECT user_id, vehicle_id, 'old-c' || g, started_at + interval '1 year' + g * interval '1 day', ended_at + interval '1 year' + g * interval '1 day', 10, final_state, source
+		FROM charges, generate_series(1, 60) g WHERE user_id = $1 AND external_id = 'old-c'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	april := time.Date(2021, 4, 1, 12, 0, 0, 0, time.UTC)
+	if err := ds.Upsert(ctx, drives.Drive{ID: "old-d", VehicleID: "old-rv", StartedAt: april, EndedAt: april.Add(20 * time.Minute), DistanceMi: 5, Source: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	// April: 40 drives, then 40 newer re-parking rows, which no list shows.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, start_soc_pct, end_soc_pct, source)
+		SELECT user_id, vehicle_id, 'old-d' || g, started_at + g * interval '1 hour', ended_at + g * interval '1 hour', CASE WHEN g < 40 THEN 5 ELSE 0 END, 50, 50, source
+		FROM drives, generate_series(1, 79) g WHERE user_id = $1 AND external_id = 'old-d'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	was, oldWas := activityMaxRows, activityOldMaxRows
+	activityMaxRows, activityOldMaxRows = 100, 50
+	t.Cleanup(func() { activityMaxRows, activityOldMaxRows = was, oldWas })
+	get := func(since, until string) (out activityResponse) {
+		req := httptest.NewRequest(http.MethodGet, "/api/activity?vehicle_id=old-rv&since="+since+"&until="+until, nil).WithContext(auth.WithUser(ctx, uid))
+		w := httptest.NewRecorder()
+		handleActivity(ds, cs, settings.NewFactory(pool).For(uid), nil, 200)(w, req)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s..%s: %d %s", since, until, w.Code, w.Body.String())
+		}
+		return out
+	}
+	if out := get("2021-03-01T00:00:00Z", "2021-04-01T00:00:00Z"); len(out.Charges) != 1 {
+		t.Errorf("March 2021, 60 charges since: %d charges, want 1", len(out.Charges))
+	}
+	if out := get("2021-04-01T00:00:00Z", "2021-05-01T00:00:00Z"); len(out.Drives) != 40 || out.OlderLeftOut {
+		t.Errorf("April 2021: %d drives (cut %v), want 40", len(out.Drives), out.OlderLeftOut)
+	}
+	// May: 40 days out and back. Each pair is one row, so all 40 fit a cap of 50; a cut before the pairs are joined would not.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, start_soc_pct, end_soc_pct, start_lat, start_lon, end_lat, end_lon, source)
+		SELECT user_id, vehicle_id, 'may-' || g || '-' || leg, started_at + interval '30 days' + g * interval '12 hours' + leg * interval '30 minutes',
+			ended_at + interval '30 days' + g * interval '12 hours' + leg * interval '30 minutes', 5, 60, 50,
+			CASE WHEN leg = 0 THEN 30.0 ELSE 30.1 END, -97.0, CASE WHEN leg = 0 THEN 30.1 ELSE 30.0 END, -97.0, source
+		FROM drives, generate_series(1, 40) g, generate_series(0, 1) leg WHERE user_id = $1 AND external_id = 'old-d'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if out := get("2021-05-01T00:00:00Z", "2021-06-01T00:00:00Z"); len(out.Drives) != 40 || out.OlderLeftOut {
+		t.Errorf("May 2021: %d rows (cut %v), want 40 round trips", len(out.Drives), out.OlderLeftOut)
+	}
+	// 5,100 more drives: a full-history build's chart has them all.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source)
+		SELECT user_id, vehicle_id, 'old-x' || g, started_at + interval '1 year' + g * interval '2 hours', ended_at + interval '1 year' + g * interval '2 hours', 5, source
+		FROM drives, generate_series(1, 5100) g WHERE user_id = $1 AND external_id = 'old-d'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/chart-points?vehicle_id=old-rv&since=2020-01-01T00:00:00Z&until=2027-01-01T00:00:00Z", nil).WithContext(auth.WithUser(ctx, uid))
+	req.Header.Set(appBuildHeader, "200")
+	w := httptest.NewRecorder()
+	handleChartPoints(ds, cs, 200)(w, req)
+	var chart struct{ Drives []drives.ChartDrive }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &chart) != nil || len(chart.Drives) != 5220 {
+		t.Errorf("chart of all time: %d with %d drives, want 5220", w.Code, len(chart.Drives))
 	}
 }

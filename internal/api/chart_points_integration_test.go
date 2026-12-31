@@ -72,7 +72,7 @@ func TestChartPoints(t *testing.T) {
 	get := func(uid uuid.UUID, q string) (int, map[string][]map[string]any, string) {
 		req := httptest.NewRequest(http.MethodGet, "/api/chart-points"+q, nil).WithContext(auth.WithUser(ctx, uid))
 		w := httptest.NewRecorder()
-		handleChartPoints(df.For(uid), cf.For(uid))(w, req)
+		handleChartPoints(df.For(uid), cf.For(uid), 0)(w, req)
 		var out map[string][]map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out, w.Body.String()
