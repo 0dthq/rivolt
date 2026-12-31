@@ -1,1 +1,1 @@
-- A charging price you have confirmed now reads as confirmed and no longer counts as estimated: on its Money row and charge page, in the month and trip "% estimated" figures, the statement e-mail, savings figures and plan comparisons.
+- A charging price you have confirmed now reads as confirmed and no longer counts as estimated: on its Money row and charge page, in the month and trip "% estimated" figures, the statement e-mail, savings figures and plan comparisons. With Rivian receipts, a price you typed in no longer counts as estimated either.
