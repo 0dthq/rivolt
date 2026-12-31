@@ -1,6 +1,7 @@
 import { attachRoutes, drivesAllQuery, drivesRoutesQuery, chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, energyKWhText, isEnergyEstimated } from "../lib/energyEstimated";
 import { formatMoney } from "../lib/ledger";
+import { batterySpan } from "../lib/historyImport";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { earlyMonthFallback, filterByRange, LAST_30, periodLabel, periodPhrase, periodRange, usePeriod } from "../lib/period";
 import { EarlyMonthNote, NEW_ACCOUNT_LINE, emptyMonthLine } from "../components/EarlyMonthNote";
@@ -390,7 +391,7 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm text-neutral-100">
           <Icon svg={chargeSessionSelectedIcon} className={`mr-1 ${item.fast ? "text-amber-400" : "text-emerald-400"}`} />
-          {where} {(c.StartSoCPct || c.EndSoCPct) ? <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span> : null}
+          {where} <span className="text-neutral-500">{c.StartSoCPct && c.EndSoCPct ? <>{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</> : batterySpan(c.StartSoCPct, c.EndSoCPct)}</span>
         </span>
         <span
           className={`tabular-nums text-sm ${nothing ? "text-neutral-400" : c.EnergyAddedKWh > 0 ? "text-neutral-200" : "text-amber-300"} ${energyEst ? ESTIMATED_FIGURE : ""}`}

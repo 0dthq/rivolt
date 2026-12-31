@@ -1,1 +1,2 @@
-- An imported file without battery columns no longer shows 0% for the battery.
+- An imported file without battery columns, or with only one end, no longer shows 0% for the battery, makes up energy or battery used from it, or calls a charge it says nothing about "No energy added".
+- iPhone: a drive or charge without a battery level no longer shows 0% or counts it as battery used or gained.

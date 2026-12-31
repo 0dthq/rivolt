@@ -76,10 +76,11 @@ describe("importSourceLabel", () => {
 // A file with no battery columns stores zeros: that is "not known", not an empty battery.
 describe("batterySpan", () => {
   it("says nothing when neither end is known", () => {
-    expect(batterySpan(0, 0)).toBeNull();
+    expect(batterySpan(0, 0)).toBe("");
   });
-  it("shows both ends when either is known", () => {
+  it("shows only what is known", () => {
     expect(batterySpan(80.4, 74)).toBe("80% to 74%");
-    expect(batterySpan(0, 55)).toBe("0% to 55%");
+    expect(batterySpan(0, 55)).toBe("to 55%");
+    expect(batterySpan(80, 0)).toBe("from 80%");
   });
 });

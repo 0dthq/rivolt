@@ -24,6 +24,7 @@ import (
 	"github.com/apohor/rivolt/internal/push"
 	"github.com/apohor/rivolt/internal/receipts"
 	"github.com/apohor/rivolt/internal/signupsource"
+	"github.com/apohor/rivolt/internal/soc"
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
@@ -182,6 +183,14 @@ func fptr(v *float64) string {
 	return fnum(*v)
 }
 
+// socCell is a battery level, empty when it is unknown.
+func socCell(v float64) string {
+	if !soc.Known(v) {
+		return ""
+	}
+	return fnum(v)
+}
+
 // bptr is a nullable boolean as a CSV cell: "true", "false" or empty (not known).
 func bptr(v *bool) string {
 	if v == nil {
@@ -239,7 +248,7 @@ func writeChargesCSV(w io.Writer, e exportData) error {
 			cl = e.Classes[i]
 		}
 		row := []string{
-			csvText(c.ID), csvText(c.VehicleID), tstr(c.StartedAt), tstr(c.EndedAt), fnum(c.StartSoCPct), fnum(c.EndSoCPct),
+			csvText(c.ID), csvText(c.VehicleID), tstr(c.StartedAt), tstr(c.EndedAt), socCell(c.StartSoCPct), socCell(c.EndSoCPct),
 			fnum(c.EnergyAddedKWh), fnum(c.MilesAdded), fnum(c.MaxPowerKW), fnum(c.AvgPowerKW), fnum(c.ActiveSeconds), fptr(c.ThermalKWh),
 			csvText(c.FinalState), csvText(c.Source), fnum(c.Lat), fnum(c.Lon),
 			fnum(c.Cost), csvText(c.Currency), fnum(c.PricePerKWh), csvText(c.CostSource), csvText(c.Network), csvText(c.Place),
@@ -290,7 +299,7 @@ func writeDrivesCSV(w io.Writer, e exportData) error {
 	}
 	for _, d := range e.Drives {
 		row := []string{
-			csvText(d.ID), csvText(d.VehicleID), tstr(d.StartedAt), tstr(d.EndedAt), fnum(d.StartSoCPct), fnum(d.EndSoCPct),
+			csvText(d.ID), csvText(d.VehicleID), tstr(d.StartedAt), tstr(d.EndedAt), socCell(d.StartSoCPct), socCell(d.EndSoCPct),
 			fnum(d.StartOdometerMi), fnum(d.EndOdometerMi), fnum(d.DistanceMi), fnum(d.EnergyUsedKWh),
 			fnum(d.MaxSpeedMph), fnum(d.AvgSpeedMph), fnum(d.StartLat), fnum(d.StartLon), fnum(d.EndLat), fnum(d.EndLon),
 			csvText(d.Source), csvText(d.RoutePolyline),

@@ -23,6 +23,7 @@ var modules = map[string]string{
 	// Leaves with no in-repo imports that several modules use: mail transport, the app link, the LLM adapters, the electricity schedule,
 	// the signup source vocabulary.
 	"internal/email": "platform", "internal/emailshell": "platform", "internal/iosapp": "platform", "internal/ai": "platform", "internal/offpeak": "platform", "internal/stateprice": "platform",
+	"internal/soc":          "platform", // the rule for an unknown battery level
 	"internal/signupsource": "platform", // a new account's client and source vocabulary (db stores it, oidc and api tag it)
 	"internal/deployconfig": "platform", // the RIVOLT_* settings each process reports at start (cmd/rivolt writes, api reads)
 

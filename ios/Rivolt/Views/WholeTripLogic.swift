@@ -80,7 +80,7 @@ enum WholeTripLogic {
     // MARK: What a charge did (the server's own rule)
 
     static func hasMeteredEnergy(_ c: ActivityCharge) -> Bool { c.energyAddedKwh >= 0.05 }
-    static func added(_ c: ActivityCharge) -> Bool { hasMeteredEnergy(c) || c.endSocPct - c.startSocPct >= 1 }
+    static func added(_ c: ActivityCharge) -> Bool { hasMeteredEnergy(c) || ActivityLogic.levelDelta(from: c.startSocPct, to: c.endSocPct) >= 1 }
 
     /// A charge whose energy count was lost and that nobody priced: its cost is unknown, not zero, and the server doesn't count it as unpriced.
     static func costUnknown(_ c: ActivityCharge) -> Bool {

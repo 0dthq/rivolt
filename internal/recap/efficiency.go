@@ -10,6 +10,7 @@ import (
 	"github.com/apohor/rivolt/internal/ai"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/samples"
+	"github.com/apohor/rivolt/internal/soc"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -246,7 +247,9 @@ Respond ONLY with a JSON object matching this shape, no prose outside the JSON:
 		fmt.Fprintf(&b, "Baseline (last %d days): %.2f mi/kWh (this drive: %+.1f%% vs baseline)\n",
 			in.BaselineDays, in.BaselineMiPerKWh, delta)
 	}
-	fmt.Fprintf(&b, "SoC: %.0f%% -> %.0f%%\n", d.StartSoCPct, d.EndSoCPct)
+	if soc.Known(d.StartSoCPct) && soc.Known(d.EndSoCPct) {
+		fmt.Fprintf(&b, "SoC: %.0f%% -> %.0f%%\n", d.StartSoCPct, d.EndSoCPct)
+	}
 
 	// Regen recovery from physics. Anchors a "city stop-and-go"
 	// or "long descent" factor with a concrete observation rather

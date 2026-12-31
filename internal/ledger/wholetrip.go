@@ -571,8 +571,11 @@ func addedCharge(c Charge) bool {
 }
 
 // putNothing: the figures say nothing went in. A 0% start is stored as missing, so an end level with no start says
-// nothing either way, and nothing is claimed.
+// nothing either way, and nothing is claimed. Nor for an imported row with no energy and a battery end missing: the file just did not have them.
 func putNothing(c Charge) bool {
+	if (c.StartSoC == nil || c.EndSoC == nil) && c.EnergyKWh == nil && strings.HasSuffix(c.Source, "_import") {
+		return false
+	}
 	if c.StartSoC == nil && val(c.EndSoC) >= 1 {
 		return false
 	}

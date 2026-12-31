@@ -15,6 +15,7 @@ import { chargePlaceLabel } from "../lib/chargePlace";
 import { useDesignPreview } from "../lib/config";
 import { appPath, detailPath, inDemo } from "../lib/demo";
 import { displayTimeZone, durationSeconds } from "../lib/format";
+import { batterySpan } from "../lib/historyImport";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
@@ -343,7 +344,7 @@ function ChargeRow({ c, unpriced }: { c: Charge; unpriced: boolean }) {
   return (
     <li>
       <Link to={detailPath("charges", c.ID)} className="flex items-baseline justify-between gap-3 py-1.5 hover:text-neutral-100">
-        <span className="text-neutral-300">{clock(c.StartedAt)} <span className="text-neutral-500">{chargeName(c)}, {Math.round(c.StartSoCPct)}% to {Math.round(c.EndSoCPct)}%</span></span>
+        <span className="text-neutral-300">{clock(c.StartedAt)} <span className="text-neutral-500">{[chargeName(c), batterySpan(c.StartSoCPct, c.EndSoCPct)].filter(Boolean).join(", ")}</span></span>
         <span className="shrink-0 whitespace-nowrap tabular-nums text-neutral-200">{unpriced && <span className="mr-2 text-xs text-amber-300">No price</span>}{!hasMeteredEnergy(c) ? <span className="text-neutral-500">No energy recorded</span> : isEnergyEstimated(c) ? <span className={ESTIMATED_FIGURE} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">{energyKWhText(c, 0)}</span> : energyKWhText(c, 0)}</span>
       </Link>
     </li>
