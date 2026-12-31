@@ -303,7 +303,7 @@ struct MoneyShareSheet: View {
                     Text("Made on your device. Nothing is uploaded or posted.").themeText(.subline, color: Theme.textTertiary)
                     if let png {
                         ShareLink(item: MoneySharePNG(data: png, name: MoneyShareCard.fileName(month)),
-                                  message: Text(verbatim: SharedCard.appLink), preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
+                                  preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
                             Text("Share")
                         }
                         .buttonStyle(ThemeButtonStyle())

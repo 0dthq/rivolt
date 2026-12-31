@@ -122,7 +122,7 @@ struct ShareCardSheet: View {
                     Text("Made on your device. Nothing is uploaded or posted.").themeText(.subline, color: Theme.textTertiary)
                     if let png, !drawingMap {
                         ShareLink(item: MoneySharePNG(data: png, name: fileName),
-                                  message: Text(verbatim: SharedCard.appLink), preview: SharePreview(card.title, image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
+                                  preview: SharePreview(card.title, image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
                             Text("Share")
                         }
                         .buttonStyle(ThemeButtonStyle())

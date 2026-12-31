@@ -1,1 +1,1 @@
-- iPhone: Shared pictures now say rivolt.dev/app at the bottom, and Messages and Mail get the App Store link with them.
+- iPhone: Shared pictures now say rivolt.dev/app at the bottom, where to get the app.
