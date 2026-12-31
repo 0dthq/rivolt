@@ -19,7 +19,6 @@ var sampleHistTestBefore = time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 // architecture; the full JSONL bytes are pinned on arm64 only, because float rounding in the frames differs between architectures. Both
 // values were taken from the code before the history existed, then re-taken when the sample home moved to Rose Bowl Lot D (the new home's
 // roads change the legs' miles, which reshuffles the seeded days, and the corpus starts at sampleStartOdoMi).
-// The bytes hash was re-taken when the frames gained an altitude; the plan and totals did not move.
 func TestSampleCorpusUnchanged(t *testing.T) {
 	t.Parallel()
 	c := NewSampleCorpus(SampleSeed)
@@ -47,7 +46,7 @@ func TestSampleCorpusUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(buf.Bytes())
-	const want = "0c3056950b271091aee3f502ad7503f1c22ec96af382cdb8ffadbd30716344d6"
+	const want = "f66d08620624fbb46f48e23ff59f9390d85ab9de49941a389757cdc93b83341a"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("the demo corpus bytes changed: sha256 %s, want %s", got, want)
 	}

@@ -169,7 +169,7 @@ func newSampleProfile(start time.Time, miles float64, dur, step time.Duration, c
 	p.dist[n] = 1
 
 	// Energy per step from a longitudinal force balance on FLAT road
-	// (the frames carry no elevation, and the app's power ribbon uses
+	// (the corpus frames carry no elevation, and the app's power ribbon uses
 	// real elevation, so a synthetic grade would disagree with it). SoC
 	// therefore moves with speed and regen only; regen steps are
 	// negative.

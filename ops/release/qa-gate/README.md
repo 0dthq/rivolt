@@ -38,9 +38,9 @@ The sim exists on the preview admin site only (`RIVOLT_SIM_CONTROLS` with `RIVOL
 
 | Call (admin session, POST) | Plays | Length from the request |
 | --- | --- | --- |
-| `/api/admin/sim/drive?short=1` | Jackie Robinson Park and back (on the road, both ways), about 3.5 mi at the full drive's speed (48 mph) (4.5 min of driving), 30 s parked before and after | about 6 min |
+| `/api/admin/sim/drive?short=1` | Jackie Robinson Park and back (on the road, both ways), about 3.5 mi at the full drive's cruise speed (4.5 min of driving), 30 s parked before and after | about 6 min |
 | `/api/admin/sim/charge?short=1&queue=1` | a DC fast slice: 160 kW peak, about 99 kW average, SoC +5.1 points in about 4 min, pack temperature up as at a fast stop, 30 s tails | starts when the drive ends, about 5 min more |
-| `/api/admin/sim/drive`, `/charge` (no `short`) | the full runs: Griffith Observatory drive (about 30 mi) about 42 min, 7.6 kW home charge about 28 min | long: start them on main beforehand, never inside the gate window |
+| `/api/admin/sim/drive`, `/charge` (no `short`) | the full runs: Griffith Observatory drive (`drive_long`, about 30 mi) about 42 min, 7.6 kW home charge about 28 min | long: start them on main beforehand, never inside the gate window |
 
 `queue=1` books one run behind the one under way (a second queued run is refused), so the gate books drive then charge in two calls and the pair ends about 11 minutes after the first request. Speed, distance, time and energy are consistent in every variant: the short drive is a nearer errand at the same speed, the short charge a DC fast slice whose power integrates to its SoC rise. The clock is never sped up.
 

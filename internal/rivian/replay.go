@@ -65,8 +65,6 @@ type replayFrame struct {
 	TireRRBar float64 `json:"tire_rr_bar,omitempty"`
 	// TrailerState is "present" or "not_present" (Parallax body.trailer.state): the trailer connector.
 	TrailerState string `json:"trailer_state,omitempty"`
-	// AltitudeM is metres above sea level.
-	AltitudeM float64 `json:"altitude_m,omitempty"`
 }
 
 func (f replayFrame) toState() State {
@@ -97,7 +95,6 @@ func (f replayFrame) toState() State {
 		TirePressureRRBar: f.TirePressureBar,
 		OtaCurrentVersion: f.OtaCurrentVersion,
 		TrailerState:      f.TrailerState,
-		AltitudeM:         f.AltitudeM,
 	}
 	// vehicle_state keeps no closures.
 	s.DoorsClosed, s.FrunkClosed, s.LiftgateClosed, s.TailgateClosed, s.TonneauClosed, s.ClosuresUnreported = true, true, true, true, true, allClosures

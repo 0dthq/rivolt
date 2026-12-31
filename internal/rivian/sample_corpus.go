@@ -590,12 +590,6 @@ func (b *sampleBuilder) errand(day int) {
 	b.drive(28, SampleHome)
 }
 
-// sampleAltitudeM is invented terrain, the same for a place every time: hills about 12 km apart with smaller bumps on them, so a sample
-// drive has a climb to show. It is not the real height of the place.
-func sampleAltitudeM(p samplePoint) float64 {
-	return round1(220 + 160*math.Sin(p.Lat*57)*math.Cos(p.Lon*43) + 40*math.Sin((p.Lat+p.Lon)*310))
-}
-
 // ---- frames ----------------------------------------------------------
 
 func (s sampleSeg) frameAt(i int) replayFrame {
@@ -624,7 +618,6 @@ func (s sampleSeg) frameAt(i int) replayFrame {
 		DriveMode: "everyday", ChargeLimitPct: s.limit, TirePressureBar: sampleTireRearBar,
 		TireFLBar: sampleTireFrontBar, TireFRBar: sampleTireFrontBar, TireRLBar: sampleTireRearBar, TireRRBar: sampleTireRearBar,
 		OtaCurrentVersion: sampleSoftwareVersion, TrailerState: "not_present",
-		AltitudeM: sampleAltitudeM(pos),
 	}
 	outside := 14 + 7*math.Sin(2*math.Pi*(float64(t.Hour())+float64(t.Minute())/60-9)/24)
 	fr.OutsideTempC = round1(outside)

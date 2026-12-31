@@ -1,7 +1,7 @@
 package rivian
 
 // Simulated drive and charge on a replay install (preview): an operator asks for one, and the sample truck plays it through the real
-// recorder instead of its scheduled frames for up to about forty minutes, then rejoins the normal timeline.
+// recorder instead of its scheduled frames for about half an hour, then rejoins the normal timeline.
 //
 // The request lives in the flags table (row replay_sim, one JSON document) because the click lands on the admin pod and the frames are
 // produced by whichever pod holds the recorder lease. A run is just {kind, start}: the frames are rebuilt from the sample corpus each time
@@ -38,6 +38,9 @@ const (
 	// run (the schedule's own frames show) instead of replanning the full-length run inside the short window.
 	SimDriveShort  SimKind = "drive_short"
 	SimChargeShort SimKind = "charge_short"
+	// SimDriveLong is the full drive the admin's button books: a longer road, so Live has its arrival estimate and efficiency pieces to show.
+	// A kind of its own, so a stored "drive" still replays on the road it was booked with and a pod that predates this one skips the run.
+	SimDriveLong SimKind = "drive_long"
 )
 
 // base is the kind a short variant is a variant of, and whether it is one.
@@ -45,6 +48,8 @@ func (k SimKind) base() (SimKind, bool) {
 	switch k {
 	case SimDriveShort:
 		return SimDrive, true
+	case SimDriveLong:
+		return SimDrive, false
 	case SimChargeShort:
 		return SimCharge, true
 	}
@@ -75,9 +80,8 @@ const (
 	simRefresh = 3 * time.Second
 	// simChargeMin is the length of the charging slice.
 	simChargeMin = 22
-	// simCruiseMph is the speed of both simulated drives, so each one's length follows from its road: the short one stays about six minutes
-	// however long the full one is.
-	simCruiseMph = 48.0
+	// simDriveMin is the length of the drive itself.
+	simDriveMin = 24
 	// simFastKW is the short charge's peak power; with the DC fast model's taper it averages about 99 kW, so simFastGain points of SoC take
 	// about four minutes.
 	simFastKW = 160.0
@@ -212,7 +216,7 @@ func specFor(short bool) simSpec {
 		return simSpec{errand: simShortErrand, errandName: "Jackie Robinson Park", wake: 30 * time.Second, chargeKW: simFastKW, chargeGain: simFastGain, fast: true,
 			driveTail: 30 * time.Second, cableTail: 30 * time.Second}
 	}
-	return simSpec{errand: sampleErrand[1], errandName: "Griffith Observatory", wake: time.Minute, chargeKW: sampleL2KW, chargeGain: sampleL2KW * simChargeMin / 60 / samplePackKWh * 100,
+	return simSpec{errand: sampleErrand[0], errandName: "Santa Anita Park", wake: time.Minute, chargeKW: sampleL2KW, chargeGain: sampleL2KW * simChargeMin / 60 / samplePackKWh * 100,
 		driveTail: 3 * time.Minute, doneTail: 4 * time.Minute, cableTail: time.Minute}
 }
 
@@ -238,8 +242,12 @@ func planSim(kind SimKind, start time.Time) (simPlan, error) { return planSimFro
 
 // planSimFrom is planSim for a run that begins fromSoC points away from the schedule's battery (the run chained before it).
 func planSimFrom(kind SimKind, start time.Time, fromSoC float64) (simPlan, error) {
+	long := kind == SimDriveLong
 	kind, short := kind.base()
 	sp := specFor(short)
+	if long {
+		sp.errand, sp.errandName = sampleErrand[1], "Griffith Observatory"
+	}
 	c, tl := sampleShared()
 	k := tl.loopAt(start)
 	shift := tl.loopStart(k).Sub(tl.start)
@@ -296,10 +304,13 @@ func planSimFrom(kind SimKind, start time.Time, fromSoC float64) (simPlan, error
 		if b.soc < 25 {
 			return simPlan{}, &SimRefusal{Reason: "the sample truck's battery is too low for a drive"}
 		}
+		// The cruise speed is the full drive's whatever the variant: the full route's miles over its 24 minutes.
+		_, fullMiles := sampleRoad([]samplePoint{SampleHome, specFor(false).errand, SampleHome})
+		cruise := fullMiles / (float64(simDriveMin) / 60)
 		if road != nil {
-			b.driveRoad(simCruiseMph, road, origin)
+			b.driveRoad(cruise, road, origin)
 		} else {
-			b.drive(simCruiseMph, errand, back)
+			b.drive(cruise, errand, back)
 		}
 		b.parkSim(sp.driveTail, "ready")
 	case SimCharge:
@@ -375,6 +386,8 @@ func (c *SimControl) Start(ctx context.Context, kind SimKind, opts SimOpts) (Sim
 	err := c.store.Update(ctx, func(st SimState) (SimState, error) {
 		if opts.Short {
 			kind = kind.short()
+		} else if kind == SimDrive {
+			kind = SimDriveLong
 		}
 		now := c.now()
 		start := now.Add(simLead).Truncate(sampleAwakeStep).Add(sampleAwakeStep)
@@ -504,6 +517,9 @@ func (f *ReplayFeed) withSim(ctx context.Context, from, to time.Time, in []State
 					continue
 				}
 				st := f.timeline.place(fr.toState(), replaySegment{shift: p.shift, loop: p.loop})
+				if seg.kind == segDrive {
+					st.AltitudeM, st.SampleAltitude = sampleAltitudeM(st.Latitude, st.Longitude), true
+				}
 				if st.OdometerKm > 0 {
 					st.OdometerKm += off
 				}
@@ -516,6 +532,12 @@ func (f *ReplayFeed) withSim(ctx context.Context, from, to time.Time, in []State
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out
+}
+
+// sampleAltitudeM is invented terrain for a simulated drive, the same for a place every time: gentle hills about 12 km apart. It is not
+// the real height of the place.
+func sampleAltitudeM(lat, lon float64) float64 {
+	return round1(220 + 45*math.Sin(lat*57)*math.Cos(lon*43))
 }
 
 // flagsSimStore keeps the document in the flags table.

@@ -1,1 +1,1 @@
-- On Live, the charger is listed only when something is plugged in, and the charge port is not listed while charging.
+- The charger is no longer listed on Live when your truck says nothing is plugged in, and the charge port is not listed while charging.
