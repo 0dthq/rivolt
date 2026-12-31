@@ -36,6 +36,8 @@ export type SlotInput = {
   noMap?: boolean;
   // Design "now_charge_graph": the figures as rows (the graph sits beside them), the target said once, and no plug-in time (the graph's start says it).
   soft?: boolean;
+  // Charging or driving with the Live view to go to: only this card's share of the figures.
+  shared?: boolean;
 };
 export type SlotFix = { lat: number; lon: number };
 export type SlotWeather = { temp_c: number; condition?: string; wind_kph?: number };
@@ -262,7 +264,9 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
 export default function NowSlot(i: SlotInput) {
   const { view } = i;
   if (isParkedKind(view.kind)) return i.fix ? <ParkedSlot fix={i.fix} kind={view.kind} placeLabel={i.placeLabel ?? null} placeText={i.placeText ?? null} noMap={i.noMap ?? false} /> : null;
-  const stats = slotStats({ ...i, soft: true });
+  // Sharing with Live, the rate, the times and the energy used are said there.
+  const onLive = i.shared ? ["Rate", "Elapsed", "Time", "Energy used"] : [];
+  const stats = slotStats({ ...i, soft: true }).filter((s) => !onLive.includes(s.k));
   if (stats.length === 0) return null;
   return (
     <div data-testid="now-slot" data-kind={view.kind} className={TIDY_ROOT}>

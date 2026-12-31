@@ -213,7 +213,7 @@ export default function NowCard({
   const driveQ = useQuery({
     queryKey: ["rivian", "live-drive", vehicleID],
     queryFn: () => backend.liveDrive(vehicleID),
-    enabled: shape?.kind === "driving" && !(livesLive && showTelemetryLink && !impersonating),
+    enabled: shape?.kind === "driving",
     refetchInterval: 15_000,
     retry: 0,
   });
@@ -231,7 +231,9 @@ export default function NowCard({
   // one answer. Without it (no live_v2, impersonating) the card keeps them, so nothing is lost.
   const detailsOnLive = livesLive && showTelemetryLink && !impersonating;
   const waiting = shape?.kind === "plugged" && view?.atLimit === false;
-  const bare = detailsOnLive && (shape?.kind === "charging" || shape?.kind === "driving" || waiting);
+  const bare = detailsOnLive && waiting;
+  // Charging and driving, the card and Live share the figures out: each graph and figure is on one of them.
+  const shared = detailsOnLive && (shape?.kind === "charging" || shape?.kind === "driving");
 
   // Design "now_parked_graph": the last 24 hours of the battery on a parked, plugged or asleep truck, with the sleeps and
   // wake-ups. Without a line to draw (parked a few minutes, no data, an older server) the card is as it was.
@@ -243,7 +245,7 @@ export default function NowCard({
   const parkedRoom = parkedPending;
   // Driving: the speed from the start of the drive to now, the battery as a second line, read from
   // the stored samples at the card's own pace. Too short a drive: no graph, and the card is as it was.
-  const driveGraphOn = shape?.kind === "driving" && !detailsOnLive;
+  const driveGraphOn = shape?.kind === "driving";
   const driveDest = useDriveDestination(vehicleID, shape?.kind === "driving" && !old);
   // A truck out of signal: the drive is drawn and counted up to when it was last seen.
   const lostMs = view?.lastSeenDriving ? view.lastContactMs : null;
@@ -401,15 +403,16 @@ export default function NowCard({
       session={sessionQ.data?.active ? sessionQ.data : null}
       charge={shownCharge(server?.charge ?? null, sessionQ.data ?? null, view.chargeFlavor)}
       drive={slotDrive}
+      shared={shared}
     />
   );
   const slotNode = figuresPending || figuresKept ? (
-    <div data-testid={figuresKept ? "now-slot-kept" : "now-slot-pending"} className={shape.kind === "charging" ? "min-h-[118px]" : "min-h-[83px]"}>{figures}</div>
+    <div data-testid={figuresKept ? "now-slot-kept" : "now-slot-pending"} className={shape.kind === "charging" ? (shared ? "min-h-[52px]" : "min-h-[118px]") : shared ? "min-h-[40px]" : "min-h-[83px]"}>{figures}</div>
   ) : (
     figures
   );
 
-  const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit, speed: !bare });
+  const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit, speed: !bare && !shared });
   // The chip says the age of an old reading ("Last seen 14 min ago"); when it does not ("Offline", asleep), the last line does.
   // A lost drive's chip already says when.
   const oldLine = old && !view.lastSeenDriving ? freshnessLine(view, !/ ago|just now/.test(chipText)) : "";
@@ -441,17 +444,18 @@ export default function NowCard({
         images={images}
         stateSlot={showSlot && !bare ? slotNode : null}
         bare={bare}
+        shared={shared}
         startsAt={bare && waiting && schedStart != null ? formatScheduleStart(schedStart) : null}
         chip={chipText}
         holdHeight={holdHeight}
         holdPending={parkedPending || (driveGraphOn && (drivePending || driveOut))}
         soft={answerFirst}
-        between={bare ? null : soft ? (shape.powerKw != null ? <ChargePowerRow powerKw={shape.powerKw} /> : null) : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
+        between={bare ? null : soft ? (shape.powerKw != null ? <ChargePowerRow powerKw={shape.powerKw} line={!shared} /> : null) : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
         tempsPending={old && nowQ.isPending}
-        graph={bare ? null : soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} chipMs={view.kind === "asleep" ? chipAsleepSince : (chipView ?? view).stateSinceMs} /> : parkedRoom ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph failed={driveFailed} series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveKept || (driveGraphOn && driveOut) ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} text={driveKept ? (driveErrored ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined} /> : null}
+        graph={bare ? null : soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} noPack={shared} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} chipMs={view.kind === "asleep" ? chipAsleepSince : (chipView ?? view).stateSinceMs} /> : parkedRoom ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph failed={driveFailed} series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveKept || (driveGraphOn && driveOut) ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} text={driveKept ? (driveErrored ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : parkedRoom ? <div aria-hidden className="hidden h-[110px] min-[900px]:block" /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.

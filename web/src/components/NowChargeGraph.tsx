@@ -72,12 +72,12 @@ function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, e
 }
 
 // The charger's power, right under the finish time, from the first second (a dash holds its place until the truck says one).
-export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
+export function ChargePowerRow({ powerKw, line = true }: { powerKw: number | null; line?: boolean }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
   // Design "charge_pulse": the bolt beside the figure while power flows.
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, false);
-  const pts = series?.open ? series.power : [];
+  const pts = line && series?.open ? series.power : [];
   // Only the live reading: a stored sample is the past. Without one there is no row.
   const now = powerKw;
   const from = pts.length > 1 ? pts[0].y : null;
@@ -130,7 +130,7 @@ function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; si
   );
 }
 
-export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false, offline = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean; offline?: boolean }) {
+export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false, offline = false, noPack = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean; offline?: boolean; noPack?: boolean }) {
   const series = useContext(SeriesContext);
   const { open, soc, startPct } = series ?? { open: undefined, soc: [], startPct: null };
   const [ref, { w, h }] = useBox();
@@ -282,7 +282,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
           </svg>
         )}
       </div>
-      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.waited} />
+      {!noPack && <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.waited} />}
     </div>
   );
 }

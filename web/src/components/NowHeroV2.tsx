@@ -92,6 +92,7 @@ export default function NowHeroV2({
   holdHeight = null,
   holdPending = false,
   bare = false,
+  shared = false,
   startsAt = null,
 }: {
   // The truck has not been heard from (the view itself keeps the shape of what it was doing).
@@ -136,6 +137,8 @@ export default function NowHeroV2({
   holdPending?: boolean;
   // Charging, driving, or plugged in and waiting with Live to go to: the state, the ring and the one answer. The rest is on Live.
   bare?: boolean;
+  // Charging or driving with Live to go to: no temperatures or third line here, Live says them.
+  shared?: boolean;
   // Plugged in and waiting for a schedule: when charging starts, as the answer.
   startsAt?: string | null;
 }) {
@@ -238,7 +241,7 @@ export default function NowHeroV2({
           })
         : parkedAnswer({ range, change: parkedChange });
     const whenDone = charging ? rangeAtLimit(view.soc, view.rangeMi, view.limitPct) : null;
-    const third = bare
+    const third = bare || shared
       ? null
       : charging
       ? !offline && !view.starting && whenDone != null && `${dist(whenDone)} when done`
@@ -265,7 +268,7 @@ export default function NowHeroV2({
     );
     const ordered = [...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin"));
     // One line of temperatures (each label before its value).
-    const condBlock = !bare && ordered.length > 0 && (
+    const condBlock = !bare && !shared && ordered.length > 0 && (
       <div data-testid="now-temps" className="pointer-events-none relative flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
         {ordered.map((c) => cond(c))}
       </div>
@@ -308,7 +311,7 @@ export default function NowHeroV2({
         <div className="pointer-events-none relative z-10 mb-3 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <LiveLink strong={bare} pulse={live && ((charging && !view.starting) || driving)} />
+            <LiveLink strong={bare || shared} pulse={live && ((charging && !view.starting) || driving)} />
           )}
         </div>
         {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
@@ -324,7 +327,7 @@ export default function NowHeroV2({
                 {answer.sub}
               </p>
               {/* A card that leaves its figures to Live has no third line to hold room for. */}
-              {!bare && (
+              {!bare && !shared && (
                 <p data-testid="now-subline" className="min-h-5 text-sm text-neutral-400">
                   {third}
                 </p>

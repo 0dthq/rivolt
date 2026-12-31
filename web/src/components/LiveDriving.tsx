@@ -10,12 +10,10 @@ import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
 import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { formatTemperature, usePreferences } from "../lib/preferences";
-import { DriveGraph, legendNote, useDriveSeriesState } from "./DriveGraph";
 import { driveSoFar, driveStats } from "./NowSlot";
 import { useVehicleNow } from "../lib/useNowInputs";
 import { useOutside } from "./useOutside";
 import { tireWarnings } from "../lib/truckHealth";
-import { formatDriveMode } from "../lib/driveMode";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
 import { clock } from "../lib/nowState";
@@ -39,8 +37,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     refetchIntervalInBackground: false,
     staleTime: 10_000,
   });
-  // The speed graph and the drive's figures: the Now card's own, which it leaves to this page.
-  const { series, failed } = useDriveSeriesState(vehicle.id, true, startedMs, untilMs);
+  // The drive's figures, from the source the Now card reads; the speed graph, the distance and the efficiency are on that card.
   const sd = useVehicleNow(vehicle.id).data?.drive ?? null;
   const outside = useOutside(vehicle, state);
   const rows = useMemo(
@@ -67,13 +64,11 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
   const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
-  const graph = Number.isFinite(startedMs);
   const soFar = driveSoFar(sd, d ?? null, state.odometer_km / 1.609344, startedMs, untilMs);
-  const figures = soFar ? driveStats(soFar, distanceUnit) : [];
+  const figures = soFar ? driveStats(soFar, distanceUnit).filter((s) => s.k === "Time" || s.k === "Energy used") : [];
   const showClimb = climb.length > 1;
-  // Said quietly under the rest. The mode is under the speed graph, and the altitude is the climb chart's.
+  // Said quietly under the rest. The mode is under the Now card's speed graph, and the altitude is the climb chart's.
   const also = [
-    !graph && state.drive_mode ? formatDriveMode(state.drive_mode) : null,
     state.heading_deg > 0 ? `Heading ${formatHeading(state.heading_deg)}` : null,
     !showClimb && state.altitude_m ? `Altitude ${Math.round(km ? state.altitude_m : state.altitude_m * FT_PER_M).toLocaleString()} ${km ? "m" : "ft"}` : null,
     state.active_driver_name?.trim() ? `Driver ${state.active_driver_name.trim()}` : null,
@@ -93,7 +88,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   ].flatMap((r) => (r ? [r] : []));
   const showEff = eff.values.length > 1;
   const side = showClimb || showEff || low.length > 0 || facts.length > 0;
-  const lead = points.length > 0 || graph || arrival != null || !!stop;
+  const lead = points.length > 0 || arrival != null || !!stop;
   if (!lead && !side) {
     return (
       <Card>
@@ -107,7 +102,6 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
     <div className={`grid items-start gap-3 ${lead && side ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
       {lead && (
         <div className="min-w-0 space-y-3">
-        {(points.length > 0 || arrival != null || !!stop) && (
         <Card>
           {points.length > 0 && (
             <Suspense fallback={<div data-suspense className="animate-pulse rounded-lg bg-neutral-900/50" style={{ height: mapHeight }} />}>
@@ -126,12 +120,6 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
             </p>
           ) : null}
         </Card>
-        )}
-        {graph && (
-          <Card>
-            <DriveGraph failed={failed} series={series} startedMs={startedMs} nowMs={Date.now()} unit={distanceUnit} nowPct={state.battery_level_pct > 0 ? state.battery_level_pct : null} note={legendNote(untilMs == null ? state.gear : undefined, state.drive_mode)} old={untilMs != null} nowLabel={false} />
-          </Card>
-        )}
         </div>
       )}
       {side && (

@@ -679,10 +679,10 @@ function ChargingDetail({
     ls?.time_remaining_seconds ?? 0,
   )
     .filter((x) => !(free && x.k === "Cost so far"));
-  // The finish time and the time left are the Now card's.
-  if (liveV2) stats.splice(0, stats.length, ...stats.filter((x) => x.k !== "Remaining"));
+  // The finish time, the time left, what was added and what it costs are the Now card's: the rate and the time so far stay.
+  if (liveV2) stats.splice(0, stats.length, ...stats.filter((x) => x.k === "Rate" || x.k === "Elapsed"));
   // The server's own estimate (the energy recorded so far at the home rate) when /now has no priced charge to show.
-  if (!free && !stats.some((x) => x.k === "Cost so far") && ls?.estimated_cost && ls.estimated_cost > 0) {
+  if (!liveV2 && !free && !stats.some((x) => x.k === "Cost so far") && ls?.estimated_cost && ls.estimated_cost > 0) {
     stats.push({ k: "Cost so far", v: formatMoney(ls.estimated_cost, ls.estimated_currency || "USD"), note: "estimate · at your home rate", est: true });
   }
   stats.sort((a, b) => LIVE_ORDER.indexOf(a.k) - LIVE_ORDER.indexOf(b.k));
@@ -714,11 +714,14 @@ function ChargingDetail({
       )}
       {/* Top row: big readout of the current power + SoC progress */}
       <div className="mb-3 flex items-baseline gap-4">
-        <div className="tabular-nums text-3xl font-semibold text-emerald-200">
-          {powerKw > 0 ? powerKw.toFixed(1) : "0.0"}
-          <span className="ml-1 text-sm font-normal text-emerald-400/70">kW</span>
-          {pulse === "charging" && <PulseBolt state={pulse} />}
-        </div>
+        {/* Under live_v2 the power's figure is the Now card's; here it is the graph. */}
+        {!liveV2 && (
+          <div className="tabular-nums text-3xl font-semibold text-emerald-200">
+            {powerKw > 0 ? powerKw.toFixed(1) : "0.0"}
+            <span className="ml-1 text-sm font-normal text-emerald-400/70">kW</span>
+            {pulse === "charging" && <PulseBolt state={pulse} />}
+          </div>
+        )}
         <div className="flex-1">
           <div className="mb-0.5 flex justify-between text-[11px] text-neutral-400">
             <span>{pct(soc, 0)}</span>
@@ -774,7 +777,7 @@ function ChargingDetail({
           {stats.map((x) => (
             <Figure key={x.k} stat={x} all={allEst} stacked={liveV2} />
           ))}
-          {priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
+          {!liveV2 && priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
         </div>
         </>
       ) : (

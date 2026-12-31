@@ -133,7 +133,7 @@ export function legendNote(gear: string | undefined, mode: string | undefined): 
   return parts.length ? parts.join(" · ") : null;
 }
 
-export function DriveGraph({ series, failed, startedMs, nowMs, unit, nowPct, note = null, startNamed = false, old = false, nowLabel = true }: { failed?: boolean; series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean; old?: boolean; nowLabel?: boolean }) {
+export function DriveGraph({ series, failed, startedMs, nowMs, unit, nowPct, note = null, startNamed = false, old = false }: { failed?: boolean; series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean; old?: boolean }) {
   const [ref, { w, h }] = useBox();
   const ink = useSoftInk();
   const id = useSoftId();
@@ -176,7 +176,7 @@ export function DriveGraph({ series, failed, startedMs, nowMs, unit, nowPct, not
   const endText = named ? `${Math.round(nowPct)}%` : "";
   const startAt = named ? freeSpot([16, -8, 30, -22, 44].map((dy) => ({ x: a.x + 2, y: a.y + dy })), startText, "start", scale, lines, taken, bounds) : null;
   if (startAt) taken.push(startAt.box);
-  const endAt = named && nowLabel ? freeSpot([18, -10, 32, -24, 46].map((dy) => ({ x: z.x - 2, y: z.y + dy })), endText, "end", scale, lines, taken, bounds) : null;
+  const endAt = named ? freeSpot([18, -10, 32, -24, 46].map((dy) => ({ x: z.x - 2, y: z.y + dy })), endText, "end", scale, lines, taken, bounds) : null;
   if (endAt) taken.push(endAt.box);
   const showTop = series.top.y * k >= 10 && series.top.x >= first.x && series.top.x < last.x - 60_000 && w > 0;
   const topText = `${Math.round(series.top.y * k)} ${speedUnit}`;
