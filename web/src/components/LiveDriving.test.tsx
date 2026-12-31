@@ -83,6 +83,11 @@ describe("LiveDrivingView", () => {
     expect((await screen.findByTestId("live-truck-card")).textContent).toContain("Cost so far$3.50estimate, home rate");
     expect(screen.queryByTestId("gauge-cost")).toBeNull();
   });
+  it("draws a small gauge left alone on its row at the large size", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
+    show(<LiveDrivingView vehicle={truck} state={state({ pack_temp_avg_c: 0, pack_temp_min_c: 0, pack_temp_max_c: 0 } as Partial<VehicleState>)} />);
+    expect((await screen.findByTestId("gauge-average")).className).toContain("sm:basis-56");
+  });
   it("says every mile, not every 1 miles", async () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, efficiency: { mi: { size: 1, values: [2.5, 2.1] } } } as never);
     show(<LiveDrivingView vehicle={truck} state={state()} />);

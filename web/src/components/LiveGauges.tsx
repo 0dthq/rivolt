@@ -84,7 +84,8 @@ export function Gauges({ items, note }: { items: (Gauge | null | false | undefin
     list.length > 0 && (
       <div className="flex flex-wrap gap-2">
         {list.map((g) => (
-          <Tile key={g.id} g={g} />
+          // A gauge alone on its row has the whole width: drawn small there it looks like something is missing beside it.
+          <Tile key={g.id} g={list.length === 1 ? { ...g, large: true } : g} />
         ))}
       </div>
     );
