@@ -5,7 +5,8 @@
 //   node ops/release/qa-gate/run.mjs --base https://preview.rivolt.dev --out /tmp/gate [--expect-version 1.2.3-rc.1 --wait-version 40]
 //        [--validated <sha|tag> --rc <sha|tag>] [--browser webkit|chromium] [--no-signout] [--manifest file.json]
 //
-// Credentials: RIVOLT_QA_USER and RIVOLT_QA_PASS, else the macOS Keychain item named by --keychain (default rivolt-preview-login).
+// Credentials: RIVOLT_QA_USER and RIVOLT_QA_PASS, else the macOS Keychain item named by --keychain (default rivolt-preview-qa-36,
+// an account with a truck). --sim signs in to the admin site with --admin-keychain (default rivolt-preview-qa-admin).
 // They are never printed or written. Playwright comes from web/node_modules (the repo's pinned version): run `npm ci` in web/ first.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -29,7 +30,8 @@ const { values: a } = parseArgs({
     validated: { type: "string" },
     rc: { type: "string" },
     web: { type: "string", default: join(repo, "web") },
-    keychain: { type: "string", default: "rivolt-preview-login" },
+    keychain: { type: "string", default: "rivolt-preview-qa-36" },
+    "admin-keychain": { type: "string", default: "rivolt-preview-qa-admin" },
     "no-signout": { type: "boolean", default: false },
     reads: { type: "string", default: "8" },
     sim: { type: "boolean", default: false },
@@ -48,12 +50,14 @@ let pw;
 try { pw = createRequire(join(a.web, "package.json"))("@playwright/test"); } catch { console.error(`Playwright not found under ${a.web}/node_modules: run "npm ci" in web/ (or pass --web)`); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function credentials() {
-  if (process.env.RIVOLT_QA_USER && process.env.RIVOLT_QA_PASS) return { user: process.env.RIVOLT_QA_USER, pass: process.env.RIVOLT_QA_PASS };
+// The app account (with a truck), or with admin the admin account the sim is booked with: two different accounts.
+function credentials({ admin = false } = {}) {
+  if (!admin && process.env.RIVOLT_QA_USER && process.env.RIVOLT_QA_PASS) return { user: process.env.RIVOLT_QA_USER, pass: process.env.RIVOLT_QA_PASS };
   const sec = (args) => execFileSync("security", args, { encoding: "utf8" });
-  const user = /"acct"<blob>="([^"]*)"/.exec(sec(["find-generic-password", "-s", a.keychain]))?.[1];
-  const pass = sec(["find-generic-password", "-s", a.keychain, "-w"]).trim();
-  if (!user || !pass) throw new Error(`no credentials in the Keychain item ${a.keychain}`);
+  const item = a[admin ? "admin-keychain" : "keychain"];
+  const user = /"acct"<blob>="([^"]*)"/.exec(sec(["find-generic-password", "-s", item]))?.[1];
+  const pass = sec(["find-generic-password", "-s", item, "-w"]).trim();
+  if (!user || !pass) throw new Error(`no credentials in the Keychain item ${item}`);
   return { user, pass };
 }
 
@@ -109,8 +113,8 @@ async function versionGate() {
 }
 
 // The sign-in form on root (the app or the admin site), in an open page.
-async function signInForm(pg, root) {
-  const { user, pass } = credentials();
+async function signInForm(pg, root, who) {
+  const { user, pass } = credentials(who);
   await pg.goto(`${root}/login`, { waitUntil: "domcontentloaded" });
   const email = pg.locator("input[autocomplete=username]");
   const choose = pg.getByRole("button", { name: /Continue with Email/ });
@@ -135,7 +139,7 @@ async function signIn(browser) {
 async function bookSim(browser, stage) {
   const adminBase = (a["admin-base"] ?? base.replace("//preview.", "//admin-preview.")).replace(/\/$/, "");
   const token = accessToken();
-  const { first, second } = await bookPair({ browser, adminBase, token, login: (pg, root) => signInForm(pg, root) });
+  const { first, second } = await bookPair({ browser, adminBase, token, login: (pg, root) => signInForm(pg, root, { admin: true }) });
   stage(first.status === 200 && second.status === 200 ? "sim pair booked" : "sim pair refused");
   return pairLines(first, second);
 }
