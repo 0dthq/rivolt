@@ -129,7 +129,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 		}
 		tokenReq, err := srs.LookupToken(r.Context(), body.SignupToken)
 		if err != nil {
-			signupTokenFailed(w, r, m, log, "post", err, "signup link is invalid or expired")
+			signupTokenFailed(w, r, m, log, "post", err, "This sign-up link is invalid or has expired.")
 			return
 		}
 		countSignupToken(m, "post", "ok")
