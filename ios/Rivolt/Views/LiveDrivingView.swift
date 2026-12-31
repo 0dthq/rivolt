@@ -7,6 +7,13 @@ enum LiveDrivingLogic {
     static let milesPerKm = 0.6213711922
 
     /// A drive on record counts too (a short stop keeps it open), but never over a charge.
+    /// "every mile", not "every 1 miles".
+    static func efficiencyTitle(size: Double, metric: Bool) -> String {
+        let unit = metric ? "km" : "mi"
+        let piece = size == 1 ? (metric ? "km" : "mile") : "\(NumberText.fixed(size, size == size.rounded() ? 0 : 1)) \(metric ? "km" : "miles")"
+        return "Efficiency every \(piece), \(unit)/kWh"
+    }
+
     static func isDriving(kind: NowSnapshot.State, hasDrive: Bool) -> Bool { kind == .driving || (hasDrive && kind != .charging) }
 
     static func arrival(_ a: LiveDestination.Arrival?) -> String? {
@@ -89,6 +96,8 @@ struct LiveDrivingView: View {
     let liveDrive: LiveDrive?
     let destination: LiveDestination?
 
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(AppState.self) private var appState: AppState?
     @State private var rows: [DriveSample] = []
     @State private var rowsStart: Date?
@@ -132,8 +141,8 @@ struct LiveDrivingView: View {
                     .accessibilityIdentifier("live-also")
             }
         }
-        .task(id: liveDrive?.startedAt) {
-            guard let start = liveDrive?.startedAt, let client = appState?.client else { return }
+        .task(id: "\(liveDrive?.startedAt?.timeIntervalSince1970 ?? 0)|\(tabActive)|\(scenePhase == .active)") {
+            guard tabActive, scenePhase == .active, let start = liveDrive?.startedAt, let client = appState?.client else { return }
             while !Task.isCancelled {
                 // A failed read keeps what is drawn.
                 if let read = try? await client.driveSamples(since: start.addingTimeInterval(-60), until: Date.now.addingTimeInterval(60), vehicleID: vehicle.id, limit: Self.limit) {
@@ -189,11 +198,10 @@ struct LiveDrivingView: View {
 
     private func efficiency(_ p: LiveDrive.Pieces) -> some View {
         let unit = metric ? "km" : "mi"
-        let size = NumberText.fixed(p.size, p.size == p.size.rounded() ? 0 : 1)
         let spoken = p.values.enumerated().map { i, v in
             "\(NumberText.fixed(Double(i) * p.size, 0)) to \(NumberText.fixed(Double(i + 1) * p.size, 0)) \(unit): \(v.map { NumberText.fixed($0, 1) } ?? "no reading")"
         }.joined(separator: ", ")
-        return ThemeSection(title: "Efficiency every \(size) \(metric ? "km" : "miles"), \(unit)/kWh") {
+        return ThemeSection(title: LiveDrivingLogic.efficiencyTitle(size: p.size, metric: metric)) {
             Chart(Array(p.values.enumerated()), id: \.offset) { i, v in
                 RectangleMark(xStart: .value("From", Double(i) * p.size + p.size * 0.1), xEnd: .value("To", Double(i + 1) * p.size - p.size * 0.1),
                               yStart: .value("Base", 0), yEnd: .value("Efficiency", v ?? 0))

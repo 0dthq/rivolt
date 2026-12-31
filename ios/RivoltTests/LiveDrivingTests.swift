@@ -73,4 +73,10 @@ final class LiveDrivingTests: XCTestCase {
         XCTAssertFalse(LiveDrivingLogic.nearEnd(milesLeft: 30, driven: 10))
         XCTAssertFalse(LiveDrivingLogic.nearEnd(milesLeft: nil, driven: 10))
     }
+
+    func testAPieceOfOneHasNoNumberInTheTitle() {
+        XCTAssertEqual(LiveDrivingLogic.efficiencyTitle(size: 1, metric: false), "Efficiency every mile, mi/kWh")
+        XCTAssertEqual(LiveDrivingLogic.efficiencyTitle(size: 1, metric: true), "Efficiency every km, km/kWh")
+        XCTAssertEqual(LiveDrivingLogic.efficiencyTitle(size: 2, metric: false), "Efficiency every 2 miles, mi/kWh")
+    }
 }

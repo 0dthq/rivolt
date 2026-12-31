@@ -182,6 +182,8 @@ private struct LiveDriveMapView: UIViewRepresentable {
             var coords = coordinates(LiveDriveMap.framed(trail: drawn.trail, route: drawn.destination?.routePoints ?? [], pin: pin, nearEnd: drawn.nearEnd))
             if coords.count >= 2 {
                 map.setVisibleCoordinates(&coords, count: UInt(coords.count), edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 32, right: 32), animated: false)
+                // The first minute of a drive is a few metres: full screen must not open on them (pinching still goes closer).
+                if map.zoomLevel > 16 { map.setZoomLevel(16, animated: false) }
             } else if let one = coords.first {
                 map.setCenter(one, zoomLevel: 15, animated: false)
             }
