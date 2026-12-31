@@ -362,7 +362,7 @@ enum RouteSnap {
             var kind = 0
         }
 
-        var allCoords: [Coord] { pieces.flatMap(\.coords) + routedGaps.flatMap { $0 } }
+        var allCoords: [Coord] { pieces.flatMap(\.coords) + routedGaps.flatMap { $0 } + gaps.flatMap { [$0.from, $0.to] } }
 
         /// The speed bands this drive uses, slowest first (what the legend lists).
         var usedSpeeds: [Speed] { Speed.allCases.filter { band in pieces.contains { $0.speed == band } } }

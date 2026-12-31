@@ -248,6 +248,14 @@ final class WayFillTests: XCTestCase {
         XCTAssertEqual(taken[0].gaps.count, 0)
     }
 
+    func testTheMapFramesTheEndsOfOpenHoles() async throws {
+        // 500 m recorded near home, then fixes 2 km apart out to 6.5 km.
+        let way = path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (1...3).map { rec(0, 500 + Double($0) * 2000, 50 + Double($0) * 200) })
+        let snapped = await RouteSnap.snap(way, source: HoleRouter(north: 3000 * 3))
+        let east = try XCTUnwrap(snapped).allCoords.map { $0.lon * 111_195 }
+        XCTAssertEqual(try XCTUnwrap(east.max()) - XCTUnwrap(east.min()), 6500, accuracy: 1)
+    }
+
     private func wholeBack() -> RouteSnap.Path { path((0...20).map { rec(8, 2000 - Double($0) * 100, 1000 + Double($0) * 10) }) }
 
     private func open(_ way: RouteSnap.Path) async throws -> (before: Int, after: Int) {
