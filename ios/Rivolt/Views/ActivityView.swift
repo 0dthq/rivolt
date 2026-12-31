@@ -162,23 +162,9 @@ struct ActivityView: View {
                 } else {
                     status
                 }
-                ForEach(onlyTrips ? [] : days) { day in
-                    VStack(alignment: .leading, spacing: 12) {
-                        ActivityDayHeader(day: day.day, calendar: calendar)
-                        VStack(spacing: 0) {
-                            ForEach(day.trips) { t in
-                                FeedRail(color: Theme.accentFill) { RoadTripRow(trip: t, currency: roadTrips.list?.currency ?? "USD", calendar: calendar) { openTrip = t.tripId } }
-                            }
-                            ForEach(day.items) { item in
-                                NavigationLink {
-                                    ActivityDetailView(item: item, calendar: calendar)
-                                } label: {
-                                    ActivityFeedRow(item: item, calendar: calendar)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
+                let shownDays = onlyTrips ? [] : days
+                if !shownDays.isEmpty {
+                    ActivityDayList(days: shownDays, currency: roadTrips.list?.currency ?? "USD", calendar: calendar) { openTrip = $0 }
                 }
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
@@ -356,5 +342,36 @@ struct ActivityControls: View {
             .background(Theme.card.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
             .contentShape(Rectangle())
+    }
+}
+
+/// The list's days and their rows. Lazy: "All time" is up to thousands of rows, and building them all froze the screen for seconds.
+struct ActivityDayList: View {
+    let days: [ActivityDay]
+    let currency: String
+    let calendar: Calendar
+    let openTrip: (String) -> Void
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 16) {
+            ForEach(days) { day in
+                VStack(alignment: .leading, spacing: 12) {
+                    ActivityDayHeader(day: day.day, calendar: calendar)
+                    VStack(spacing: 0) {
+                        ForEach(day.trips) { t in
+                            FeedRail(color: Theme.accentFill) { RoadTripRow(trip: t, currency: currency, calendar: calendar) { openTrip(t.tripId) } }
+                        }
+                        ForEach(day.items) { item in
+                            NavigationLink {
+                                ActivityDetailView(item: item, calendar: calendar)
+                            } label: {
+                                ActivityFeedRow(item: item, calendar: calendar)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

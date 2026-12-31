@@ -135,7 +135,8 @@ final class NowLayoutTests: XCTestCase {
         XCTAssertTrue(try card("driving", awaited: true, trip: trip(in: 47), tripRead: false).spoken.contains("Arrive "), "its reads fail: the last answer stays")
         XCTAssertFalse(try card("driving", awaited: true, trip: trip(in: 0), tripRead: false).spoken.contains("Arrive "), "but not past its time")
         XCTAssertTrue(try arrives(in: 47, age: 120))
-        XCTAssertFalse(try arrives(in: 47, age: 300), "offline")
+        XCTAssertTrue(try arrives(in: 47, age: 300), "old, not yet lost")
+        XCTAssertFalse(try arrives(in: 47, age: 700), "offline")
         XCTAssertFalse(try arrives(in: 1, age: 120), "an old reading's arrival that has passed")
     }
 

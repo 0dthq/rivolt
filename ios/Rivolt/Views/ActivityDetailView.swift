@@ -20,8 +20,6 @@ struct ActivityDetailView: View {
     /// The charge with the price just set on this screen; the list's own copy is read again by the Activity screen behind.
     @State private var repriced: ActivityCharge?
     @State private var sharing: ActivityDrive?
-    /// The trimmed route for the share sheet's map, kept with the drive it belongs to (this screen is reused across drives).
-    @State private var postcard: (id: String, segments: [String])?
     /// The moment the timeline's cursor is on (drag or a moment button): the route map shows where the truck was, with the readout.
     @State private var scrub: Date?
 
@@ -104,14 +102,7 @@ struct ActivityDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $sharing) { d in
-            let segments = postcard?.id == d.id ? postcard?.segments ?? [] : []
-            ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "trip", date: d.startedAt, calendar: calendar),
-                           costHint: (d.estimatedCost ?? 0) > 0 ? "Adds the estimated charging cost." : nil,
-                           mapHint: segments.isEmpty ? nil : "Adds a map of the area you drove through, without place names. The start and end are cut off, and so is the area around your saved home.") { cost, map in
-                MoneyShareCard.trip(d, includeCost: cost, routeSegments: map ? segments : [], calendar: calendar)
-            }
-            .followsAppearance()
-            .task(id: d.id) { await loadPostcard(for: d) }
+            DriveReceiptSheet(drive: d, legEnds: legEnds, calendar: calendar, userID: state.lastMe?.userId).followsAppearance()
         }
         .themeTitleBar {
             VStack(spacing: 0) {
@@ -143,7 +134,7 @@ struct ActivityDetailView: View {
             Button("Share") { sharing = d }
                 .font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                 .foregroundStyle(Theme.textBody)
-                .accessibilityLabel("Share this trip")
+                .accessibilityLabel("Share this drive")
         }
         Button { dismiss() } label: {
             Label { Text(backLabel) } icon: { AppIconView(.back, size: 18) }.font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
@@ -163,12 +154,11 @@ struct ActivityDetailView: View {
         }
     }
 
-    /// The share sheet's map (design-preview key `share_map`): fetched when the sheet opens. A drive with no usable route, or a
-    /// failed call, simply has no toggle.
-    private func loadPostcard(for d: ActivityDrive) async {
-        postcard = nil
-        guard state.designPreview.contains("share_map") else { return }
-        guard let p = try? await state.client.drivePostcard(id: d.id), !p.route.segments.isEmpty else { return }
-        postcard = (d.id, p.route.segments)
+    /// The start and each leg's end of a merged round trip, from the routes this screen read: they say which leg is There and which is Back,
+    /// and never reach the image.
+    private var legEnds: (start: (Double, Double), ends: [(Double, Double)])? {
+        guard case .drive(let d) = item, let list = d.legs, driveDetail.legs.map(\.leg.id) == list.map(\.id),
+              let first = driveDetail.legs.first else { return nil }
+        return ((first.route.startLat, first.route.startLon), driveDetail.legs.map { ($0.route.endLat, $0.route.endLon) })
     }
 }

@@ -92,8 +92,8 @@ final class LiveStillTests: XCTestCase {
     func testProblemsOnlyWhenSomethingIsWrong() throws {
         XCTAssertEqual(LiveStillLogic.problems(try state(shut), charging: false), [])
         let s = try state(shut + #","charger_derate_status":"active","charging_disabled_all":"true","alarm_sound_status":"active""#)
-        XCTAssertEqual(LiveStillLogic.problems(s, charging: true), ["Charger is running below full power", "Charging blocked by the truck", "Alarm on"])
-        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Charging blocked by the truck", "Alarm on"])
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: true), ["Charger is running below full power", "Charging blocked by the truck", "Alarm sounding"])
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Charging blocked by the truck", "Alarm sounding"])
     }
 
     func testOnlyWordsThatMeanOnAreOn() throws {

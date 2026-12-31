@@ -285,9 +285,9 @@ enum WayLanes {
     }
 
     /// The card's arrows over its lanes: white heads, each with a rim in its line's colour.
-    static func drawArrows(_ ctx: GraphicsContext, _ lanes: [[CGPoint]], tags: [String]) {
+    static func drawArrows(_ ctx: GraphicsContext, _ lanes: [[CGPoint]], tags: [String], theme: ReceiptTheme = .light) {
         for way in ["out", "back"] {
-            guard let color = TripReceiptCanvas.wayColor(way) else { continue }
+            guard let color = TripReceiptCanvas.wayColor(way, theme) else { continue }
             for arrow in arrowPlaces(zip(lanes, tags).filter { $0.1 == way }.map(\.0)) {
                 let h = head(at: arrow.at, angle: arrow.angle, look: card)
                 ctx.stroke(h, with: .color(color), style: StrokeStyle(lineWidth: 2 * card.rim, lineJoin: .round))

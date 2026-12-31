@@ -84,7 +84,7 @@ struct ChartsSection: View {
                 }
                 .chartXAxis {
                     AxisMarks(values: month.axisDays(calendar: calendar)) { value in
-                        AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                        AxisValueLabel(anchor: Self.axisAnchor(value.as(Date.self), of: month.allDays(calendar: calendar)), collisionResolution: .disabled) {
                             if let d = value.as(Date.self) { ChartAxisText(Self.dayLabel(d, calendar: calendar)) }
                         }
                     }
@@ -128,6 +128,13 @@ struct ChartsSection: View {
         return ChartMath.limitSegment(model.points?.charges ?? [], from: r.since, to: r.until, now: now, live: limit)
     }
 
+    /// A date near an end of the plot starts or ends at its tick, so it does not run past the plot into the card's border; the others, and
+    /// every date of a week, sit under their day.
+    static func axisAnchor(_ day: Date?, of all: [Date]) -> UnitPoint {
+        guard all.count > 8, let day, let i = all.firstIndex(of: day) else { return .top }
+        return i < 2 ? .topLeading : i >= all.count - 3 ? .topTrailing : .top
+    }
+
     /// "Oct 1", the day charts' day labels in the reader's language (the web's `dayName`).
     static func dayLabel(_ day: Date, calendar: Calendar) -> String { SocDaily.dayLabel(day, calendar: calendar) }
 }
@@ -137,9 +144,10 @@ struct ChartsSection: View {
 /// sentence.
 struct ChartAxisLabel: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let color: Color
+    init(_ text: String, color: Color = Theme.textSecondary) { self.text = text; self.color = color }
     var body: some View {
-        Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .regular, relativeTo: .caption2)).foregroundStyle(Theme.textSecondary)
+        Text(text).font(Theme.sans(ThemeTokens.typeChartAxis, .regular, relativeTo: .caption2)).foregroundStyle(color)
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }

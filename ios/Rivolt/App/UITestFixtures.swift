@@ -204,7 +204,7 @@ final class FixtureURLProtocol: URLProtocol {
             if method == "POST", path.hasSuffix("/trips/zones") { return ProcessInfo.processInfo.arguments.contains("-uitest-start-clock") ? "trip_zones" : nil }
             if method == "POST", path.hasSuffix("/trips/plan-multiday") { return "trip_plan_multiday_apart" }
             if method == "GET", path.hasPrefix("/api/drives/rt-leg-"), ProcessInfo.processInfo.arguments.contains("-uitest-round-trip") { return "drive_" + path.dropFirst("/api/drives/".count) }
-            // The share sheet's map toggle (design-preview key share_map) needs a trimmed route for the drive.
+            // The drive receipt's map needs a trimmed route for the drive.
             if method == "GET", path.hasPrefix("/api/drives/"), path.hasSuffix("/postcard") { return "drive_postcard" }
             // A price set on a charge (the Pricing card's editor): accepted, 204 on the real server.
             if method == "PATCH", path.hasPrefix("/api/charges/"), path.hasSuffix("/pricing") { return "empty_object" }

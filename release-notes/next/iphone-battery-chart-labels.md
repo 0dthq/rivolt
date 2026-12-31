@@ -1,0 +1,1 @@
+- iPhone: the battery chart's limit and high/low labels stay readable where the line crosses them.

@@ -4,7 +4,13 @@ import Foundation
 /// `GET /api/drives/{id}/postcard`: only the trimmed route is read (the share card's optional map).
 struct DrivePostcard: Decodable, Equatable {
     struct Route: Decodable, Equatable { let segments: [String] }
+    /// An end's town or county name, present only when names were asked for. The server's coordinates beside it are not read.
+    struct Area: Decodable, Equatable { let label: String? }
     let route: Route
+    var start: Area?
+    var end: Area?
+    /// A merged round trip's map: which leg each segment is from.
+    var of: [Int]?
 }
 
 /// The route of one drive from `GET /api/drives/{id}`, as the map draws it: the recorded GPS trace and its two ends.
