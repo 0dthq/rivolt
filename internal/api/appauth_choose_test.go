@@ -110,6 +110,9 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 	}
 }
 
+// pageAsksOutside finds a script or anything that would be fetched from another server.
+var pageAsksOutside = regexp.MustCompile(`(?i)<script|<link|<img|@import|\son\w+=|(?:href|src)="(?:https?:)?//|url\(['"]?(?:https?:)?//`)
+
 // The page is the first one a new person sees: it carries the logo, and the site's font from this server's own build. It must not run a
 // script or ask another server for anything; a build without the web app gets the system font.
 func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
@@ -124,12 +127,11 @@ func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
 	if strings.Contains(bare, "@font-face") {
 		t.Error("no web build: the page still asks for a font file")
 	}
-	outside := regexp.MustCompile(`(?i)<script|<link|<img|@import|\son\w+=|(?:href|src)="(?:https?:)?//|url\(['"]?(?:https?:)?//`)
 	for name, page := range map[string]string{"built": built, "bare": bare} {
 		if !strings.Contains(page, `<svg class="logo"`) || !strings.Contains(page, "system-ui") {
 			t.Errorf("%s: no logo or no system font to fall back to", name)
 		}
-		if m := outside.FindString(page); m != "" {
+		if m := pageAsksOutside.FindString(page); m != "" {
 			t.Errorf("%s: the page has %q", name, m)
 		}
 	}

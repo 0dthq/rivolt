@@ -57,6 +57,16 @@ describe("/signup?from=app", () => {
     vi.restoreAllMocks();
   });
 
+  it("follows a light phone, and only when opened from the app", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("light"), addEventListener: () => {}, removeEventListener: () => {} }));
+    await mount("/signup?from=app");
+    await vi.waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("light"));
+    cleanup();
+    await mount("/signup");
+    await screen.findByRole("heading", { name: "Create your Rivolt account" });
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+
   it("asks only for the email: no provider buttons, no website sign-in, no website demo", async () => {
     await mount("/signup?from=app");
     expect(await screen.findByRole("button", { name: "Email me a sign-up link" })).toBeTruthy();

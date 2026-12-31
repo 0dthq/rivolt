@@ -189,11 +189,12 @@ func (a *AppAuth) handleAppFinishPage(d Deps) http.HandlerFunc {
 		if d.sysDB() != nil {
 			_ = d.sysDB().QueryRowContext(r.Context(), `SELECT username FROM users WHERE id = $1`, uid).Scan(&name) // system pool: the app sign-in exchange runs before the app has a session
 		}
-		consentHeaders(w)
+		consentPageHeaders(w)
 		_ = appConsentPage.Execute(w, appConsent{
 			Username: emailOff(name),
 			Action:   appFinishPath,
 			Token:    a.Store.ConsentToken(c.Value),
+			Font:     appPageFont(d.WebFS),
 		})
 	}
 }
@@ -252,6 +253,12 @@ func consentHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 }
 
+// consentPageHeaders: consentHeaders, and the page's font file from this server.
+func consentPageHeaders(w http.ResponseWriter) {
+	consentHeaders(w)
+	w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; font-src 'self'")
+}
+
 type appConsent struct {
 	// Username is trusted HTML (emailOff: escaped, then wrapped in markers),
 	// safe only as element text. In an attribute, URL or script it needs its
@@ -259,6 +266,8 @@ type appConsent struct {
 	Username template.HTML
 	Action   string
 	Token    string
+	// Font as in appChoose.
+	Font string
 }
 
 // emailOff escapes the username and wraps it in Cloudflare's email_off
@@ -272,27 +281,43 @@ func emailOff(name string) template.HTML {
 	return template.HTML("<!--email_off-->" + template.HTMLEscapeString(name) + "<!--/email_off-->")
 }
 
+// appPageStyle and appPageBrand are the look of the two pages of the app's
+// sign-in sheet that the server writes itself: the card, colours (index.css)
+// and logo of the web sign-up page between them. They carry everything
+// themselves: no script, nothing from another server.
+const (
+	appPageStyle = `<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
+:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--box:#f5f5f5;--ink:#171717;--soft:#404040;--link:#007a55;--mark:#007a55;--glow:none;--sheen:none;--edge:0 1px 2px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--box:oklch(17.5% .011 262);--ink:#f5f5f5;--soft:#a1a1a1;--link:#00bc7d;--mark:#00d492;--glow:radial-gradient(120% 60% at 50% -10%,oklch(40% .05 250/.18),transparent 70%);--sheen:linear-gradient(180deg,oklch(100% 0 0/.03),transparent 45%);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:2.5rem 1rem;background:var(--glow) var(--bg);color:var(--ink);font:14px/1.45 Geist,-apple-system,system-ui,sans-serif}
+main{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--sheen);box-shadow:var(--edge)}
+.brand{display:flex;align-items:center;gap:.5rem;margin-bottom:1.5rem;font-size:18px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
+h1,h2{font-size:16px;font-weight:600;margin:0 0 .75rem}h2{margin:1.5rem 0 .25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+.choice{width:100%;font:inherit;display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;margin-top:.5rem;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--box);color:var(--ink);font-weight:500;text-decoration:none}
+.apple{background:#fff;color:#000;border-color:#a1a1a1}.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}
+p{margin:0 0 .75rem;overflow-wrap:anywhere}.note{color:var(--soft);margin:.75rem 0 0}h2+.note{margin:0 0 .75rem}.note a{color:var(--link);text-underline-offset:2px}</style>`
+	appPageBrand = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
+)
+
 // appConsentPage asks before handing the app a session. html/template
 // escapes the token; emailOff escapes the username.
 var appConsentPage = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sign in to the Rivolt app</title>
 <meta name="color-scheme" content="light dark">
-<style>:root{color-scheme:light dark}
-body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;background:#fff;color:#111}
-button{display:block;width:100%;font:inherit;padding:.9rem;margin:.6rem 0;border-radius:.6rem;border:1px solid #ccc;background:none;color:#111}
-button[value=allow]{background:#0a7d32;color:#fff;border-color:#0a7d32}.note{color:#666;font-size:15px}
-@media (prefers-color-scheme:dark){body{background:#111;color:#f2f2f2}button{color:#f2f2f2;border-color:#666}button[value=allow]{background:#2fb466;color:#06210f;border-color:#2fb466}.note{color:#b0b0b0}}</style>
-</head><body>
+` + appPageStyle + `
+</head><body><main>
+` + appPageBrand + `
 <h1>Sign in to the Rivolt iPhone app?</h1>
 <p>The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
 <p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="consent" value="{{.Token}}">
-<button type="submit" name="decision" value="allow">Continue</button>
-<button type="submit" name="decision" value="deny">Cancel</button>
+<button class="choice main" type="submit" name="decision" value="allow">Continue</button>
+<button class="choice" type="submit" name="decision" value="deny">Cancel</button>
 </form>
-</body></html>`))
+</main></body></html>`))
 
 func (a *AppAuth) toCallback(w http.ResponseWriter, r *http.Request, key, value string) {
 	u, err := url.Parse(a.CallbackURL)
@@ -395,8 +420,8 @@ type appChoose struct {
 	Font string
 }
 
-// appChooseFont finds this build's Geist file (Vite puts a hash in the name).
-func appChooseFont(web fs.FS) string {
+// appPageFont finds this build's Geist file (Vite puts a hash in the name).
+func appPageFont(web fs.FS) string {
 	if web == nil {
 		return ""
 	}
@@ -410,7 +435,7 @@ func appChooseFont(web fs.FS) string {
 }
 
 func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
-	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps)), Font: appChooseFont(d.WebFS)}
+	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps)), Font: appPageFont(d.WebFS)}
 	var also []string
 	email := false
 	for _, p := range ps {
@@ -456,32 +481,20 @@ func appTrialLine(p entitlements.Policy, now time.Time) string {
 
 // appChooseProvider is the first page of the app's sign-in sheet on a server
 // with more than one sign-in provider (rivolt.dev) or with open sign-ups:
-// existing accounts pick theirs, a new person can create one by email. It looks
-// like the sign-up page after it (SignupPage.tsx, colours from index.css), but
-// carries everything itself: no script, nothing from another server.
+// existing accounts pick theirs, a new person can create one by email.
 // html/template escapes the names and links.
 var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sign in to Rivolt</title>
 <meta name="color-scheme" content="light dark">
-<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
-:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--box:#f5f5f5;--ink:#171717;--soft:#404040;--link:#007a55;--mark:#007a55;--glow:none;--sheen:none;--edge:0 1px 2px rgba(0,0,0,.06)}
-@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--box:oklch(17.5% .011 262);--ink:#f5f5f5;--soft:#a1a1a1;--link:#00bc7d;--mark:#00d492;--glow:radial-gradient(120% 60% at 50% -10%,oklch(40% .05 250/.18),transparent 70%);--sheen:linear-gradient(180deg,oklch(100% 0 0/.03),transparent 45%);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07)}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:2.5rem 1rem;background:var(--glow) var(--bg);color:var(--ink);font:14px/1.45 Geist,-apple-system,system-ui,sans-serif}
-main{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--sheen);box-shadow:var(--edge)}
-.brand{display:flex;align-items:center;gap:.5rem;margin-bottom:1.5rem;font-size:18px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
-h1,h2{font-size:16px;font-weight:600;margin:0 0 .75rem}h2{margin:1.5rem 0 .25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
-.choice{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;margin-top:.5rem;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--box);color:var(--ink);font-weight:500;text-decoration:none}
-.apple{background:#fff;color:#000;border-color:#a1a1a1}.create{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}
-.note{color:var(--soft);margin:.75rem 0 0}h2+.note{margin:0 0 .75rem}.note a{color:var(--link);text-underline-offset:2px}</style>
+` + appPageStyle + `
 </head><body><main>
-<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>
+` + appPageBrand + `
 <h1>Sign in to Rivolt</h1>
 {{range .Providers}}<a class="choice{{if .Apple}} apple{{end}}" href="{{.Href}}">{{if .Apple}}<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>{{end}}Continue with {{.Name}}</a>
 {{end}}{{if .CreateHref}}<h2>New here?</h2>
 {{if .Also}}<p class="note">Continuing with {{.Also}} creates your account. Or use your email:</p>{{end}}
-<a class="choice create" href="{{.CreateHref}}">Create an account with email</a>
+<a class="choice main" href="{{.CreateHref}}">Create an account with email</a>
 {{if .Trial}}<p class="note">{{.Trial}}</p>{{end}}{{end}}
 <p class="note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
 </main></body></html>`))

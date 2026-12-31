@@ -5,6 +5,7 @@ import { backend, ApiError, type OIDCProvider } from "../lib/api";
 import { ProviderButton } from "../components/ProviderButton";
 import Logo from "../components/Logo";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
+import { useSystemTheme } from "../lib/theme";
 import { track } from "../lib/track";
 import { rememberTermsTick } from "../lib/termsTick";
 import { Icon, doneIcon, ruleOpenIcon } from "../icons";
@@ -78,6 +79,7 @@ export default function SignupPage() {
   // ?from=app: the iPhone app's sign-in sheet opened this page, or the person followed the link mailed for it. Everything then leads back
   // to the app: no provider buttons (they return to the website), no /login. The word only labels the sign-up on the server.
   const fromApp = search.get("from") === "app";
+  useSystemTheme(fromApp); // the app's sign-in page before this one follows the phone; from the website it stays dark
   const from = fromApp ? ({ from: "app" } as const) : {};
   // /signup/full?email=...&provider=... is the redirect target from
   // the OIDC callback when the signup cap is exceeded. We surface a
