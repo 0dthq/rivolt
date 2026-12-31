@@ -2759,7 +2759,7 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.At = m.clock()
 	next.Latitude = g.Latitude
 	next.Longitude = g.Longitude
-	next.SpeedKph = g.SpeedMS * 3.6
+	next.SpeedKph, next.heldKph = g.SpeedMS*3.6, 0
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
@@ -3048,26 +3048,17 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 				d2, o2 := known(2)
 				d3, o3 := known(3)
 				d4, o4 := known(4)
-				if o1 && o2 && o3 && o4 {
-					next.DoorsClosed = d1 && d2 && d3 && d4
-					next.ClosuresUnreported &^= closureDoors
+				for i, d := range []struct{ closed, ok bool }{{d1, o1}, {d2, o2}, {d3, o3}, {d4, o4}} {
+					if d.ok {
+						next.setClosure(doorFL<<i, !d.closed)
+					}
 				}
-				if v, o := known(closInstFrunk); o {
-					next.FrunkClosed = v
-					next.ClosuresUnreported &^= closureFrunk
+				for member, inst := range map[uint32]int{shutFrunk: closInstFrunk, shutLiftgate: closInstLiftgate, shutTailgate: closInstTailgate, shutTonneau: closInstTonneau} {
+					if closed, ok := known(inst); ok {
+						next.setClosure(member, !closed)
+					}
 				}
-				if v, o := known(closInstLiftgate); o {
-					next.LiftgateClosed = v
-					next.ClosuresUnreported &^= closureLiftgate
-				}
-				if v, o := known(closInstTailgate); o {
-					next.TailgateClosed = v
-					next.ClosuresUnreported &^= closureTailgate
-				}
-				if v, o := known(closInstTonneau); o {
-					next.TonneauClosed = v
-					next.ClosuresUnreported &^= closureTonneau
-				}
+				next.deriveClosures()
 				// Windows ride on the closures topic as instances 12-15
 				// (mapping confirmed live on the R1S — see the closInst*
 				// consts). Same "open"/"closed"/"" string shape the UI
@@ -3096,29 +3087,24 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 			"vehicle", vehicleID, "topic", "locks",
 			"px_ok", ok, "px_states", lk, "ts_ms", f.TimestampMs)
 		if m.parallaxDriveDynamics && ok {
-			// Locked = all four door locks present, known, and LOCKED.
-			allLocked, all4 := true, true
-			for inst := 1; inst <= 4; inst++ {
-				s, p := lk[inst]
-				if !p || s == 0 {
-					all4 = false
-					break
+			// Each door lock that is present and known; 1 is locked.
+			m.mu.Lock()
+			if base := m.cache[vehicleID]; base != nil {
+				next := *base
+				next.At = m.clock()
+				seen := false
+				for inst := 1; inst <= 4; inst++ {
+					if s, p := lk[inst]; p && s != 0 {
+						next.setClosure(lockFL<<(inst-1), s != lockStatusLocked)
+						seen = true
+					}
 				}
-				if s != lockStatusLocked {
-					allLocked = false
-				}
-			}
-			if all4 {
-				m.mu.Lock()
-				if base := m.cache[vehicleID]; base != nil {
-					next := *base
-					next.At = m.clock()
-					next.Locked = allLocked
-					next.ClosuresUnreported &^= closureLocked
+				if seen {
+					next.deriveClosures()
 					m.putCacheLocked(vehicleID, &next)
 				}
-				m.mu.Unlock()
 			}
+			m.mu.Unlock()
 		}
 	case rvmAlarmState:
 		// security.alarm.state field 1 = sound_alarm (APK enum). Applied
@@ -3868,6 +3854,20 @@ func mergeState(prev, next *State) *State {
 	mergeFloat(&out.Latitude, next.Latitude)
 	mergeFloat(&out.Longitude, next.Longitude)
 	mergeFloat(&out.SpeedKph, next.SpeedKph)
+	// A speed of 0 the truck sent is a real 0; only a frame without one keeps the last speed.
+	out.speedZero = false
+	switch {
+	case next.speedZero:
+		if prev.SpeedKph > 0 {
+			out.heldKph = prev.SpeedKph
+		}
+		out.SpeedKph = 0
+	case next.SpeedKph > 0:
+		out.heldKph = 0
+	case next.heldKph > 0:
+		// next is the cache folded over a REST poll, stopped with its speed held: its 0 and the held speed both stand.
+		out.SpeedKph, out.heldKph = 0, next.heldKph
+	}
 	mergeFloat(&out.HeadingDeg, next.HeadingDeg)
 	mergeFloat(&out.AltitudeM, next.AltitudeM)
 	mergeFloat(&out.CabinTempC, next.CabinTempC)
@@ -4489,6 +4489,12 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 			m.wokeAt = make(map[string]time.Time)
 		}
 		m.wokeAt[vehicleID] = m.clock()
+	}
+	if next != nil {
+		next.speedZero = false
+		if v := m.vehicleInfo[vehicleID]; v != nil {
+			next.ClosuresComplete = closuresComplete(v.Model, next.ClosuresSeen)
+		}
 	}
 	m.cache[vehicleID] = next
 	m.logUnreportedClosuresLocked(vehicleID, next)

@@ -3,6 +3,7 @@ package rivian
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/apohor/rivolt/internal/fleetbucket"
@@ -29,20 +30,22 @@ func TestTakeoverActiveFromTheSnapshot(t *testing.T) {
 
 // No limiter: no pacing and no panic. With one, the second call within a burst of 1 waits for its token.
 func TestTakeoverWaitPaces(t *testing.T) {
-	m := NewStateMonitor(nil, nil)
-	start := time.Now()
-	m.takeoverWait(context.Background(), "seed", "", true, "v-1")
-	if time.Since(start) > 20*time.Millisecond {
-		t.Error("no limiter still waited")
-	}
-	m.SetTakeoverLimiter(fleetbucket.New(fleetbucket.Config{LocalRPS: 2}))
-	start = time.Now()
-	for i := 0; i < 4; i++ { // burst 2, then 500 ms apiece
+	synctest.Test(t, func(t *testing.T) { // fake time: a loaded machine adds none
+		m := NewStateMonitor(nil, nil)
+		start := time.Now()
 		m.takeoverWait(context.Background(), "seed", "", true, "v-1")
-	}
-	if d := time.Since(start); d < 800*time.Millisecond {
-		t.Errorf("4 calls at 2/s took %v, want about 1 s", d)
-	}
+		if time.Since(start) != 0 {
+			t.Error("no limiter still waited")
+		}
+		m.SetTakeoverLimiter(fleetbucket.New(fleetbucket.Config{LocalRPS: 2}))
+		start = time.Now()
+		for i := 0; i < 4; i++ { // burst 2, then 500 ms apiece
+			m.takeoverWait(context.Background(), "seed", "", true, "v-1")
+		}
+		if d := time.Since(start); d < 800*time.Millisecond {
+			t.Errorf("4 calls at 2/s took %v, want about 1 s", d)
+		}
+	})
 }
 
 // A slow roll logs one line a minute per class, with the number of calls it stands for.

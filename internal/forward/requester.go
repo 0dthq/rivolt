@@ -84,7 +84,10 @@ type RequesterConfig struct {
 // Forwarder is the requester side: it decides whether a call that needs Rivian is served here or by the group's owner, and if by the
 // owner pushes it, waits for the signed reply and verifies it. Nothing is acquired (C2): no owner means the call is served here.
 type Forwarder struct {
-	cfg   RequesterConfig
+	cfg RequesterConfig
+	// now and after are the clock of the wait for a busy owner; a test replaces them, so it never depends on how fast the machine is.
+	now   func() time.Time
+	after func(time.Duration) <-chan time.Time
 	mu    sync.Mutex
 	polls map[string]*drainPoll // one poller per (group, old owner, epoch) on this pod: its waiters share the result
 }
@@ -102,7 +105,7 @@ func NewForwarder(cfg RequesterConfig) (*Forwarder, error) {
 			return 200*time.Millisecond + time.Duration(rand.Int64N(int64(300*time.Millisecond)))
 		}
 	}
-	return &Forwarder{cfg: cfg, polls: map[string]*drainPoll{}}, nil
+	return &Forwarder{cfg: cfg, polls: map[string]*drainPoll{}, now: time.Now, after: time.After}, nil
 }
 
 // UnavailableResult is the 503 a handler answers with Retry-After RetryAfterSeconds: the reply of a call nobody could serve.
@@ -208,24 +211,24 @@ func (f *Forwarder) Do(ctx context.Context, c Call, local func(context.Context) 
 		case "busy":
 			attempts-- // the owner was reached and ran nothing: this is not the one retry a lease change gets
 			if sawBusy {
-				if !time.Now().Before(busyUntil) {
+				if !f.now().Before(busyUntil) {
 					res, outcome, err := f.fallback(ctx, c, "local_busy", false, local)
 					res.Busy = outcome == "unavailable" || outcome == "no_local"
 					return res, outcome, err
 				}
 			} else if f.cfg.NoLocal || f.cfg.AcquireOnRequest {
-				busyUntil = time.Now().Add(BusyBudget(ctx, c.Kind))
+				busyUntil = f.now().Add(BusyBudget(ctx, c.Kind))
 			}
 			sawBusy = true
-			from := time.Now()
+			from := f.now()
 			select {
 			case <-ctx.Done():
 				f.count(c.Kind, "timeout")
 				return Result{Status: StatusUnavailable, Class: ClassUnavailable}, "timeout", nil
-			case <-time.After(f.cfg.Jitter()): // short every time: the calls that hold the slots ask again as soon as one ends (the days of a long trip)
+			case <-f.after(f.cfg.Jitter()): // short every time: the calls that hold the slots ask again as soon as one ends (the days of a long trip)
 			}
 			if b, ok := ctx.Value(busyWaitKey{}).(*atomic.Int64); ok {
-				b.Add(-int64(time.Since(from)))
+				b.Add(-int64(f.now().Sub(from)))
 			}
 			continue
 		case "moved", "timeout":

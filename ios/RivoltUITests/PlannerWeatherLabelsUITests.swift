@@ -102,7 +102,7 @@ final class PlannerWeatherLabelsUITests: XCTestCase {
         for _ in 0..<6 where drawn.count > 0 {
             map.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
                 .press(forDuration: 0.05, thenDragTo: map.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)), withVelocity: .fast, thenHoldForDuration: 0)
-            _ = settledLabels(app)
+            _ = settledLabels(app, atLeast: 0)   // none left is where this ends: waiting for one spends all 40 reads
         }
         XCTAssertEqual(drawn.count, 0, "panned away from Day 1")
         day1.tap()

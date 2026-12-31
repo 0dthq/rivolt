@@ -47,11 +47,11 @@ export const SOURCES: SourceInfo[] = [
   },
   {
     id: "csv",
-    label: "Other tools (CSV)",
-    how: ["Save your drives or your charges as a CSV file with a header line.", "Add one file at a time, then say which column is which."],
-    files: "One CSV file",
+    label: "Other tools (CSV, or a copy as ZIP)",
+    how: ["Save your drives or your charges as a CSV file with a header line, or download your copy of your data as a ZIP.", "Add one file, then say which column is which."],
+    files: "One CSV or ZIP file",
     help: "",
-    accept: ".csv,text/csv",
+    accept: ".csv,.zip,text/csv,application/zip",
     maxMB: 50,
     maxFiles: 1,
   },
@@ -62,7 +62,7 @@ const BATCH_SOURCE_LABELS: Record<string, string> = {
   tezlab_import: "TezLab",
   abrp_import: "A Better Routeplanner",
   rivnly_import: "Rivnly",
-  csv_import: "CSV file",
+  csv_import: "Your own file",
   electrafi_import: "ElectraFi",
 };
 export function importSourceLabel(source: string): string {

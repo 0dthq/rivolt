@@ -1424,6 +1424,7 @@ export const backend = {
     api.post<{ redirect_to: string }>("/api/auth/hydra/passkey/finish", body),
   signup: (body: {
     signup_token: string;
+    from?: "app"; // the sign-up started in the iPhone app: only labels the count
     display_name?: string;
     password: string;
   }) => api.post<{ ok: boolean; signed_in?: boolean }>("/api/signup", body),
@@ -1454,6 +1455,8 @@ export const backend = {
       login_hint?: string;
       // Whether this install lets the person sign in with a passkey (absent: no).
       passkeys?: boolean;
+      // An existing account signs in again to confirm an action (absent: an ordinary sign-in).
+      fresh?: boolean;
     }>(`/api/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}`),
   // hydraLoginPost authenticates the user against Kratos via
   // Rivolt's backend and asks Hydra to accept the login. The
@@ -1842,7 +1845,7 @@ export const backend = {
   // Pre-account waitlist. Public requestSignup is used by /signup
   // when the visitor has no invite code. Admin endpoints sit under
   // the same role gate as the rest of /api/admin.
-  requestSignup: (body: { email: string; message?: string }) =>
+  requestSignup: (body: { email: string; message?: string; from?: "app" }) =>
     api.post<{ ok: boolean; already_pending?: boolean; auto_approved?: boolean }>("/api/signup/request", body),
   // Magic-link prefill. Returns 410 when the token is invalid /
   // expired / used; the SPA branches on that to show a "request a
@@ -2373,6 +2376,7 @@ export type ImportChoices = {
   // A CSV of the user's own: what its rows are, and which column is which field.
   kind?: "drives" | "charges";
   columns?: Record<string, string>;
+  entry?: string;
 };
 export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 

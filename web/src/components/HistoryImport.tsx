@@ -20,7 +20,7 @@ import {
   warningText,
 } from "../lib/historyImport";
 import { importApi } from "../lib/importApi";
-import { CsvColumns, csvReady, type CsvAsk } from "./CsvColumns";
+import { CsvColumns, csvReady, ENTRY, type CsvAsk } from "./CsvColumns";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-50";
@@ -108,6 +108,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
     vehicle: fileVehicle || undefined,
     kind: source.id === "csv" ? kind : undefined,
     columns: source.id === "csv" && ask ? picks : undefined,
+    entry: source.id === "csv" ? picks[ENTRY] || undefined : undefined,
   };
   const previewM = useMutation({
     mutationFn: () => importApi.importPreview(files, choices),
@@ -119,7 +120,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
       const b = (e as { body?: { code?: string } & CsvAsk }).body;
       if (b?.code !== "need_columns") return;
       setAsk(b);
-      setPicks(Object.fromEntries(Object.entries(b.suggested).map(([k, v]) => [k, String(v)])));
+      setPicks((was) => ({ ...Object.fromEntries(Object.entries(b.suggested).map(([k, v]) => [k, String(v)])), ...(was[ENTRY] ? { [ENTRY]: was[ENTRY] } : {}) }));
     },
   });
   // The picks belong to one file read as one kind.
@@ -169,7 +170,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const overLimit = limitError(source, files.map((f) => f.size));
   const takeFiles = (list: FileList | null) => {
     if (!list || list.length === 0) return;
-    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name) && (source.id !== "csv" || /\.csv$/i.test(f.name))));
+    setFiles(Array.from(list).filter((f) => (source.id === "csv" ? /\.(csv|zip)$/i : electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name)));
     dropColumns();
     previewM.reset();
   };
@@ -208,7 +209,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
           <fieldset disabled={previewM.isPending} className="min-w-0 space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!previewM.isPending) takeFiles(e.dataTransfer.files); }}>
             {!allSources && <p className="text-neutral-300">Bring your drives and charges from ElectraFi. You see what will be added before anything is saved.</p>}
             <div>
-              <p className="font-medium text-neutral-200">{source.id === "csv" ? "Your CSV file" : `Export from ${source.label}`}</p>
+              <p className="font-medium text-neutral-200">{source.id === "csv" ? "Your file" : `Export from ${source.label}`}</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-neutral-300">
                 {source.how.map((h) => <li key={h}>{h}</li>)}
               </ol>
@@ -265,7 +266,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 ))}
               </fieldset>
             )}
-            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} tz={tz} onPick={setPicks} className={field} />}
+            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} tz={tz} onPick={setPicks} onEntry={(n) => { setAsk({ ...ask, columns: [], fields: [] }); setPicks({ [ENTRY]: n }); previewM.reset(); }} className={field} />}
             {electrafi && picked && !carPack && packField}
             {electrafi && picked && carPack && (
               <details>

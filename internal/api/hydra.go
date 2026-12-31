@@ -121,6 +121,7 @@ func hydraLoginGET(d hydraDeps) http.HandlerFunc {
 			RequestedScope: req.RequestedScope,
 			LoginHint:      req.OIDCContext.LoginHint,
 			Passkeys:       d.Passkeys != nil,
+			Fresh:          req.FreshLogin(),
 		})
 	}
 }
@@ -139,6 +140,8 @@ type hydraLoginGetResponse struct {
 	// Passkeys is true when the passkey sign-in routes exist on this server, so the login page offers the button only where it can
 	// work. Absent (false) on every deployment without RIVOLT_WEBAUTHN_RP_ID, such as prod today.
 	Passkeys bool `json:"passkeys,omitempty"`
+	// Fresh: the sign-in confirms an action of an existing account (prompt=login, stepup.go), so the page offers no new account.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // hydraLoginPOST handles POST /api/auth/hydra/login. Body:

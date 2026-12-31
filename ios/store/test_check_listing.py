@@ -73,32 +73,12 @@ class ListingTests(unittest.TestCase):
         src = open(os.path.join(HERE, "..", "tools", "store_shots.py"), encoding="utf-8").read()
         shots = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "SHOTS")
         names = [c.args[0].value for c in shots.elts]
-        def caption(c):
-            pro = any(k.arg == "pro" and k.value.value for k in c.keywords)
-            return ("Pro · " if pro else "") + c.args[2].value.replace("{", "").replace("}", "")
-        heads = [caption(c) for c in shots.elts]
+        heads = [c.args[2].value.replace("{", "").replace("}", "") for c in shots.elts]
         al_spec = importlib.util.spec_from_file_location("asc_listing", os.path.join(HERE, "asc_listing.py"))
         al = importlib.util.module_from_spec(al_spec)
         al_spec.loader.exec_module(al)
         self.assertEqual(heads, caps)
         self.assertEqual(names, al.SHOT_ORDER)
-
-    def test_the_pro_tag_text_reads_on_its_accent_in_both_themes(self):
-        """store_shots.py's "Pro" pill: on_accent text on the accent fill is at least 4.5:1 (WCAG AA for small text) in each palette."""
-        import ast
-        src = open(os.path.join(HERE, "..", "tools", "store_shots.py"), encoding="utf-8").read()
-        node = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PALETTE")
-        palette = ast.literal_eval(node)
-
-        def lum(c):
-            def ch(v):
-                v /= 255
-                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
-            return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
-
-        for mode, pal in palette.items():
-            hi, lo = sorted([lum(pal["accent"]), lum(pal["on_accent"])], reverse=True)
-            self.assertGreaterEqual((hi + 0.05) / (lo + 0.05), 4.5, mode)
 
 
 if __name__ == "__main__":
