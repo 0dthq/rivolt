@@ -50,6 +50,11 @@ type BatteryTemp struct {
 	PackKWh   float64 `json:"pack_kwh"`
 	Timestamp string  `json:"timestamp"`
 	RawB64    string  `json:"raw_b64"`
+	// Outcome is one of the BatteryFrame* constants. Shape is set on every frame without a cell temperature: what the
+	// payload is made of, never a value (see payloadShape).
+	Outcome  string `json:"outcome,omitempty"`
+	Shape    string `json:"shape,omitempty"`
+	shapeKey string
 }
 
 // errParallaxDone stops the subscription loop once the target frame
@@ -88,8 +93,8 @@ func (c *LiveClient) ProbeBatteryTemperature(ctx context.Context, vehicleID stri
 		if err != nil {
 			return err
 		}
-		if bt == nil {
-			return nil // other RVM / bad frame — keep waiting
+		if bt == nil || (bt.Outcome != BatteryFrameTemps && bt.Outcome != BatteryFrameZeroTemps) {
+			return nil // other RVM, bad frame or no temperature — keep waiting
 		}
 		result = bt
 		return errParallaxDone
@@ -289,7 +294,7 @@ type BatteryTempCallback func(*BatteryTemp)
 // migration): vehicleState stays the primary source, and a Parallax
 // topic is layered on for a field it lacks. The next topic Rivolt wants
 // (cold-weather SOC, richer thermal, …) follows this same shape.
-func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string, cb BatteryTempCallback) error {
+func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string, cb BatteryTempCallback, onSession func(result string)) error {
 	c.mu.Lock()
 	userTok := c.userSessionToken
 	c.mu.Unlock()
@@ -309,6 +314,7 @@ func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string
 			return err
 		}
 		bo.start()
+		frames := 0
 		err := c.runGenericSubscription(ctx, userTok, subParams{
 			operationName: "ParallaxMessages",
 			query:         qParallaxMessagesSubscription,
@@ -325,10 +331,18 @@ func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string
 				return perr
 			}
 			if bt != nil {
+				frames++
 				cb(bt)
 			}
 			return nil
 		})
+		if onSession != nil {
+			ended := err
+			if ctx.Err() != nil {
+				ended = nil // our own cancel, also one that lands while the session is still opening
+			}
+			onSession(batterySessionResult(frames, ended))
+		}
 		if err == nil {
 			return ctx.Err()
 		}
@@ -409,46 +423,66 @@ func (c *LiveClient) SubscribeDynamicsGNSS(ctx context.Context, vehicleID string
 	}
 }
 
-// parseBatteryFrame decodes a Parallax "next" frame into a BatteryTemp.
-// Returns (nil, nil) for frames of other RVM topics or a single
-// malformed payload (tolerated to keep the stream alive), and a non-nil
-// error only for a subscription-level GraphQL error (terminal).
+// parseBatteryFrame decodes a Parallax "next" frame into a BatteryTemp whose Outcome says what it held. Every frame yields
+// one, also an unreadable one (the stream stays alive); only a subscription-level GraphQL error returns an error (terminal).
 func parseBatteryFrame(raw json.RawMessage) (*BatteryTemp, error) {
 	var p parallaxNext
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, nil
+		return &BatteryTemp{Outcome: BatteryFrameUnreadable, Shape: "envelope", shapeKey: "envelope"}, nil
 	}
 	if len(p.Errors) > 0 {
 		return nil, &wsTextError{kind: "parallax subscription error", text: p.Errors[0].Message, code: gqlErrCode(p.Errors)}
 	}
 	msg := p.Data.ParallaxMessages
-	if msg.RVM != rvmBatteryState || msg.Payload == "" {
-		return nil, nil
+	if msg.RVM != rvmBatteryState {
+		return &BatteryTemp{Outcome: BatteryFrameOtherTopic}, nil
 	}
 	bt, err := decodeBatteryTemp(msg.Payload)
 	if err != nil {
-		return nil, nil // tolerate a single bad frame
+		bt = &BatteryTemp{Outcome: BatteryFrameUnreadable}
+		if b, derr := decodeBase64(msg.Payload); derr == nil {
+			bt.shapeKey, bt.Shape = payloadShape(b)
+		} else {
+			bt.shapeKey, bt.Shape = "not_base64", fmt.Sprintf("chars=%d not_base64", len(msg.Payload))
+		}
+		return bt, nil
 	}
 	bt.Timestamp = strings.Trim(string(msg.Timestamp), `"`)
 	bt.RawB64 = msg.Payload
 	return bt, nil
 }
 
-// decodeBatteryTemp base64-decodes a battery_state payload and pulls the
-// three pack cell temperatures out of its temperature_state submessage.
-func decodeBatteryTemp(b64 string) (*BatteryTemp, error) {
-	raw, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		if raw, err = base64.RawStdEncoding.DecodeString(b64); err != nil {
-			return nil, fmt.Errorf("base64: %w", err)
-		}
+// batterySessionResult classes one ended subscription session.
+func batterySessionResult(frames int, err error) string {
+	switch {
+	case frames > 0:
+		return BatterySessionFrames
+	case strings.EqualFold(wsErrCode(err), accessCodeForbidden):
+		return BatterySessionRefused
+	case err != nil:
+		return BatterySessionError
 	}
-	ts, ok, err := pbMessageField(raw, 2) // battery_state.temperature_state
+	return BatterySessionNoFrames
+}
+
+func decodeBase64(s string) ([]byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(s)
+	}
+	return raw, err
+}
+
+// decodeBatteryTemp base64-decodes a battery_state payload and pulls the three pack cell temperatures out of its
+// temperature_state submessage, and SoC and pack capacity out of charge_state. temperature_state is optional.
+func decodeBatteryTemp(b64 string) (*BatteryTemp, error) {
+	raw, err := decodeBase64(b64)
+	if err != nil {
+		return nil, fmt.Errorf("base64: %w", err)
+	}
+	ts, hasState, err := pbMessageField(raw, 2) // battery_state.temperature_state
 	if err != nil {
 		return nil, err
-	}
-	if !ok {
-		return nil, errors.New("no temperature_state (field 2) in battery_state")
 	}
 	avg, _, err := pbFloatField(ts, 1)
 	if err != nil {
@@ -462,7 +496,7 @@ func decodeBatteryTemp(b64 string) (*BatteryTemp, error) {
 	if err != nil {
 		return nil, err
 	}
-	bt := &BatteryTemp{CellAvgC: float64(avg), CellMaxC: float64(max), CellMinC: float64(min)}
+	bt := &BatteryTemp{CellAvgC: float64(avg), CellMaxC: float64(max), CellMinC: float64(min), Outcome: BatteryFrameTemps}
 	// charge_state (battery_state field 1) carries SoC + pack capacity as
 	// float64 (wire type 1), confirmed from a live frame: field 1 = SoC %
 	// (67.4 vs vehicleState ~68.7), field 2 = pack capacity kWh (~123.4,
@@ -475,6 +509,17 @@ func decodeBatteryTemp(b64 string) (*BatteryTemp, error) {
 		if cap, ok2, _ := pbDoubleField(cs, 2); ok2 {
 			bt.PackKWh = cap
 		}
+	}
+	switch {
+	case len(raw) == 0:
+		bt.Outcome = BatteryFrameEmpty
+	case !hasState:
+		bt.Outcome = BatteryFrameNoState
+	case avg == 0:
+		bt.Outcome = BatteryFrameZeroTemps
+	}
+	if bt.Outcome != BatteryFrameTemps {
+		bt.shapeKey, bt.Shape = payloadShape(raw)
 	}
 	return bt, nil
 }
@@ -549,16 +594,12 @@ func pbScan(buf []byte, fn func(field, wire int, val []byte)) error {
 			fn(field, wire, buf[i:i+8])
 			i += 8
 		case 2: // length-delimited
-			l, m := binary.Uvarint(buf[i:])
-			if m <= 0 {
-				return errors.New("protobuf: bad length")
+			start, end, ok := lengthPrefix(buf, i)
+			if !ok {
+				return errors.New("protobuf: bad length or truncated message")
 			}
-			i += m
-			if i+int(l) > len(buf) {
-				return errors.New("protobuf: truncated message")
-			}
-			fn(field, wire, buf[i:i+int(l)])
-			i += int(l)
+			fn(field, wire, buf[start:end])
+			i = end
 		case 5: // 32-bit
 			if i+4 > len(buf) {
 				return errors.New("protobuf: truncated 32-bit")

@@ -239,6 +239,9 @@ type StateMonitor struct {
 	// Guarded by mu.
 	lastVehStateSoC map[string]float64
 
+	// batteryShapes holds the shapes of battery_state frames without temperatures already logged, per vehicle. Guarded by mu.
+	batteryShapes map[string]map[string]bool
+
 	// Live recording stores (all optional — nil stores disable that
 	// particular writer). Samples captures every merged state update
 	// as a row in vehicle_state. Drives and charges capture derived
@@ -584,6 +587,7 @@ func NewStateMonitor(client *LiveClient, logger *slog.Logger) *StateMonitor {
 		nav:                   newNavStore(nil),
 		lastVehStateGPS:       make(map[string]time.Time),
 		lastVehStateSoC:       make(map[string]float64),
+		batteryShapes:         make(map[string]map[string]bool),
 		lastParallaxAt:        make(map[string]time.Time),
 		parallaxSleepFrames:   make(map[string]int),
 		lastTopicTs:           make(map[string]int64),
@@ -2605,63 +2609,80 @@ func (m *StateMonitor) batteryStateSubscriber(ctx context.Context, vehicleID str
 	if !ok {
 		return
 	}
-	err := m.client.SubscribeBatteryState(ctx, vehicleID, func(bt *BatteryTemp) {
-		// bt.Timestamp is a string of uncertain format; skip freshness
-		// (tsMs 0) — a real wake surfaces via gnss / drive-dynamics.
-		m.noteParallaxFrame(vehicleID, rvmBatteryState, 0)
-		if bt == nil {
-			return
-		}
-		if bt.SoCPct != 0 || bt.PackKWh != 0 {
-			// Phase-3 reconciliation: log Parallax SoC next to the last
-			// vehicleState SoC and their delta so the offset (≈1% observed)
-			// can be quantified before Parallax SoC is trusted for the
-			// drive/charge energy math it already feeds.
-			m.mu.RLock()
-			vehSoC := m.lastVehStateSoC[vehicleID]
-			m.mu.RUnlock()
-			var socDelta float64
-			if vehSoC > 0 && bt.SoCPct > 0 {
-				socDelta = bt.SoCPct - vehSoC
-			}
-			m.logger.Info("parallax battery_state charge",
-				"vehicle", vehicleID, "px_soc", bt.SoCPct, "px_pack_kwh", bt.PackKWh,
-				"vehicleState_soc", vehSoC, "soc_delta", socDelta)
-		}
-		m.mu.Lock()
-		if st := m.cache[vehicleID]; st != nil {
-			// Pack temp has been authoritative since the pack-temp work;
-			// it stays ungated (no vehicleState equivalent).
-			if bt.CellAvgC != 0 {
-				st.PackTempAvgC = bt.CellAvgC
-				st.PackTempMaxC = bt.CellMaxC
-				st.PackTempMinC = bt.CellMinC
-			}
-			// SoC/capacity gate on the same drive-dynamics flag as the
-			// other Parallax-authoritative fields, so they stay off in prod
-			// (vehicleState) until the flag is flipped there. Range guards
-			// also reject a mis-decoded (wrong wire type) value.
-			if m.parallaxDriveDynamics {
-				if bt.SoCPct > 0 && bt.SoCPct <= 100 {
-					st.BatteryLevelPct = bt.SoCPct
-				}
-				if bt.PackKWh > 0 && bt.PackKWh < 300 {
-					st.BatteryCapacityKWh = bt.PackKWh
-				}
-			}
-		}
-		m.mu.Unlock()
-		// Persist the vehicle-reported capacity straight through to
-		// vehicles.pack_kwh (observeBatteryCapacity fires the write-through
-		// hook) rather than waiting for a recordFrame merge to carry it —
-		// so PackKWhFor and the pack-health card's current-vs-documented
-		// both see the live value. Called outside the lock (it takes m.mu).
-		if m.parallaxDriveDynamics && bt.PackKWh > 0 && bt.PackKWh < 300 {
-			m.observeBatteryCapacity(vehicleID, bt.PackKWh)
-		}
-	})
+	err := m.client.SubscribeBatteryState(ctx, vehicleID, func(bt *BatteryTemp) { m.applyBatteryFrame(vehicleID, bt) },
+		func(result string) { m.countBatterySession(vehicleID, result) })
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 		m.logger.Warn("battery_state subscription ended", "vehicle", vehicleID, "err", Describe(err))
+	}
+}
+
+// applyBatteryFrame applies one battery_state frame to the cache.
+func (m *StateMonitor) applyBatteryFrame(vehicleID string, bt *BatteryTemp) {
+	// bt.Timestamp is a string of uncertain format; skip freshness
+	// (tsMs 0) — a real wake surfaces via gnss / drive-dynamics.
+	if bt == nil {
+		return
+	}
+	gen := truckGeneration(m.VehicleInfo(vehicleID))
+	m.countBatteryFrame(gen, bt.Outcome)
+	if bt.Outcome != BatteryFrameTemps && bt.Outcome != BatteryFrameOtherTopic {
+		m.logBatteryShape(vehicleID, gen, bt)
+	}
+	switch bt.Outcome {
+	case BatteryFrameTemps, BatteryFrameZeroTemps:
+		m.noteParallaxFrame(vehicleID, rvmBatteryState, 0)
+	default:
+		// Frames without a temperature_state were dropped whole before they were counted here. Nothing of theirs is
+		// applied or logged: their charge figures could replace a better SoC and move drive and charge energy, and what
+		// they mean is not known. Nor do they count as the feed being live.
+		return
+	}
+	if bt.SoCPct != 0 || bt.PackKWh != 0 {
+		// Phase-3 reconciliation: log Parallax SoC next to the last
+		// vehicleState SoC and their delta so the offset (≈1% observed)
+		// can be quantified before Parallax SoC is trusted for the
+		// drive/charge energy math it already feeds.
+		m.mu.RLock()
+		vehSoC := m.lastVehStateSoC[vehicleID]
+		m.mu.RUnlock()
+		var socDelta float64
+		if vehSoC > 0 && bt.SoCPct > 0 {
+			socDelta = bt.SoCPct - vehSoC
+		}
+		m.logger.Info("parallax battery_state charge",
+			"vehicle", vehicleID, "px_soc", bt.SoCPct, "px_pack_kwh", bt.PackKWh,
+			"vehicleState_soc", vehSoC, "soc_delta", socDelta)
+	}
+	m.mu.Lock()
+	if st := m.cache[vehicleID]; st != nil {
+		// Pack temp has been authoritative since the pack-temp work;
+		// it stays ungated (no vehicleState equivalent).
+		if bt.CellAvgC != 0 {
+			st.PackTempAvgC = bt.CellAvgC
+			st.PackTempMaxC = bt.CellMaxC
+			st.PackTempMinC = bt.CellMinC
+		}
+		// SoC/capacity gate on the same drive-dynamics flag as the
+		// other Parallax-authoritative fields, so they stay off in prod
+		// (vehicleState) until the flag is flipped there. Range guards
+		// also reject a mis-decoded (wrong wire type) value.
+		if m.parallaxDriveDynamics {
+			if bt.SoCPct > 0 && bt.SoCPct <= 100 {
+				st.BatteryLevelPct = bt.SoCPct
+			}
+			if bt.PackKWh > 0 && bt.PackKWh < 300 {
+				st.BatteryCapacityKWh = bt.PackKWh
+			}
+		}
+	}
+	m.mu.Unlock()
+	// Persist the vehicle-reported capacity straight through to
+	// vehicles.pack_kwh (observeBatteryCapacity fires the write-through
+	// hook) rather than waiting for a recordFrame merge to carry it —
+	// so PackKWhFor and the pack-health card's current-vs-documented
+	// both see the live value. Called outside the lock (it takes m.mu).
+	if m.parallaxDriveDynamics && bt.PackKWh > 0 && bt.PackKWh < 300 {
+		m.observeBatteryCapacity(vehicleID, bt.PackKWh)
 	}
 }
 

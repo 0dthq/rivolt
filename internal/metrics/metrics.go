@@ -383,8 +383,11 @@ type Metrics struct {
 	// replayed gear D once flapped a charging truck's sessions.
 	ParallaxReplaysIgnoredTotal *prometheus.CounterVec
 	// Navigation frames (trip_info, trip_progress) seen and their decoded payload bytes, by topic. Count only: no content, no vehicle label.
-	NavFramesTotal     *prometheus.CounterVec
-	NavFrameBytesTotal *prometheus.CounterVec
+	NavFramesTotal *prometheus.CounterVec
+	// battery_state frames and subscription sessions, per truck generation.
+	BatteryFramesTotal   *prometheus.CounterVec
+	BatterySessionsTotal *prometheus.CounterVec
+	NavFrameBytesTotal   *prometheus.CounterVec
 	// SignupTokenLookupsTotal counts signup link lookups by step (get: the page prefill, post: the sign-up itself) and result (ok, not_found, used, expired, not_approved, canceled, error); SignupMailTotal counts
 	// sign-up mails by path (admin, auto: the link; existing: "you already have an account") and result (sent, failed). No address, token or user label.
 	SignupTokenLookupsTotal *prometheus.CounterVec
@@ -1186,6 +1189,14 @@ func New() *Metrics {
 			},
 			[]string{"method"},
 		),
+		BatteryFramesTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rivolt_battery_state_frames_total",
+			Help: "energy.high_voltage.battery_state frames by truck generation (gen1, gen2, r2, unknown) and what each held. No vehicle label.",
+		}, []string{"generation", "outcome"}),
+		BatterySessionsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rivolt_battery_state_sessions_total",
+			Help: "Ended battery_state subscriptions by truck generation and result (frames, no_frames, refused, error).",
+		}, []string{"generation", "result"}),
 		NavFramesTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_nav_frames_total",
 			Help: "Navigation Parallax frames received, by topic (trip_info, trip_progress). Counted only, never decoded.",
@@ -1468,6 +1479,8 @@ func New() *Metrics {
 		m.VehicleSleepsTotal,
 		m.ParallaxReplaysIgnoredTotal,
 		m.NavFramesTotal,
+		m.BatteryFramesTotal,
+		m.BatterySessionsTotal,
 		m.NavFrameBytesTotal,
 		m.NavRejectedTotal,
 		m.SignupTokenLookupsTotal,

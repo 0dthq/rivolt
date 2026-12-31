@@ -1638,6 +1638,15 @@ func runServer() {
 			})
 		}
 		monitorRegistry.SetSleepObserver(&sleepMetrics{m: appMetrics})
+		// Every series from the start, so a zero reads as "none seen" and not as "not exported".
+		for _, gen := range rivian.TruckGenerations {
+			for _, o := range rivian.BatteryFrameOutcomes {
+				appMetrics.BatteryFramesTotal.WithLabelValues(gen, o).Add(0)
+			}
+			for _, r := range rivian.BatterySessionResults {
+				appMetrics.BatterySessionsTotal.WithLabelValues(gen, r).Add(0)
+			}
+		}
 		// Price DC fast charges Rivian didn't bill at the rate of the
 		// station's network (nearest NREL DCFC within dcfcMatchRadiusM),
 		// honouring the user's memberships; unmatched → the table's
@@ -4267,6 +4276,24 @@ func (s *sleepMetrics) OnAccessRefused(delta int) {
 		return
 	}
 	s.m.AccessRefused.Add(float64(delta))
+}
+
+var _ rivian.BatteryObserver = (*sleepMetrics)(nil)
+
+// OnBatteryFrame implements rivian.BatteryObserver. Both labels come from fixed sets.
+func (s *sleepMetrics) OnBatteryFrame(generation, outcome string) {
+	if s == nil || s.m == nil {
+		return
+	}
+	s.m.BatteryFramesTotal.WithLabelValues(generation, outcome).Inc()
+}
+
+// OnBatterySession implements rivian.BatteryObserver.
+func (s *sleepMetrics) OnBatterySession(generation, result string) {
+	if s == nil || s.m == nil {
+		return
+	}
+	s.m.BatterySessionsTotal.WithLabelValues(generation, result).Inc()
 }
 
 // OnNavFrame implements rivian.NavObserver. topic is the RVM name; the label
