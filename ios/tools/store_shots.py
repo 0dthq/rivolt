@@ -16,36 +16,36 @@ FONTS = os.path.join(os.path.dirname(__file__), "..", "Rivolt", "Resources", "Fo
 class Shot:
     """One screenshot. `headline` marks the words drawn in the accent colour with {braces}. `callout` is the part of the raw screen
     shown larger, as (top, bottom) in points from the top of the screen (the same on every iPhone size: only the width differs);
-    None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. `pro` marks a Rivolt Pro
-    feature: a "Pro" tag above the headline and "Pro · " before the caption (guideline 2.3.2: say which featured items need a
-    purchase). No price: prices differ by storefront. `sub` is an optional line in the muted colour under the headline.
+    None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. No price and no "Pro" mark on a
+    picture (owner, Dec 30): the description and promotional text say what needs a purchase (guideline 2.3.2). `sub` is an optional line in the muted colour under the headline.
     `callout_small` replaces `callout` on the 6.3" screen, where the sheet sits lower and shows less. `cap` is the lowest the callout
     may reach, as a fraction of the picture height."""
 
-    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False, sub="", callout_small=None, cap=0.9):
-        self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro, self.sub = name, label, headline, callout, footer, crop, pro, sub
+    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, sub="", callout_small=None, cap=0.9):
+        self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.sub = name, label, headline, callout, footer, crop, sub
         self.callout_small, self.cap = callout_small, cap
 
     @property
     def caption(self):
         """The headline as plain words (listing.md's caption list)."""
-        return ("Pro · " if self.pro else "") + self.headline.replace("{", "").replace("}", "")
+        return self.headline.replace("{", "").replace("}", "")
 
 
-# In App Store order: the app's own tab order, Now, Activity (a drive, a charge), Money, Plan, Truck, then the trust card (owner,
-# Dec 11). The trip planner is the one Pro feature shown, tagged. The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
-# otherwise a rate or a labelled estimate) and its caption list.
+# In App Store order (owner, Dec 30): Now driving, Plan, Money, Now charging, Now parked, a drive, Truck, then the trust card. The
+# words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed, otherwise a rate or a labelled
+# estimate) and its caption list. The three Now screens come from the app's test fixtures: the demo truck has one state only.
 SHOTS = [
-    Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
-    Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
-    Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
-    Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
+    Shot("now-driving", "NOW", "Your drive, live: {arrival, range and speed}", callout=(198, 416)),
     # The Plan shot is the sample trip on the map with the radar on (owner, Dec 11: headline and subline picked from his options).
-    Shot("plan", "TRIP PLANNER", "See how {weather} changes your range", callout=(470, 866), pro=True,
-         sub="Arrival charge adjusted for cold, wind and rain", callout_small=(440, 658), cap=0.94),
-    Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
+    Shot("plan", "TRIP PLANNER", "See how {weather} changes your range", callout=(601, 862),
+         sub="Arrival charge adjusted for cold, wind and rain", cap=0.94),
+    Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(197, 408)),
+    Shot("now-charging", "NOW", "Your charge, live: {power, time left and cost}", callout=(198, 452)),
+    Shot("now-parked", "NOW", "Your Rivian's {charge and range} at a glance", callout=(198, 392)),
+    Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
+    Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(179, 476)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
-    Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored.",
+    Shot("trust", "", "The app {only reads}. It can't unlock or control your truck. Your Rivian password isn't stored.",
          footer=False, crop=True),
 ]
 # Where each screen's own title row ends, in points: a callout starts no higher, so the screen's name stays in view.
@@ -200,13 +200,11 @@ def frame(raw_path, spec, mode):
         return canvas.convert("RGB")
 
     y = label(d, spec.label, label_font, H * 0.052, W, pal)
-    if spec.pro:
-        y = pro_tag(d, label_font, y - label_font.size * 0.5, W, pal)
     y = draw_lines(d, lines, head_font, y, line_h, W, pal)
     if spec.sub:
         sub_font = font("Geist-Regular.ttf", W * 0.04)
         sub_lines = wrap(d, [(w, False) for w in spec.sub.split()], sub_font, W * 0.86)
-        y = draw_lines(d, [[(w, False) for w, _ in ln] for ln in sub_lines], sub_font, y + sub_font.size * 0.1, sub_font.size * 1.3, W, dict(pal, text=pal["muted"])) + sub_font.size * 0.3
+        y = draw_lines(d, [[(w, False) for w, _ in ln] for ln in sub_lines], sub_font, y + sub_font.size * 0.7, sub_font.size * 1.3, W, dict(pal, text=pal["muted"])) + sub_font.size * 0.3
 
     # The phone: the whole screen at 80% of the width in a plain outline (not Apple's device art), running off the bottom edge.
     phone_top = y + H * 0.03
@@ -227,9 +225,16 @@ def frame(raw_path, spec, mode):
         top_pt, bottom_pt = spec.callout_small if (spec.callout_small and W < 1290) else spec.callout
         inset = 10 * pt
         part = raw.crop((int(inset), int(top_pt * pt - 4 * pt), int(W - inset), int(bottom_pt * pt + 4 * pt)))
+        if spec.name == "plan":
+            # The sheet runs to the screen's edges: take its full width and give the box its own colour as the side margin the cards have.
+            part = raw.crop((0, int(top_pt * pt - 4 * pt), W, int(bottom_pt * pt + 4 * pt)))
+            side = int(8 * pt)
+            wide = Image.new("RGB", (W + 2 * side, part.size[1] + side), part.getpixel((4, 4)))
+            wide.paste(part, (side, side))
+            part = wide
         cw = int(W * 0.92)
         part = part.resize((cw, int(part.size[1] * cw / part.size[0])), Image.LANCZOS)
-        cy = min(phone_top + max(top_pt, TITLE_BOTTOM_PT) * pt * scale, H * spec.cap - part.size[1])
+        cy = min(phone_top + max(top_pt, 174 if spec.name == "truck" else TITLE_BOTTOM_PT) * pt * scale, H * spec.cap - part.size[1])
         r = int(W * 0.035)
         framed = rounded(part, r)
         ImageDraw.Draw(framed).rounded_rectangle((0, 0, cw - 1, part.size[1] - 1), radius=r, outline=pal["accent"] + (150,), width=max(3, W // 330))
@@ -261,18 +266,6 @@ def label(d, text, fnt, y, W, pal):
         d.text((x, y), c, font=fnt, fill=pal["accent"])
         x += d.textlength(c, font=fnt) + spacing
     return y + fnt.size * 1.8
-
-
-def pro_tag(d, fnt, y, W, pal):
-    """A "Pro" pill in the accent colour, centred, its text in the palette's on-accent colour (contrast about 12:1 dark, 6.6:1
-    light; the light page colour on the light accent would be about 3:1). Returns the y below it."""
-    tf = font("Geist-SemiBold.ttf", fnt.size * 1.25)
-    tw = d.textlength("Pro", font=tf)
-    pw, ph = tw + fnt.size * 1.6, tf.size * 1.6
-    x = (W - pw) / 2
-    d.rounded_rectangle((x, y, x + pw, y + ph), radius=ph / 2, fill=pal["accent"])
-    d.text(((W - tw) / 2, y + (ph - tf.size) / 2 - tf.size * 0.08), "Pro", font=tf, fill=pal["on_accent"])
-    return y + ph + fnt.size * 0.9
 
 
 def main():
