@@ -135,6 +135,22 @@ describe("the email form across a restart or reload", () => {
     }
   });
 
+  it("says who asks for access only when it is not Rivolt itself", async () => {
+    for (const [over, title, asks] of [
+      [{}, "Sign in to Rivolt", false],
+      [{ client_name: "Rivolt (preview)" }, "Sign in to Rivolt", false],
+      [{ fresh: true }, "Sign in to continue", false],
+      [{ client_name: "Grafana" }, "Sign in to continue", true],
+      [{ client_name: "Rivolt admin" }, "Sign in to continue", true],
+    ] as const) {
+      form({ requested_scope: ["openid"], ...over });
+      await screen.findByLabelText(/password/i);
+      expect(screen.getByRole("heading").textContent).toBe(title);
+      expect(screen.queryAllByText(/requesting access to your Rivolt account|Scopes: openid/)).toHaveLength(asks ? 2 : 0);
+      cleanup();
+    }
+  });
+
   it("opened from the app's email page it is that page's Sign in side, for Rivolt's own sign-in only", async () => {
     form();
     await screen.findByLabelText(/password/i);
@@ -162,7 +178,7 @@ describe("the email form across a restart or reload", () => {
     for (const other of [{ client_name: "Grafana" }, { client_name: "Rivolt admin" }, { client_name: "Rivolt", fresh: true }]) {
       cleanup();
       form({ client_id: "x", ...other });
-      expect(await screen.findByText(/requesting access to your Rivolt account/)).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "Sign in to continue" })).toBeTruthy();
       expect(screen.queryByRole("navigation")).toBeNull();
     }
   });

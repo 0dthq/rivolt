@@ -155,7 +155,8 @@ export default function HydraLoginPage() {
   const ready = meta !== null && metaError === null;
   // The app's email page has this form as its Sign in side. Only for our own app's ordinary sign-in: Grafana, ArgoCD, the admin site and the
   // sign-in that confirms an action (fresh) keep the usual form.
-  const appSheet = fromAppSheet && (meta === null || (!meta.fresh && /^Rivolt( \(preview\))?$/.test(meta.client_name)));
+  const own = meta === null || /^Rivolt( \(preview\))?$/.test(meta.client_name);
+  const appSheet = fromAppSheet && own && !meta?.fresh;
   useSystemTheme(appSheet);
   const passkeyOffered = ready && meta.passkeys && passkeysSupported();
 
@@ -196,9 +197,10 @@ export default function HydraLoginPage() {
           <span className="text-lg font-semibold tracking-tight">Rivolt</span>
         </div>
         <h1 className="mb-1 text-base font-semibold text-neutral-100">
-          Sign in to continue
+          {own && !meta?.fresh ? "Sign in to Rivolt" : "Sign in to continue"}
         </h1>
-        {meta && (
+        {own && <p className="mb-5 text-sm text-neutral-400">Use your Rivolt email and password.</p>}
+        {meta && !own && (
           <p className="mb-5 text-sm text-neutral-400">
             <span className="text-neutral-200">{meta.client_name}</span> is
             requesting access to your Rivolt account.
@@ -281,7 +283,7 @@ export default function HydraLoginPage() {
           </form>
         )}
 
-        {ready && meta.requested_scope.length > 0 && (
+        {ready && !own && meta.requested_scope.length > 0 && (
           <p className="mt-4 text-xs text-neutral-600">
             Scopes: {meta.requested_scope.join(", ")}
           </p>
