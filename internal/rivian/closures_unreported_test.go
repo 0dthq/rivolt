@@ -148,14 +148,16 @@ func TestUnreportedClosuresLineCarriesNoAccount(t *testing.T) {
 	now = now.Add(11 * time.Minute)
 	m.putCacheLocked("v", &State{ClosuresUnreported: allClosures})
 	m.mu.Unlock()
-	var line string
-	for _, l := range strings.Split(buf.String(), "\n") {
-		if strings.Contains(l, "closures never reported") {
-			line = l
+	for _, msg := range []string{"closures never reported", "live fields never reported"} {
+		var line string
+		for _, l := range strings.Split(buf.String(), "\n") {
+			if strings.Contains(l, msg) {
+				line = l
+			}
 		}
-	}
-	if line == "" || strings.Contains(line, uid.String()) || strings.Contains(line, "user_id") {
-		t.Errorf("want the line without an account, got %q", line)
+		if line == "" || strings.Contains(line, uid.String()) || strings.Contains(line, "user_id") {
+			t.Errorf("want the line %q without an account, got %q", msg, line)
+		}
 	}
 }
 

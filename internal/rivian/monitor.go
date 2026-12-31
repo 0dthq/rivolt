@@ -86,6 +86,8 @@ type StateMonitor struct {
 	wokeAt map[string]time.Time
 	// closuresLogAt: when each vehicle's unreported closures are due to be logged; the zero time once logged. Guarded by mu.
 	closuresLogAt map[string]time.Time
+	// liveSeen: which of the Live page's unsaved readings each vehicle has sent since it was taken on (live_fields.go). Guarded by mu.
+	liveSeen map[string]uint32
 	// closuresLogger writes that line: the registry's logger without the account id. nil = logger.
 	closuresLogger *slog.Logger
 	active         map[string]context.CancelFunc
@@ -1729,6 +1731,7 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	// Not logged yet: a truck taken back gets the whole wait again. Logged stays logged.
 	if !m.closuresLogAt[vehicleID].IsZero() {
 		delete(m.closuresLogAt, vehicleID)
+		delete(m.liveSeen, vehicleID)
 	}
 	m.mu.Unlock()
 	m.forgetAccess(vehicleID)
@@ -3898,6 +3901,16 @@ func mergeState(prev, next *State) *State {
 	mergeString(&out.OtaAvailableVersion, next.OtaAvailableVersion)
 	mergeString(&out.OtaStatus, next.OtaStatus)
 	mergeString(&out.TrailerState, next.TrailerState)
+	// Only the truck's push carries these: a frame or a REST poll without them keeps the last word.
+	mergeString(&out.ActiveDriverName, next.ActiveDriverName)
+	mergeString(&out.GearGuardLocked, next.GearGuardLocked)
+	mergeString(&out.PetModeStatus, next.PetModeStatus)
+	mergeString(&out.PetModeTemperatureStatus, next.PetModeTemperatureStatus)
+	mergeString(&out.CabinHoldStatus, next.CabinHoldStatus)
+	mergeString(&out.WindowFrontLeftClosed, next.WindowFrontLeftClosed)
+	mergeString(&out.WindowFrontRightClosed, next.WindowFrontRightClosed)
+	mergeString(&out.WindowRearLeftClosed, next.WindowRearLeftClosed)
+	mergeString(&out.WindowRearRightClosed, next.WindowRearRightClosed)
 	mergeString(&out.TirePressureStatusFL, next.TirePressureStatusFL)
 	mergeString(&out.TirePressureStatusFR, next.TirePressureStatusFR)
 	mergeString(&out.TirePressureStatusRL, next.TirePressureStatusRL)

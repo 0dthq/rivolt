@@ -5,42 +5,61 @@ import (
 	"strings"
 )
 
-// logUnreportedLiveFields names the readings the web's Live page shows only when we get them, and which we did not get for this truck: the model,
-// the R1 generation and the field names, nothing that names the truck or its owner, no values. None of these is saved, so this line is the
-// only way to count the trucks that send them. Written beside the closures line, once per truck and pod start.
-func logUnreportedLiveFields(logger *slog.Logger, v *Vehicle, st *State) {
-	// Rivian's "unknown" and "undefined" say nothing, the same as silence.
-	none := func(words ...string) bool {
-		for _, w := range words {
-			if w = strings.ToLower(strings.TrimSpace(w)); w != "" && w != "unknown" && w != "undefined" {
-				return false
-			}
+// liveFields are the readings the web's Live page shows only when we get them, none of them saved, each with its test for "this state
+// carries it".
+var liveFields = []struct {
+	name string
+	in   func(*State) bool
+}{
+	{"battery_temperature", func(s *State) bool { return s.PackTempAvgC != 0 || s.PackTempMinC != 0 || s.PackTempMaxC != 0 }},
+	{"tire_status", func(s *State) bool {
+		return said(s.TirePressureStatusFL, s.TirePressureStatusFR, s.TirePressureStatusRL, s.TirePressureStatusRR)
+	}},
+	{"heading", func(s *State) bool { return s.HeadingDeg != 0 }},
+	{"battery_capacity", func(s *State) bool { return s.BatteryCapacityKWh != 0 }},
+	{"twelve_volt", func(s *State) bool { return said(s.TwelveVoltBatteryHealth) }},
+	{"wiper_fluid", func(s *State) bool { return said(s.WiperFluidState) }},
+	{"preconditioning", func(s *State) bool { return said(s.CabinPreconditioningStatus) }},
+	{"alarm", func(s *State) bool { return said(s.AlarmSoundStatus) }},
+	{"gear_guard", func(s *State) bool { return said(s.GearGuardLocked) }},
+	{"pet_mode", func(s *State) bool { return said(s.PetModeStatus) }},
+	{"cabin_hold", func(s *State) bool { return said(s.CabinHoldStatus) }},
+	{"trailer", func(s *State) bool { return said(s.TrailerState) }},
+	{"software", func(s *State) bool { return said(s.OtaCurrentVersion) }},
+	{"charge_port", func(s *State) bool { return said(s.ChargePortState) }},
+	{"driver_name", func(s *State) bool { return said(s.ActiveDriverName) }},
+	{"windows", func(s *State) bool {
+		return said(s.WindowFrontLeftClosed, s.WindowFrontRightClosed, s.WindowRearLeftClosed, s.WindowRearRightClosed)
+	}},
+}
+
+// said reports whether any word says something: Rivian's "unknown" and "undefined" are the same as silence.
+func said(words ...string) bool {
+	for _, w := range words {
+		if w = strings.ToLower(strings.TrimSpace(w)); w != "" && w != "unknown" && w != "undefined" {
+			return true
 		}
-		return true
 	}
+	return false
+}
+
+// liveFieldsIn is the set of liveFields one state carries, a bit per entry.
+func liveFieldsIn(s *State) (seen uint32) {
+	for i, f := range liveFields {
+		if f.in(s) {
+			seen |= 1 << i
+		}
+	}
+	return seen
+}
+
+// logUnreportedLiveFields names the liveFields never seen for a truck: the model, the R1 generation and the field names, nothing that names
+// the truck or its owner, no values. This line is the only way to count the trucks that send them. Written beside the closures line, once per
+// truck and pod start (a shared truck logs once per account).
+func logUnreportedLiveFields(logger *slog.Logger, v *Vehicle, seen uint32) {
 	var missing []string
-	for _, f := range []struct {
-		name   string
-		absent bool
-	}{
-		{"battery_temperature", st.PackTempAvgC == 0 && st.PackTempMinC == 0 && st.PackTempMaxC == 0},
-		{"tire_status", none(st.TirePressureStatusFL, st.TirePressureStatusFR, st.TirePressureStatusRL, st.TirePressureStatusRR)},
-		{"heading", st.HeadingDeg == 0},
-		{"battery_capacity", st.BatteryCapacityKWh == 0},
-		{"twelve_volt", none(st.TwelveVoltBatteryHealth)},
-		{"wiper_fluid", none(st.WiperFluidState)},
-		{"preconditioning", none(st.CabinPreconditioningStatus)},
-		{"alarm", none(st.AlarmSoundStatus)},
-		{"gear_guard", none(st.GearGuardLocked)},
-		{"pet_mode", none(st.PetModeStatus)},
-		{"cabin_hold", none(st.CabinHoldStatus)},
-		{"trailer", none(st.TrailerState)},
-		{"software", none(st.OtaCurrentVersion)},
-		{"charge_port", none(st.ChargePortState)},
-		{"driver_name", none(st.ActiveDriverName)},
-		{"windows", none(st.WindowFrontLeftClosed, st.WindowFrontRightClosed, st.WindowRearLeftClosed, st.WindowRearRightClosed)},
-	} {
-		if f.absent {
+	for i, f := range liveFields {
+		if seen&(1<<i) == 0 {
 			missing = append(missing, f.name)
 		}
 	}

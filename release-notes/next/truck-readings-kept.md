@@ -1,0 +1,1 @@
+- Gear Guard, windows, pet comfort, cabin hold and driver name no longer go missing between the truck's updates.

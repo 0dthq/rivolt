@@ -32,6 +32,7 @@ func TestLiveFieldsNeverReportedAreLoggedOncePerTruck(t *testing.T) {
 		m.mu.Unlock()
 	}
 	put()
+	st.AlarmSoundStatus, st.HeadingDeg = "unknown", 0
 	now = now.Add(11 * time.Minute)
 	put()
 	now = now.Add(time.Hour)
