@@ -55,7 +55,7 @@ https://rivolt.dev/privacy
 • Round trips show the way there and the way back as two lines with arrows.
 • A new first screen: try the demo truck, or create an account. You can create it with your email, and reset a forgotten password.
 • Now: the charging, driving and parked cards show the most important thing first: when the charge is done, when you arrive, or your range.
-• Notifications: plug in the evening before a saved trip; charging at home at your highest rate; when you can drive on from a charge stop. Tapping a charge notification opens the charge.
+• Notifications: plug in the evening before a saved trip; charging at home at your highest rate; when you can drive on from a charge stop. Tapping the notification after a charge opens that charge.
 • Trip planner: updating a saved trip keeps its stops and nights, and Leave at is on the clock where the trip starts.
 • New icons, plain page titles, and Settings behind the circle with your initial.
 • Widgets show charging costs. The charging Live Activity has been removed; charge notifications remain.
