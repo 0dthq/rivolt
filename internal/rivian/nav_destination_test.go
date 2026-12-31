@@ -584,3 +584,35 @@ func TestDecodeNavInfoUnreadableStopName(t *testing.T) {
 		}
 	}
 }
+
+// A charging stop hides the arrival only while it is ahead. After the stop list is edited, until the next progress frame says where the truck
+// is on it, any charging stop counts.
+func TestNavChargeAhead(t *testing.T) {
+	s := newNavStore(func() time.Time { return navNow })
+	info := func(charges ...bool) {
+		s.apply("v", &NavFrame{Info: &NavInfo{Name: "N", Lat: 40, Lon: -100, Stops: len(charges), LegMetres: make([]float64, len(charges)), StopNames: make([]string, len(charges)), StopCharges: charges}})
+	}
+	ahead := func() bool {
+		trip, ok := s.get("v")
+		if !ok {
+			t.Fatal("no trip")
+		}
+		return trip.ChargeAhead
+	}
+	at := func(next int) {
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: next}})
+	}
+	info(true, false)
+	at(0)
+	if !ahead() {
+		t.Error("a charging stop ahead")
+	}
+	at(1)
+	if ahead() {
+		t.Error("a passed charging stop still counted")
+	}
+	info(true, false, false)
+	if !ahead() {
+		t.Error("an edited list: the old progress says nothing about which stops are passed")
+	}
+}
