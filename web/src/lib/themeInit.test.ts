@@ -35,7 +35,11 @@ describe("theme-init.js", () => {
     const phone = { seen: false, choice: null };
     expect(run("rivolt.dev", "/auth/hydra/login", { ...phone, sheet: true })).toBe("light");
     expect(run("rivolt.dev", "/auth/hydra/login", phone)).toBeUndefined();
-    expect(run("rivolt.dev", "/login", { ...phone, sheet: true })).toBeUndefined();
+  });
+  it("the sign-in page follows the device", () => {
+    expect(run("rivolt.dev", "/login", { seen: false, choice: null })).toBe("light");
+    expect(run("rivolt.dev", "/login", { seen: false, choice: null, phoneLight: false })).toBeUndefined();
+    expect(run("admin.rivolt.dev", "/login")).toBeUndefined();
   });
   it("stays dark on the admin hosts", () => {
     expect(run("admin.rivolt.dev")).toBeUndefined();

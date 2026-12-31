@@ -2,10 +2,12 @@ import { Fragment, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { backend, type OIDCProvider } from "../lib/api";
-import { ProviderButton, isApple } from "../components/ProviderButton";
+import { AppLoading, AppSheet } from "../components/AppSheet";
+import { AppProviderButton, ProviderButton, isApple, isEmail } from "../components/ProviderButton";
 import { APPLE_LINK_COPY } from "../content/appleLinkCopy";
 import Logo from "../components/Logo";
 import { useAdminOnly, useSignupEnabled } from "../lib/config";
+import { isAdminHost, useSystemTheme } from "../lib/theme";
 import { SESSION_EXPIRED_TEXT, providerToRestart, readSigninProvider, rememberSigninProvider } from "../lib/signinDraft";
 
 // LoginPage is the cookie-issuing front door. It sits outside the
@@ -46,11 +48,11 @@ export default function LoginPage() {
   // null until /api/config loads; the "Create an account" link only
   // renders once the server has confirmed sign-ups are open.
   const signupEnabled = useSignupEnabled();
-  // The admin site gets a plain card: no product pitch, no sign-up, no links to pages it doesn't
-  // serve. While /api/config is still loading the consumer copy is held back too, so it never
-  // flashes up on the admin site.
+  // The admin site gets a plain card: no sign-up, no links to pages it doesn't serve. The website has the look of the
+  // app's sign-in pages (AppSheet). While /api/config is still loading, the host's name says which.
   const adminOnly = useAdminOnly();
-  const plain = adminOnly.loading || adminOnly.only;
+  const plain = adminOnly.only || (adminOnly.loading && isAdminHost(window.location.hostname));
+  useSystemTheme(true);
 
   // The OIDC callback redirects here with ?error + ?error_description
   // on any sign-in failure (expired state, IdP error, disabled
@@ -111,6 +113,56 @@ export default function LoginPage() {
     navigate(nextPath === "/" ? "/login" : `/login?next=${encodeURIComponent(nextPath)}`, { replace: true });
   }
 
+  if (!plain) {
+    const others = providers?.filter((p) => !isEmail(p)) ?? [];
+    const email = providers?.filter(isEmail) ?? [];
+    const button = (p: OIDCProvider) => <AppProviderButton key={p.name} provider={p} onClick={() => startOIDC(p)} />;
+    return (
+      <AppSheet>
+        <h1>Sign in to Rivolt</h1>
+        {signInError && (
+          <div role="alert">
+            <p className="as-bad">{signInError}</p>
+            {errorCode === "session_expired" && (
+              <button type="button" data-restart-signin className="as-b" onClick={restartSignin}>Start sign-in again</button>
+            )}
+          </div>
+        )}
+        {providers === null && <AppLoading>Loading…</AppLoading>}
+        {providers?.length === 0 && (
+          <p role="alert" className="as-bad">
+            No way to sign in is set up on this server. Set <code>RIVOLT_OIDC_PROVIDERS</code> and each provider's issuer and client
+            credentials, then restart.
+          </p>
+        )}
+        {providers && providers.length > 0 && (
+          <>
+            {providers.length > 1 && <p className="as-lead">Choose the way you signed up.</p>}
+            <div className="mt-4">
+              {others.map(button)}
+              {others.length > 0 && email.length > 0 && <div className="as-or">or</div>}
+              {email.map(button)}
+            </div>
+            {others.some(isApple) ? (
+              <p data-apple-note className="as-note">{APPLE_LINK_COPY.signInNote}</p>
+            ) : (
+              providers.length > 1 && signupEnabled === true && <p className="as-note">Another way, or another email, makes a new, empty account.</p>
+            )}
+          </>
+        )}
+        {signupEnabled === true && (
+          <p className="as-note">New here? <a href="/signup" className="as-link">Create an account</a></p>
+        )}
+        {!adminOnly.loading && (
+          <p className="as-legal">
+            <a href="/terms">Terms</a>
+            <a href="/privacy">Privacy policy</a>
+          </p>
+        )}
+      </AppSheet>
+    );
+  }
+
   return (
     <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
       <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
@@ -118,25 +170,9 @@ export default function LoginPage() {
           <Logo size={24} className="text-emerald-400" />
           <span className="text-lg font-semibold tracking-tight">Rivolt</span>
         </div>
-        {plain ? (
-          <h1 data-admin-login={adminOnly.only ? "" : undefined} className="mb-4 text-base font-semibold text-neutral-100">
-            {adminOnly.only ? "Sign in to Rivolt Admin" : "Sign in"}
-          </h1>
-        ) : (
-          <>
-            <div className="mb-2 flex items-center gap-2">
-              <h1 className="text-base font-semibold text-neutral-100">Sign in</h1>
-            </div>
-            <p className="mb-3 text-sm text-neutral-400">
-              Your Rivian companion. After signing in you'll have:
-            </p>
-            <ul className="mb-4 space-y-1 text-xs text-neutral-500">
-              <li>• Live telemetry from your truck</li>
-              <li>• Every drive and charge tracked against your own $/kWh</li>
-              <li>• Road-trip planner with real cost, weather, and efficiency analysis</li>
-            </ul>
-          </>
-        )}
+        <h1 data-admin-login={adminOnly.only ? "" : undefined} className="mb-4 text-base font-semibold text-neutral-100">
+          {adminOnly.only ? "Sign in to Rivolt Admin" : "Sign in"}
+        </h1>
         {signInError && (
           <div
             role="alert"
@@ -193,34 +229,8 @@ export default function LoginPage() {
                 </Fragment>
               ))}
             </div>
-            {providers.length > 1 && !plain && (
-              <p className="mt-3 text-[11px] leading-relaxed text-neutral-600">
-                Accounts are keyed by email - use the same provider and email
-                you signed up with, or a different address lands you in a
-                separate, empty account.
-              </p>
-            )}
           </>
         )}
-
-        {!plain && signupEnabled === true && (
-          <p className="mt-5 text-center text-xs text-neutral-600">
-            New here?{" "}
-            <a href="/signup" className="text-emerald-500 hover:underline">
-              Create an account
-            </a>
-          </p>
-        )}
-
-        {!plain && <p className="mt-4 text-center text-xs text-neutral-400">
-          <a href="/privacy" className="underline underline-offset-2 hover:text-neutral-200">
-            Privacy policy
-          </a>
-          {" · "}
-          <a href="/terms" className="underline underline-offset-2 hover:text-neutral-200">
-            Terms
-          </a>
-        </p>}
       </div>
     </div>
   );

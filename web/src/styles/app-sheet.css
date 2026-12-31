@@ -70,6 +70,15 @@
 
 .as-b { display: flex; align-items: center; justify-content: center; gap: 0.6rem; width: 100%; min-height: 50px; margin-top: 1rem; border: 1px solid var(--rim); border-radius: 12px; font-weight: 500; transition: transform 0.12s, opacity 0.12s; -webkit-tap-highlight-color: transparent; }
 .as-b[data-main] { background: oklch(52% 0.135 163.2); border-color: transparent; color: #fff; font-weight: 600; }
+/* A sign-in button in its provider's own colours, as on the app's first page. */
+.as-b[data-provider] { margin-top: 0.65rem; background: #131314; border-color: #8e918f; color: #e3e3e3; }
+:root[data-theme='light'] .as-b[data-provider] { background: #fff; border-color: #747775; color: #1f1f1f; }
+.as-b[data-provider='apple'] { background: #fff; border-color: #fff; color: #000; }
+:root[data-theme='light'] .as-b[data-provider='apple'] { background: #000; border-color: #000; color: #fff; }
+.as-or { display: flex; align-items: center; gap: 0.85rem; margin: 1.1rem 0 0.45rem; color: var(--soft); font-size: 14px; }
+.as-or::before, .as-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.as-legal { margin-top: 1.5rem; text-align: center; font-size: 13px; color: var(--soft); }
+.as-legal a { display: inline-block; padding: 0.5rem; }
 .as-b:active { transform: scale(0.98); opacity: 0.72; }
 .as-b:disabled { opacity: 0.45; transform: none; }
 .as-b[aria-busy='true'] { opacity: 1; }

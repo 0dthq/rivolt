@@ -10,7 +10,8 @@ const card = "block rounded-xl border p-4 transition hover:border-emerald-500";
 export const CONNECT_REASSURANCE = ["Reads your truck's data.", "Sends nothing to your truck unless you ask.", "Your Rivian password isn't stored."];
 export const DEMO_FIRST = "Try the demo truck first";
 
-export function SignupChoice({ onAdd }: { onAdd: () => void }) {
+// told: the page before (AppSignup) already said that the account is ready.
+export function SignupChoice({ onAdd, told = false }: { onAdd: () => void; told?: boolean }) {
   const demoEnabled = useDemoEnabled();
   const hosted = /(^|\.)rivolt\.dev$/.test(window.location.hostname);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -19,7 +20,7 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="space-y-4">
       <h2 ref={heading} tabIndex={-1} className="text-base font-semibold text-neutral-100 outline-hidden">
-        Your account is ready
+        {!told ? "Your account is ready" : sample ? "What would you like to do first?" : "Add your truck"}
       </h2>
       <p className="text-sm text-neutral-400">Add your truck now{sample ? ", or look around with the demo truck first. You can do both." : "."}</p>
       {/* What connecting means, in the owner's words (Dec 29). */}
