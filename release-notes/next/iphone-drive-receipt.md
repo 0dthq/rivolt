@@ -1,0 +1,1 @@
+- iPhone: sharing a drive makes a receipt like the website's, with town names and the time of day only if you ask, and every receipt can be light or dark.
