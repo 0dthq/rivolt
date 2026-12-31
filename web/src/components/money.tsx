@@ -381,9 +381,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                 {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
+            {/* On a confirmed price setting a rate is an option, not something left to do: it reads like Modify. */}
             {rateAction && (
-              <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
-                {rateAction} <Icon svg={arrowToIcon} />
+              <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className={isConfirmedNetwork(rl) && !needsRate ? "text-neutral-400 underline underline-offset-2 hover:text-neutral-100" : "font-medium text-amber-300 hover:text-amber-200"}>
+                {rateAction} {!(isConfirmedNetwork(rl) && !needsRate) && <Icon svg={arrowToIcon} />}
               </Link>
             )}
             {/* The link stays until the Confirm button is there: the charges may still be loading, or not come. */}
