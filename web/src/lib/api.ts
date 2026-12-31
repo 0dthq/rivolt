@@ -2355,6 +2355,7 @@ export type ImportChoices = {
   // A CSV of the user's own: what its rows are, and which column is which field.
   kind?: "drives" | "charges";
   columns?: Record<string, string>;
+  entry?: string;
 };
 export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 

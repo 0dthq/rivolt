@@ -25,6 +25,14 @@ func csvBase(kind string) (Format, bool) {
 	return f, true
 }
 
+var suggestAlso = map[string][]string{
+	FStart:       {"starttime", "startedat", "starttimestamp", "startdatetime"},
+	FEnd:         {"endtime", "endedat", "endtimestamp", "enddatetime"},
+	FStartSoC:    {"startsocpct", "startbatterypct", "batterystartlevel"},
+	FEndSoC:      {"endsocpct", "endbatterypct", "batteryendlevel"},
+	FEnergyAdded: {"totalenergy", "energyaddedtotal", "kwhadded"},
+}
+
 // PickedField is one field a user can give a column to.
 type PickedField struct {
 	Name     string `json:"name"`
@@ -44,6 +52,19 @@ func CSVChoices(kind string, header []string) (fields []PickedField, suggested m
 		optional.Fields[i].Required = false
 	}
 	cols, _ := resolve(header, optional)
+	// Spellings only good enough to suggest: the person sees each one and can change it.
+	for name, spellings := range suggestAlso {
+		if _, have := cols[name]; have {
+			continue
+		}
+		for i, h := range header {
+			// A nested key ("start.lat") reads the same as "start lat".
+			if base, unit := splitHeader(h); slices.Contains(spellings, base) {
+				cols[name] = column{idx: i, unit: unit}
+				break
+			}
+		}
+	}
 	for _, f := range base.Fields {
 		fields = append(fields, PickedField{Name: f.Name, Required: f.Required})
 		if c, found := cols[f.Name]; found {
