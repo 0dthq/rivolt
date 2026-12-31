@@ -61,8 +61,8 @@ func TestSimDriveReplacesTheScheduleAndTheOdometerRejoins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := p.end.Sub(start); d < 20*time.Minute || d > 30*time.Minute {
-		t.Fatalf("run lasts %s, want 20-30 min", d)
+	if d := p.end.Sub(start); d < 35*time.Minute || d > 45*time.Minute {
+		t.Fatalf("run lasts %s, want 35-45 min", d)
 	}
 	store := &memSimStore{st: SimState{Runs: []SimRun{{ID: "r", Kind: SimDrive, Start: start, End: p.end, AddedMi: round2(p.addedMi)}}}}
 	with, without := testSimFeed(store), testSimFeed(nil)

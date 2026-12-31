@@ -38,7 +38,7 @@ func TestSimDriveNavStopsAtTheErrandOnTheWayHome(t *testing.T) {
 		}
 		seen++
 		info, prog := fr[0].Info, fr[1].Progress
-		if len(fr) != 2 || info == nil || prog == nil || info.Stops != 2 || !prog.HasLegDist || info.Name != "Sample home" || len(info.StopNames) != 2 || info.StopNames[0] != "Santa Anita Park" || info.StopNames[1] != "Sample home" {
+		if len(fr) != 2 || info == nil || prog == nil || info.Stops != 2 || !prog.HasLegDist || info.Name != "Sample home" || len(info.StopNames) != 2 || info.StopNames[0] != "Griffith Observatory" || info.StopNames[1] != "Sample home" {
 			t.Fatalf("%s: info %+v progress %+v", at, info, prog)
 		}
 		if prog.LegMetres < 0 || prog.LegMetres > info.LegMetres[prog.NextStop] {

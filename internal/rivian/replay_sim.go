@@ -1,7 +1,7 @@
 package rivian
 
 // Simulated drive and charge on a replay install (preview): an operator asks for one, and the sample truck plays it through the real
-// recorder instead of its scheduled frames for about half an hour, then rejoins the normal timeline.
+// recorder instead of its scheduled frames for up to about forty minutes, then rejoins the normal timeline.
 //
 // The request lives in the flags table (row replay_sim, one JSON document) because the click lands on the admin pod and the frames are
 // produced by whichever pod holds the recorder lease. A run is just {kind, start}: the frames are rebuilt from the sample corpus each time
@@ -75,8 +75,9 @@ const (
 	simRefresh = 3 * time.Second
 	// simChargeMin is the length of the charging slice.
 	simChargeMin = 22
-	// simDriveMin is the length of the drive itself.
-	simDriveMin = 24
+	// simCruiseMph is the speed of both simulated drives, so each one's length follows from its road: the short one stays about six minutes
+	// however long the full one is.
+	simCruiseMph = 48.0
 	// simFastKW is the short charge's peak power; with the DC fast model's taper it averages about 99 kW, so simFastGain points of SoC take
 	// about four minutes.
 	simFastKW = 160.0
@@ -211,7 +212,7 @@ func specFor(short bool) simSpec {
 		return simSpec{errand: simShortErrand, errandName: "Jackie Robinson Park", wake: 30 * time.Second, chargeKW: simFastKW, chargeGain: simFastGain, fast: true,
 			driveTail: 30 * time.Second, cableTail: 30 * time.Second}
 	}
-	return simSpec{errand: sampleErrand[0], errandName: "Santa Anita Park", wake: time.Minute, chargeKW: sampleL2KW, chargeGain: sampleL2KW * simChargeMin / 60 / samplePackKWh * 100,
+	return simSpec{errand: sampleErrand[1], errandName: "Griffith Observatory", wake: time.Minute, chargeKW: sampleL2KW, chargeGain: sampleL2KW * simChargeMin / 60 / samplePackKWh * 100,
 		driveTail: 3 * time.Minute, doneTail: 4 * time.Minute, cableTail: time.Minute}
 }
 
@@ -295,13 +296,10 @@ func planSimFrom(kind SimKind, start time.Time, fromSoC float64) (simPlan, error
 		if b.soc < 25 {
 			return simPlan{}, &SimRefusal{Reason: "the sample truck's battery is too low for a drive"}
 		}
-		// The cruise speed is the full drive's whatever the variant: the full route's miles over its 24 minutes.
-		_, fullMiles := sampleRoad([]samplePoint{SampleHome, specFor(false).errand, SampleHome})
-		cruise := fullMiles / (float64(simDriveMin) / 60)
 		if road != nil {
-			b.driveRoad(cruise, road, origin)
+			b.driveRoad(simCruiseMph, road, origin)
 		} else {
-			b.drive(cruise, errand, back)
+			b.drive(simCruiseMph, errand, back)
 		}
 		b.parkSim(sp.driveTail, "ready")
 	case SimCharge:

@@ -6,7 +6,7 @@ import { adminApi } from "../lib/adminApi";
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-// Preview's simulated drive and charge: one run of about half an hour through the real recorder, from a few seconds from now. The
+// Preview's simulated drive and charge: one run of about 40 minutes through the real recorder, from a few seconds from now. The
 // server mounts the routes only on the preview admin site, so anywhere else the first read is a 404 and the card is not drawn.
 export function AdminSimCard() {
   const qc = useQueryClient();
@@ -30,7 +30,7 @@ export function AdminSimCard() {
       <div className="adm-card">
       <div data-admin-sim className="space-y-3">
         <p className="text-sm text-neutral-400">
-          Plays one recorded run of about half an hour on the preview sample truck, through the real recorder, then returns to its normal day.
+          Plays one recorded run of about 40 minutes on the preview sample truck, through the real recorder, then returns to its normal day.
           Refused while the truck is driving or charging on its schedule, or when a scheduled one is close.
         </p>
         <div className="flex flex-wrap gap-2">
