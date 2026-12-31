@@ -10,6 +10,8 @@ case " $* " in *" test-without-building "*) ;; *) exit 0 ;; esac
 while [ $# -gt 0 ]; do [ "$1" = -resultBundlePath ] && bundle=$2; shift; done
 mkdir -p "$bundle"
 case "$bundle" in *ui.xcresult) cat "$FAKE/first.log" 2>/dev/null; exit 65 ;; esac
+cat "$FAKE/again.log" 2>/dev/null
+exit "$(cat "$FAKE/again.rc" 2>/dev/null || echo 0)"
 F
 cat > "$work/bin/xcrun" <<'F'
 #!/usr/bin/env bash
@@ -42,7 +44,7 @@ summary first-summary.json 0 1 "$runner" "The test runner crashed while preparin
 test_json "ATests/testOne()" Passed > "$dir/again-tests.json"
 summary again-summary.json 7 0
 run
-has "ui-tests rc=0"; has "running the shard once more"; has "simulator stall: $runner"; has "ui-summary rc=0"; hasnt "passed on"
+has "ui-tests rc=0"; has "running the shard once more"; has "stalled: $runner"; has "ui-summary rc=0"; hasnt "passed on"
 [ "$(jq -r .totalTestCount "$dir/tmp/summary.json")" = 7 ] || { echo "FAIL $name: the summary is not the second run's"; fail=1; }
 
 name="a stalled test passes on the fresh simulator"; case_dir stall
@@ -52,8 +54,8 @@ echo "/x/ATests.swift:42: error: -[RivoltUITests.ATests testOne] : Failed to get
 test_json "ATests/testOne()" Passed > "$dir/again-tests.json"
 summary again-summary.json 1 0
 run
-has "ui-tests rc=0"; has "simulator stall: ATests/testOne()"; has "ui-summary rc=0"; hasnt "passed on a fresh simulator"
-grep -q "Simulator stall" "$dir/step" || { echo "FAIL $name: not in the job summary"; fail=1; }
+has "ui-tests rc=0"; has "stalled: ATests/testOne()"; has "ui-summary rc=0"; hasnt "passed on a fresh simulator"
+grep -q "Stalled:" "$dir/step" || { echo "FAIL $name: not in the job summary"; fail=1; }
 
 name="a plain failure that passes on the fresh simulator stays a flake"; case_dir flake
 test_json "ATests/testOne()" Failed > "$dir/first-tests.json"
@@ -61,7 +63,27 @@ summary first-summary.json 6 1 "ATests/testOne()" "XCTAssertTrue failed"
 test_json "ATests/testOne()" Passed > "$dir/again-tests.json"
 summary again-summary.json 1 0
 run
-has "passed on a fresh simulator: ATests/testOne()"; hasnt "simulator stall"
+has "passed on a fresh simulator: ATests/testOne()"; hasnt "stalled"
+
+stall_line='/x/ATests.swift:42: error: -[RivoltUITests.ATests testOne] : Failed to get matching snapshot: Timed out while evaluating UI query.'
+name="a test that failed an assertion and also stalled stays a flake"; case_dir both
+test_json "ATests/testOne()" Failed > "$dir/first-tests.json"
+summary first-summary.json 6 1 "ATests/testOne()" "XCTAssertTrue failed"
+printf '%s\n' '/x/ATests.swift:40: error: -[RivoltUITests.ATests testOne] : XCTAssertTrue failed' "$stall_line" > "$dir/first.log"
+test_json "ATests/testOne()" Passed > "$dir/again-tests.json"
+summary again-summary.json 1 0
+run
+has "stalled: ATests/testOne()"; has "passed on a fresh simulator: ATests/testOne()"
+
+name="a stalled test that fails again stays red"; case_dir red
+test_json "ATests/testOne()" Failed > "$dir/first-tests.json"
+summary first-summary.json 6 1 "ATests/testOne()" "Test exceeded execution time allowance of 4 minutes"
+echo "$stall_line" > "$dir/first.log"
+test_json "ATests/testOne()" Failed > "$dir/again-tests.json"
+summary again-summary.json 0 1 "ATests/testOne()" "XCTAssertTrue failed"
+echo 65 > "$dir/again.rc"
+run
+has "ui-tests rc=65"; hasnt "passed on"
 
 [ "$fail" = 0 ] && echo "ios-ci.sh: all cases pass"
 exit "$fail"

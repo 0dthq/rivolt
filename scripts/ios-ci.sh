@@ -10,13 +10,13 @@
 # that "crashed while preparing to run tests" or "timed out waiting for AX loaded notification" fails the whole shard before any test ran. The same tests
 # pass in other runs. So the shard's failed tests (at most MAX_AGAIN of them; more is a real break) or, when no test ran at all, the whole
 # shard, run once more on the same simulator erased and booted again, and that run decides. A test rescued this way is named as a flake.
-# A simulator stall (STALL below: seen Dec 30 with the app's main thread idle) is named as a stall instead, so it can be counted apart.
+# A simulator stall (STALL below: seen Dec 30 with the app's main thread idle) is named as a stall, so it can be counted apart from flaky tests.
 set -uo pipefail
 
 MAX_AGAIN=5
-# Failure texts that are the simulator standing still, not a test or the app being wrong.
+# Failure texts of a UI query or a runner that got no answer: usually the simulator standing still (a hung app can read the same).
 STALL='evaluating UI query|crashed while preparing to run tests|waiting for AX loaded'
-# A whole-shard rerun only when the first try died early: the shard is up to about 36 minutes and the step has 55.
+# A whole-shard rerun only when the first try died early: the shard is up to about 50 minutes with the build and the step has 65.
 WHOLE_AGAIN_BEFORE_S=900
 
 tmp=${RUNNER_TEMP:?RUNNER_TEMP is not set}
@@ -111,9 +111,16 @@ ui_tests() {
   LOG="$tmp/again.log" test_run "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
 }
 
+# "Class/test() reason" for every assertion or XCTest error line in the logs.
+error_lines() {
+  cat "$@" 2>/dev/null | sed -nE 's/.*error: -\[RivoltUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\] : /\1\/\2() /p'
+}
+# The tests with an error that is not a stall.
+other_errors() { error_lines "$@" | grep -vE "$STALL" | cut -d' ' -f1 | sort -u; }
+
 # The tests, or the runner, that a stall failed, one per line: from the bundle $1 and the run's log $2.
 stalled() {
-  sed -nE "s/.*error: -\[RivoltUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\] : .*($STALL).*/\1\/\2()/p" "$2" 2>/dev/null
+  error_lines "$2" | grep -E "$STALL" | cut -d' ' -f1
   xcrun xcresulttool get test-results summary --path "$1" --compact 2>/dev/null \
     | jq -r --arg re "$STALL" '.testFailures[]? | select(.failureText | test($re)) | .testIdentifierString // .testName' || true
 }
@@ -167,16 +174,17 @@ ui_summary() {
   if [ "${total:-0}" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
   # Flakes: a pass for the job, named here and in the job summary so the flaky list can be counted run by run.
   { retried "$first"; [ -e "$again" ] && retried "$again"; } | sort -u > "$tmp/retried.txt"
-  # A stall is counted as one whether the second run passed or not, and its pass is not a flake of the test.
+  # A stall is counted as one whether the second run passed or not. Its later pass is a flake only if the test also failed some other way.
   { stalled "$first" "$tmp/first.log"; [ -e "$again" ] && stalled "$again" "$tmp/again.log"; } | sort -u > "$tmp/stalled.txt"
+  grep -vxF -f <(other_errors "$tmp/first.log" "$tmp/again.log") "$tmp/stalled.txt" > "$tmp/stall-only.txt" || true
   local list
   for list in retried rescued; do
-    if [ -s "$tmp/$list.txt" ] && [ -s "$tmp/stalled.txt" ]; then
-      grep -vxF -f <(sed 's/()$//; p; s/$/()/' "$tmp/stalled.txt") "$tmp/$list.txt" > "$tmp/$list.kept" || true
+    if [ -s "$tmp/$list.txt" ] && [ -s "$tmp/stall-only.txt" ]; then
+      grep -vxF -f <(sed 's/()$//; p; s/$/()/' "$tmp/stall-only.txt") "$tmp/$list.txt" > "$tmp/$list.kept" || true
       mv -f "$tmp/$list.kept" "$tmp/$list.txt"
     fi
   done
-  if [ -s "$tmp/stalled.txt" ]; then echo "simulator stall: $(paste -sd, "$tmp/stalled.txt")"; fi
+  if [ -s "$tmp/stalled.txt" ]; then echo "stalled: $(paste -sd, "$tmp/stalled.txt")"; fi
   if [ -s "$tmp/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried.txt")"; fi
   if [ -s "$tmp/rescued.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued.txt")"; fi
   # A green job with a second try keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
@@ -184,7 +192,7 @@ ui_summary() {
   {
     echo "### iOS UI tests ($shard)"
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"
-    if [ -s "$tmp/stalled.txt" ]; then echo; echo "Simulator stall (not the test or the app):"; sed 's/^/- /' "$tmp/stalled.txt"; fi
+    if [ -s "$tmp/stalled.txt" ]; then echo; echo "Stalled: the UI query or the test runner got no answer (usually the simulator; the spindump in the result bundle shows whether the app's main thread was busy):"; sed 's/^/- /' "$tmp/stalled.txt"; fi
     if [ -s "$tmp/retried.txt" ]; then echo; echo "Passed on retry (flaky):"; sed 's/^/- /' "$tmp/retried.txt"; fi
     if [ -s "$tmp/rescued.txt" ]; then echo; echo "Failed, then passed on a fresh simulator (flaky):"; sed 's/^/- /' "$tmp/rescued.txt"; fi
   } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

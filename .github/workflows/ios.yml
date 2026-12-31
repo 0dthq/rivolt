@@ -255,7 +255,7 @@ jobs:
     needs: [uploads-first, gate]
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
-    timeout-minutes: 80
+    timeout-minutes: 95   # the unit tests (17 minutes on a slow Mac), the UI step's 65, and the summary and uploads after them
     env: { SHARD: unit, UNIT: "true", CACHE: unit }
     steps: &mac-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
