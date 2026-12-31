@@ -5,6 +5,7 @@ import { Icon, doneIcon, emailIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
 import { APP_EMAIL_SIGNIN, appNav, rememberAppSheet } from "../lib/appSheet";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
+import { markInstallBannerSeen } from "../lib/installBanner";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
 import { apiMessage } from "../lib/signupForm";
 import { useSystemTheme } from "../lib/theme";
@@ -39,6 +40,7 @@ export default function AppSignup() {
   useSystemTheme(true); // the app's sign-in page before this one follows the phone
   const [search] = useSearchParams();
   const token = search.get("token") ?? "";
+  useEffect(markInstallBannerSeen, []); // they have the app
   return search.get("open") === "signin" && !token ? <ToSignIn /> : <Signup token={token} />;
 }
 
@@ -117,7 +119,7 @@ function Signup({ token }: { token: string }) {
           </p>
           {step.signedIn && (
             <p className="as-note">
-              Not on your iPhone? You can <a href="/onboarding" className="as-link">carry on in this browser</a>.
+              Not on your iPhone? You can <a href="/onboarding?ready=1" className="as-link">carry on in this browser</a>.
             </p>
           )}
         </AppSheet>

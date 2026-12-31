@@ -69,6 +69,7 @@ class T(unittest.TestCase):
         for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (data)", "ui-tests (trips)", "ui-tests (rest)"):
             self.assertIn(n, names)
         self.assertNotIn("tools", names)
+        self.assertNotIn("gate", names)
         self.assertNotIn("screenshots", names)
         self.assertNotIn("appstore", names)
         self.assertFalse([n for n in names if "${{" in n])
@@ -120,6 +121,24 @@ class T(unittest.TestCase):
         rc, res = self.go(wf([{"name": "Pipe", "run": "false | cat"}]))
         self.assertEqual(rc, 1)
         self.assertEqual(res["failed_step"], "Pipe")
+
+    def test_a_test_run_collects_no_diagnostics_unless_asked(self):
+        with open(os.path.join(self.tmp, "xcodebuild"), "w") as f:
+            f.write('#!/bin/sh\necho "got: $*"\n')
+        os.chmod(os.path.join(self.tmp, "xcodebuild"), 0o755)
+        path, out = os.environ["PATH"], os.path.join(self.tmp, "args.txt")
+        os.environ["PATH"] = self.tmp + os.pathsep + path
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        self.addCleanup(os.environ.pop, "MAC_HEAVY_DIAGNOSTICS", None)
+        def got(command):
+            self.go(wf([{"name": "Test", "run": f"{command} > {out}"}]))
+            return open(out).read()
+        for action in ("test", "test-without-building"):
+            self.assertEqual(got(f"xcodebuild {action} -scheme A"), f"got: {action} -scheme A -collect-test-diagnostics never\n")
+        self.assertEqual(got("xcodebuild build-for-testing"), "got: build-for-testing\n")
+        self.assertEqual(got("xcodebuild test -collect-test-diagnostics on-failure"), "got: test -collect-test-diagnostics on-failure\n")
+        os.environ["MAC_HEAVY_DIAGNOSTICS"] = "1"
+        self.assertEqual(got("xcodebuild test"), "got: test\n")
 
     def test_script_refuses_fork_and_api_errors(self):
         for out, want_rc in (("true", 2), ("", 2)):

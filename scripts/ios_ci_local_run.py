@@ -37,8 +37,10 @@ JOB_IF_OK = "github.event.action != 'labeled'"
 # The full-suite jobs (UI shards, iOS 26 compat): main, manual runs and PRs labelled full-ci on GitHub. A local run is asked for by
 # name, so it runs them like the PR jobs.
 JOB_IF_FULL = ("github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && "
-               "(github.event.action != 'labeled' || github.event.label.name == 'full-ci'))")
-JOB_IFS = (None, JOB_IF_OK, JOB_IF_FULL)
+               "github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))")
+# Main skips them while the merged PR's own run tests the same files (ios.yml, gate); never so for a PR.
+JOB_IF_FULL_NEEDS = f"needs.gate.outputs.skip != 'true' && ({JOB_IF_FULL})"
+JOB_IFS = (None, JOB_IF_OK, JOB_IF_FULL, JOB_IF_FULL_NEEDS)
 
 
 class Unsupported(Exception):
@@ -326,6 +328,8 @@ def run_check(wf, name, checkout, temp, result_path):
         **env_wf, "DEVELOPER_DIR": dev_dir, "RUNNER_TEMP": temp, "GITHUB_OUTPUT": out_file,
         "GITHUB_STEP_SUMMARY": summary_file, "GITHUB_PATH": os.devnull, "CI": "true",
     })
+    if os.environ.get("MAC_HEAVY_DIAGNOSTICS") != "1":   # xcode-shim/xcodebuild: no minutes of diagnostics after a failed test while this Mac is held
+        base_env["PATH"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xcode-shim") + os.pathsep + base_env.get("PATH", os.defpath)
     log = os.path.join(temp, "job.log")
     job_deadline = time.time() + 60 * float(job.get("timeout-minutes", 60))
     t0 = time.time()

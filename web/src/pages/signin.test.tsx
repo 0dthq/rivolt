@@ -199,6 +199,46 @@ describe("the email form across a restart or reload", () => {
   });
 });
 
+describe("the website's sign-in page", () => {
+  const all = ["hydra:Email", "apple:Apple", "google:Google", "github:GitHub"].map((s) => {
+    const [name, display_name] = s.split(":");
+    return { name, display_name, start_url: `/api/auth/oidc/${name}/start` };
+  });
+  const open = async (list: unknown[], features: Record<string, unknown>) => {
+    vi.resetModules(); // config.ts keeps /api/config per module graph
+    stubFetchRoutes({ "/api/auth/oidc": { body: list }, "/api/auth/me": { status: 401, body: {} }, "/api/config": { body: { features } } });
+    const Page = (await import("./LoginPage")).default;
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/login"]}><Page /></MemoryRouter></QueryClientProvider>,
+    );
+    await screen.findAllByRole("button", { name: /^Continue with/ });
+    return container;
+  };
+
+  it("has the app's look: every provider with its mark, email last, in plain words", async () => {
+    const page = await open(all, { signup_enabled: true });
+    expect(await screen.findByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/signup");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sign in to Rivolt");
+    expect(page.querySelector(".as")).not.toBeNull();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Continue with Apple", "Continue with Google", "Continue with GitHub", "Continue with Email"]);
+    for (const b of buttons) expect(b.querySelector("svg, img"), b.textContent!).not.toBeNull();
+    expect(page.textContent).not.toMatch(/identity provider|keyed by/i);
+  });
+
+  it("with email only: no 'or'", async () => {
+    const page = await open([all[0]], {});
+    expect(page.querySelector(".as-or")).toBeNull();
+  });
+
+  it("the admin site keeps its plain card", async () => {
+    const page = await open(all, { signup_enabled: true, admin_only: true });
+    expect(await screen.findByRole("heading", { name: "Sign in to Rivolt Admin" })).toBeTruthy();
+    expect(page.querySelector(".as")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
 describe("the note under Continue with Apple", () => {
   const withApple = () =>
     stubFetchRoutes({
@@ -207,14 +247,12 @@ describe("the note under Continue with Apple", () => {
       "/api/config": { body: {} },
     });
 
-  it("warns a person who hides their email, once, under the Apple button and nowhere else", async () => {
+  it("warns a person who hides their email, once, under the buttons", async () => {
     withApple();
     login("/login");
     expect(await screen.findByText("Continue with Apple")).toBeTruthy();
     const notes = screen.getAllByText(/Signing in with Apple here, with your email hidden, would make a new, empty account/);
     expect(notes).toHaveLength(1);
-    // Right after the Apple button, before any other provider's.
-    expect(screen.getByText("Continue with Apple").closest("button")?.nextElementSibling).toBe(notes[0]);
   });
 
   it("is not shown where Apple is not a provider", async () => {

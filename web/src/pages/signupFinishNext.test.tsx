@@ -37,6 +37,7 @@ describe("finish page: What's next", () => {
       if (!el) throw new Error("no box");
       return el as HTMLElement;
     });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Set your password"); // the mail's button says the same
     expect(box.textContent).toContain("a separate driver account is safer");
     expect(document.body.textContent).not.toMatch(/same login you use/);
     expect(document.querySelector('a[href*="github.com"]')).toBeNull();

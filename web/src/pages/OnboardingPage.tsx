@@ -5,6 +5,7 @@ import { useDesignPreview } from "../lib/config";
 import { backend, type AuthUser } from "../lib/api";
 import Logo from "../components/Logo";
 import { WhatHappensNext } from "../components/WhatHappensNext";
+import { SignOutButton } from "../components/SignOutButton";
 import { SignupChoice } from "../components/SignupChoice";
 import { ConnectTrustLines } from "../components/ConnectTrustLines";
 import { ImpersonationBanner } from "../components/ImpersonationBanner";
@@ -67,13 +68,14 @@ export default function OnboardingPage() {
     <ImpersonationBanner />
     <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
       <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
-        <div className="mb-6 flex items-center gap-2 text-neutral-100">
+        <div className="mb-6 flex min-h-[34px] items-center gap-2 text-neutral-100">
           <Logo size={24} className="text-emerald-400" />
-          <span className="text-lg font-semibold tracking-tight">Rivolt</span>
+          <span className="flex-1 text-lg font-semibold tracking-tight">Rivolt</span>
+          <SignOutButton solid />
         </div>
 
         {choosing ? (
-          <SignupChoice onAdd={() => setSearch({ connect: "1" })} />
+          <SignupChoice told={search.has("ready")} onAdd={() => setSearch({ connect: "1" })} />
         ) : v2 && !connected ? (
           <RivianAccountPanel v2 focusOnMount onLater={finish} />
         ) : v2 && connected ? (

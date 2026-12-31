@@ -1546,7 +1546,7 @@ jobs:
         run: bash .github/ci/ios-ci.test.sh
 
       - name: The local iOS runner knows every step of ios.yml
-        run: python3 -I scripts/test_ios_ci_local.py RealWorkflow
+        run: python3 -I scripts/test_ios_ci_local.py RealWorkflow T.test_a_test_run_collects_no_diagnostics_unless_asked
       - name: iOS jobs that got no Mac are re-run
         run: bash .github/ci/ios-restart.test.sh && bash .github/ci/uploads-first.test.sh && bash .github/ci/pr-closed-cancel.test.sh
       - name: The cloud pin wiring in bump-prod
@@ -1605,7 +1605,7 @@ jobs:
     timeout-minutes: 10
     env:
       # renovate: datasource=github-releases depName=golangci/golangci-lint
-      GOLANGCI_LINT_VERSION: v2.15.0
+      GOLANGCI_LINT_VERSION: v2.16.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

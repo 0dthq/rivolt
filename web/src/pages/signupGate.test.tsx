@@ -44,7 +44,7 @@ describe("sign-up closed (RIVOLT_SIGNUP_DISABLED)", () => {
 
   it("login hides the link when sign-ups are closed", async () => {
     await mount(false, "/login");
-    await screen.findByText(/Rivolt/i);
+    await screen.findByRole("heading", { name: "Sign in to Rivolt" });
     // Wait until /api/config has actually been applied, so the absence
     // below isn't just "not loaded yet".
     const { ensureConfig } = await import("../lib/config");

@@ -11,6 +11,20 @@ struct LiveDestination: Decodable, Equatable {
     let milesLeft: Double?
     let route: String?
     let routePrecision: Int?
+    /// The stop the truck reaches before the destination; absent on the last leg.
+    var nextStop: Stop? = nil
+    /// The battery expected on arrival, percent: one figure near the destination, a range far out.
+    var arrival: Arrival? = nil
+
+    struct Stop: Decodable, Equatable {
+        let name: String
+        var miles: Double? = nil
+    }
+
+    struct Arrival: Decodable, Equatable {
+        let lowPct: Int
+        let highPct: Int
+    }
 
     /// A real fix (not 0,0 or out of range).
     var hasFix: Bool { lat.isFinite && lon.isFinite && !(lat == 0 && lon == 0) && abs(lat) <= 90 && abs(lon) <= 180 }

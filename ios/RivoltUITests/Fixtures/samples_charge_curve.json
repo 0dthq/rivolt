@@ -1,0 +1,15 @@
+[
+{"At": "2026-09-11T18:00:00Z", "BatteryLevelPct": 18.0, "ChargerPowerKW": 187.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:03:29Z", "BatteryLevelPct": 23.27659574468085, "ChargerPowerKW": 177.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:06:59Z", "BatteryLevelPct": 28.5531914893617, "ChargerPowerKW": 167.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:10:28Z", "BatteryLevelPct": 33.829787234042556, "ChargerPowerKW": 157.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:13:57Z", "BatteryLevelPct": 39.1063829787234, "ChargerPowerKW": 147.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:17:27Z", "BatteryLevelPct": 44.38297872340426, "ChargerPowerKW": 137.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:20:56Z", "BatteryLevelPct": 49.65957446808511, "ChargerPowerKW": 127.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:24:26Z", "BatteryLevelPct": 54.93617021276596, "ChargerPowerKW": 117.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:27:55Z", "BatteryLevelPct": 60.212765957446805, "ChargerPowerKW": 107.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:31:24Z", "BatteryLevelPct": 65.48936170212767, "ChargerPowerKW": 97.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:34:54Z", "BatteryLevelPct": 70.76595744680851, "ChargerPowerKW": 87.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:38:23Z", "BatteryLevelPct": 76.04255319148936, "ChargerPowerKW": 77.0, "InsideTempC": 12, "OutsideTempC": 0},
+{"At": "2026-09-11T18:41:00Z", "BatteryLevelPct": 80.0, "ChargerPowerKW": 69.5, "InsideTempC": 12, "OutsideTempC": 0}
+]

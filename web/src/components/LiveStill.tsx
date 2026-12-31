@@ -12,7 +12,7 @@ import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth"
 import { isOn } from "../lib/comfort";
 import { cellsText, chargerWarning, ChargerWarning, closureLine, EnergySplit } from "./LiveFacts";
 import {
-  chargingFieldsVisible, formatAlarm, formatBoolish, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
+  chargingFieldsVisible, formatAlarm, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
@@ -80,9 +80,8 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
         // While it charges the session's bar shows the limit and the plug is plainly in.
         { k: "Charge limit", v: charging == null && s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
         { k: "Plug", v: charging == null && s.charger_status && (isPluggedIn(s) ? "Connected" : "Not connected") },
-        { k: "Charge port", v: s.charge_port_state && formatOpenClosed(s.charge_port_state) },
-        { k: "Remote charging", v: formatBoolish(s.remote_charging_available) },
-        { k: "Charger", v: charging == null && (s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state)) },
+        { k: "Charge port", v: charging == null && s.charge_port_state && formatOpenClosed(s.charge_port_state) },
+        { k: "Charger", v: charging == null && (!s.charger_status || isPluggedIn(s)) && (s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state)) },
         { k: fieldLabel(vehicle, "charge_time_remaining", "Time to full"), v: charging == null && s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins) },
         {
           k: "Trip target",
@@ -137,18 +136,18 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
       {alert}
-      {/* On a phone one column: the session, its battery and limits, the truck, then the rest. Wide, the truck spans both columns below. */}
+      {/* On a phone one column: the session, its battery and limits, the truck, then the rest. Wide, those three are the side column, the truck last. */}
       <div className="order-1">
         <Card>
           {charging}
           {session.data && <EnergySplit session={session.data} />}
         </Card>
       </div>
-      <div className="contents lg:order-2 lg:block lg:space-y-3">
+      <div data-testid="live-side" className="contents lg:order-2 lg:flex lg:flex-col lg:gap-3">
         <div className="order-2 empty:hidden">{battery}</div>
+        <div className="order-3 empty:hidden lg:order-5">{truck}</div>
         <div className="order-4 empty:hidden">{rest}</div>
       </div>
-      <div className="order-3 empty:hidden lg:col-span-2">{truck}</div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { stubFetchRoutes } from "../test/fetchRoutes";
+import { INSTALL_BANNER_SEEN } from "../lib/installBanner";
 
 // /signup?from=app: the page the iPhone app's sign-in sheet opens for a new person, and the page their mailed link opens in Safari.
 // Everything on it must lead back to the app, never on into the website.
@@ -217,7 +218,10 @@ describe("/signup?from=app", () => {
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
       expect(document.body.textContent).toContain("tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set");
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);
-      expect(screen.queryAllByRole("link", { name: "carry on in this browser" })).toHaveLength(accountSignedIn ? 1 : 0);
+      const on = screen.queryAllByRole("link", { name: "carry on in this browser" });
+      expect(on.map((a) => a.getAttribute("href"))).toEqual(accountSignedIn ? ["/onboarding?ready=1"] : []);
+      // They have the app: Now never offers to put the website on the home screen.
+      expect(localStorage.getItem(INSTALL_BANNER_SEEN)).toBe("1");
     });
   }
 

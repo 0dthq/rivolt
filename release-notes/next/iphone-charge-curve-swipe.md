@@ -1,0 +1,1 @@
+- iPhone: swiping up or down on a chart now scrolls the page (drag sideways or hold a finger still to read the chart), and on the Live page the charger and charge port lines show only when they say something.
