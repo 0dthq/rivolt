@@ -33,6 +33,8 @@ protocol StoreGateway {
     func purchase(_ product: StoreProduct, appAccountToken: UUID) async throws -> StoreOutcome
     /// The current entitlements, signed (after the person asks to restore).
     func restorable() async throws -> [StoreTransaction]
+    /// The same entitlements as this device already knows them: no App Store sync, so no sign-in prompt.
+    func entitled() async -> [StoreTransaction]
 }
 
 enum StoreError: Error, Equatable {
@@ -90,11 +92,23 @@ struct StorePurchasing: ProPurchasing {
     }
 
     private func buy(_ product: StoreProduct) async throws {
-        switch try await gateway.purchase(product, appAccountToken: accountToken) {
-        case .cancelled: throw StoreError.cancelled
+        let outcome: StoreOutcome
+        do { outcome = try await gateway.purchase(product, appAccountToken: accountToken) }
+        // The same plan is already running for another account: StoreKit just fails (or Apple's own sheet ends as a cancel).
+        catch {
+            if await linkedElsewhere() { throw StoreError.otherAccount }
+            throw error
+        }
+        switch outcome {
+        case .cancelled: throw await linkedElsewhere() ? StoreError.otherAccount : StoreError.cancelled
         case .pending: throw StoreError.pending
         case .purchased(let t): try await confirm(t)
         }
+    }
+
+    /// An entitlement on this Apple ID carries another account's token.
+    private func linkedElsewhere() async -> Bool {
+        await gateway.entitled().contains { t in t.account.map { $0 != accountToken } ?? false }
     }
 
     func restore() async throws {

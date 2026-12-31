@@ -36,6 +36,10 @@ struct StoreKit2Gateway: StoreGateway {
 
     func restorable() async throws -> [StoreTransaction] {
         try await AppStore.sync()
+        return await entitled()
+    }
+
+    func entitled() async -> [StoreTransaction] {
         var out: [StoreTransaction] = []
         for await entitlement in Transaction.currentEntitlements {
             guard case .verified(let transaction) = entitlement else { continue }

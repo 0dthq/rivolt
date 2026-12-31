@@ -15,11 +15,17 @@ private struct FakeGateway: StoreGateway {
     var outcome: (StoreProduct) -> StoreOutcome = { _ in .cancelled }
     var restorableSigned: [String] = []
     var restorableAccount: UUID?
+    var entitledAccounts: [UUID?] = []
+    var purchaseFails: Error?
 
     func products(ids: [String]) async throws -> [StoreProduct] { catalog.filter { ids.contains($0.id) } }
     func purchase(_ product: StoreProduct, appAccountToken: UUID) async throws -> StoreOutcome {
         log.tokens.append(appAccountToken)
+        if let purchaseFails { throw purchaseFails }
         return outcome(product)
+    }
+    func entitled() async -> [StoreTransaction] {
+        entitledAccounts.map { StoreTransaction(signed: "jws-held", account: $0, finish: {}) }
     }
     func restorable() async throws -> [StoreTransaction] {
         restorableSigned.map { s in StoreTransaction(signed: s, account: restorableAccount, finish: { [log] in log.finished.append(s) }) }
@@ -255,5 +261,33 @@ final class StorePurchasingTests: XCTestCase {
         let error = await thrown { try await p.confirmUpdate(theirs(log, account: nil)) }
         XCTAssertEqual(error, .notConfirmed)
         XCTAssertEqual(log.finished, [])
+    }
+
+    /// What buying says, given how StoreKit ends the purchase and whose subscription this Apple ID already holds.
+    private func buying(fails: Error? = nil, held: [UUID?]) async -> (Error?) {
+        let log = Log()
+        var gateway = FakeGateway(log: log)
+        gateway.purchaseFails = fails
+        gateway.entitledAccounts = held
+        do { try await make(log, gateway: gateway).purchase(yearly: false); return nil } catch { return error }
+    }
+
+    func testAFailedPurchaseWithAnotherAccountsSubscriptionSaysSo() async {
+        let failed = URLError(.unknown)
+        let elsewhere = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+        let other = await buying(fails: failed, held: [elsewhere])
+        XCTAssertEqual(other as? StoreError, .otherAccount)
+        let cancelled = await buying(held: [elsewhere])
+        XCTAssertEqual(cancelled as? StoreError, .otherAccount)
+    }
+
+    func testAFailedPurchaseWithoutOneStaysAsItWas() async {
+        let failed = URLError(.unknown)
+        for held: [UUID?] in [[], [nil], [user]] {
+            let thrown = await buying(fails: failed, held: held)
+            XCTAssertEqual(thrown as? URLError, failed)
+            let cancelled = await buying(held: held)
+            XCTAssertEqual(cancelled as? StoreError, .cancelled)
+        }
     }
 }
