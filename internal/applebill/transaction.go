@@ -71,7 +71,12 @@ func (t *Transaction) Serve(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	}
 	// The token binds the purchase to the account that made it. No token, or another account's, is refused; the answer does not say which.
 	if tok, err := uuid.Parse(ti.AppAccountToken); err != nil || tok != uid {
-		t.warn("apple transaction: appAccountToken is missing or not the caller's")
+		// The environment and which of the two it was; never the token or an id.
+		reason := "another account"
+		if ti.AppAccountToken == "" {
+			reason = "missing"
+		}
+		t.warn("apple transaction: appAccountToken is missing or not the caller's", "environment", ti.Environment, "reason", reason)
 		writeErr(w, http.StatusBadRequest, "invalid")
 		return
 	}
