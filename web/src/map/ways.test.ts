@@ -33,6 +33,29 @@ describe("lanes", () => {
     expect(gap(c[c.length - 1], d[0])).toBeGreaterThan(90);
   });
 
+  it("closes a turn in the middle of a trip: the way there runs across into the way back", () => {
+    // Two outings from home at x=300, one 30 px east and one far west: the short one's turn is mid-way of both ways, where nothing eases in.
+    const spur = [leg("out", [300, 100], [330, 100]), leg("back", [330, 100], [300, 100])];
+    const west = [leg("out", [300, 100], [0, 100]), leg("back", [0, 100], [300, 100])];
+    const moved = lanes([west[0], west[1], ...spur, ...west], LOOK.offset);
+    expect(gap(moved[2][moved[2].length - 1], moved[3][0])).toBeLessThan(0.5);
+  });
+
+  it("keeps both lanes of a first outing shorter than the ease-in, so it does not fill into one bar", () => {
+    const spur = [leg("out", [300, 100], [322, 100]), leg("back", [322, 100], [300, 100])];
+    const west = [leg("out", [300, 100], [0, 100]), leg("back", [0, 100], [300, 100])];
+    const [out, back] = lanes([...spur, ...west], LOOK.offset);
+    expect(nearest(out, 316)[1]).toBeCloseTo(100 + LOOK.offset, 1);
+    expect(nearest(back, 316)[1]).toBeCloseTo(100 - LOOK.offset, 1);
+  });
+
+  it("closes no turn across a stretch cut out of the line", () => {
+    const there = { ...leg("out", [0, 100], [300, 100]), ends: [[-100, 40], [-99, 40]] as Ends };
+    const home = { ...leg("back", [302, 100], [0, 100]), ends: [[-98.9953, 40], [-100, 40]] as Ends };
+    const moved = lanes([there, home, there, home, there, home], LOOK.offset);
+    expect(gap(moved[2][moved[2].length - 1], moved[3][0])).toBeGreaterThan(5);
+  });
+
   it("has no bend where one drive turns a few px off to the charger and the next comes back", () => {
     const [a, b] = lanes([leg("out", [0, 100], [300, 100], [300, 104]), leg("out", [300, 104], [300, 100], [600, 100])], LOOK.offset);
     for (const p of [...a, ...b].filter((q) => q[0] > 40 && q[0] < 560)) expect(p[1]).toBeCloseTo(100 + LOOK.offset, 1);

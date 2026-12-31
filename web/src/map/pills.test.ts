@@ -199,7 +199,16 @@ describe("placeClearPill", () => {
   it("takes the side covering least when a line runs on every one", () => {
     // A star of long lines, and one short stub to the left: the left covers least.
     const star = [along(160, 0), along(0, -160), along(0, 160), along(150, 150), along(150, -150), along(-150, 150), along(-150, -150), along(-30, 0)];
-    expect(placeClearPill(pin, size, [], view, star)).toEqual({ anchor: "right", offset: [-16, 0] });
+    // Another label farther left, so no free map out there either.
+    expect(placeClearPill(pin, size, [{ x0: 0, y0: 180, x1: 78, y1: 220 }], view, star)).toEqual({ anchor: "right", offset: [-16, 0] });
+  });
+
+  it("goes farther from the pin rather than lie on a line while there is free map", () => {
+    // Lines just above, below and on both sides of the pin, none reaching far.
+    const near: [number, number][][] = [along(120, 0), along(-120, 0), [[80, 182], [320, 182]], [[80, 218], [320, 218]]];
+    const at = placeClearPill(pin, size, [], view, near);
+    const b = pillBox(pin, at.anchor, at.offset, size);
+    expect(near.some(([[x0, y0], [x1]]) => y0 > b.y0 - 3 && y0 < b.y1 + 3 && Math.max(x0, x1) > b.x0 && Math.min(x0, x1) < b.x1)).toBe(false);
   });
 
   it("keeps off other labels and inside the view", () => {

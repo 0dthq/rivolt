@@ -1,1 +1,2 @@
 - Round trips with several outings from home: the drive map shows each outing's way there and back side by side.
+- Drive maps: stops at the same place share one "Parked" label, and labels stay off the route where there is room.

@@ -6,9 +6,9 @@ import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // A single drive from a spot back to it, with no park (a school run): the page hands the map the two ways. Made-up places near (10, 10).
 type P = { lat: number; lon: number; t: number; leg?: number };
-const seen: { points: P[]; ways?: string[] }[] = [];
+const seen: { points: P[]; ways?: string[]; stops?: { label: string }[] }[] = [];
 vi.mock("../map/DriveMap", () => ({
-  DriveMap: (p: { points: P[]; ways?: string[] }) => {
+  DriveMap: (p: { points: P[]; ways?: string[]; stops?: { label: string }[] }) => {
     seen.push(p);
     return null;
   },
@@ -117,14 +117,14 @@ const stored = () => {
   let la = 0, lo = 0;
   return [0, 500, 1000, 1500, 2000, 1500, 1000, 500, 0].map((e) => { const a = 1_000_000, o = Math.round((10 + e / 109_500) * 1e5), s = enc(a - la) + enc(o - lo); [la, lo] = [a, o]; return s; }).join("");
 };
-async function outings(withSamples: boolean) {
+async function outings(withSamples: boolean, lateBy = 0) {
   const one = samples([0, 2000], [0, 0]);
   const two = one.map((r) => { const t = (Date.parse(r.At) - T0) / 1000 + 900; return { ...r, At: iso(t), LocationFixAt: iso(t) }; });
   const [a, b] = ([["d1", one], ["d2", two]] as const).map(([ID, rows]) => ({
     ID, VehicleID: "truck-A", StartedAt: rows[0].At, EndedAt: rows.at(-1)!.At, DistanceMi: 2.5, StartSoCPct: 70, EndSoCPct: 60, StartOdometerMi: 100, EndOdometerMi: 102.5,
     StartLat: 10, StartLon: 10, EndLat: 10, EndLon: 10, MaxSpeedMph: 40, AvgSpeedMph: 30, EnergyUsedKWh: 2, Source: "live", RoutePolyline: stored(),
   }));
-  stubFetchRoutes({ "/api/drives/d1": { body: a }, "/api/drives/d2": { body: b }, "/api/drives": { body: [b, a] }, "/api/samples": { body: withSamples ? [...one, ...two] : [] }, "/api/vehicles": { body: [] } });
+  stubFetchRoutes({ "/api/drives/d1": { body: a }, "/api/drives/d2": { body: b }, "/api/drives": { body: [b, a] }, "/api/samples": { body: withSamples ? [...one.slice(lateBy), ...two] : [] }, "/api/vehicles": { body: [] } });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={["/drives/d1"]}>
@@ -134,7 +134,7 @@ async function outings(withSamples: boolean) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(seen.some((p) => p.points.length > 10 && p.ways?.length === 4)).toBe(true));
+  await waitFor(() => expect(seen.some((p) => p.points.length > 10 && (p.ways?.length ?? 0) >= 2)).toBe(true));
 }
 
 describe("DriveDetailPage, two outings from home merged into one round trip", () => {
@@ -143,6 +143,11 @@ describe("DriveDetailPage, two outings from home merged into one round trip", ()
 
   it("each outing has its way there and back", async () => {
     await outings(true);
+    expect(seen.at(-1)!.ways).toEqual(["out", "back", "out", "back"]);
+  });
+
+  it("an outing whose first fix came late is still split, by the pin left at home", async () => {
+    await outings(true, 6);
     expect(seen.at(-1)!.ways).toEqual(["out", "back", "out", "back"]);
   });
 

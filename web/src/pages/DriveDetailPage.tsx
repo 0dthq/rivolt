@@ -8,7 +8,7 @@ import { inDemo, listPath } from "../lib/demo";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { legsSummary, parkedText } from "../lib/legsSummary";
+import { legsSummary, parkedText, stopLabels } from "../lib/legsSummary";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { proLimitOf } from "../lib/proLimit";
 import { forVehicle } from "../lib/vehicleSamples";
@@ -378,7 +378,7 @@ export default function DriveDetailPage() {
   // Where the truck parked between legs, labelled with how long: the stop is the end of the leg (its last drawn fix, else the leg's recorded end).
   const mapStops = useMemo(() => {
     if (!legs || legs.length < 2 || viewWindow) return undefined;
-    return legs.slice(0, -1).flatMap((l) => {
+    return stopLabels(legs.slice(0, -1).flatMap((l) => {
       if (l.parkedMinAfter == null) return [];
       const endMs = new Date(l.EndedAt).getTime();
       let at = { lat: l.EndLat, lon: l.EndLon };
@@ -386,8 +386,8 @@ export default function DriveDetailPage() {
         const t = new Date(p.At).getTime();
         if (t <= endMs && (p.Lat !== 0 || p.Lon !== 0)) at = { lat: p.Lat, lon: p.Lon };
       }
-      return [{ ...at, label: `Parked ${parkedText(l.parkedMinAfter)}` }];
-    });
+      return [{ ...at, min: l.parkedMinAfter }];
+    }));
   }, [legs, mapTrackSamples, viewWindow]);
 
   // A merged round trip's legs, there or back: the map draws the two ways as lanes with arrows. Undefined when that can't be told.

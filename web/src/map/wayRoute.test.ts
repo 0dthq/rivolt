@@ -52,6 +52,16 @@ describe("layWayRoute", () => {
     expect(layers).toContain("rivolt-way-line-1");
   });
 
+  it("lays every casing under every line, so no lane's casing cuts across a turn", () => {
+    const { map, layers } = fakeMap();
+    layWayRoute(map, [there, back, there, back], [], "light");
+    const order = [...layers];
+    const casings = order.map((id, i) => (id.startsWith("rivolt-way-casing-") ? i : -1)).filter((i) => i >= 0);
+    const lines = order.map((id, i) => (id === "rivolt-track-main" || id.startsWith("rivolt-way-line-") ? i : -1)).filter((i) => i >= 0);
+    expect([casings.length, lines.length]).toEqual([4, 4]);
+    expect(Math.max(...casings)).toBeLessThan(Math.min(...lines));
+  });
+
   it("keeps a dropout's stretch out of the solid line and draws it faded", () => {
     const { map, sources } = fakeMap();
     layWayRoute(map, [{ ...there, gaps: [{ from: road[8], to: road[12] }] }, back], [], "dark");
