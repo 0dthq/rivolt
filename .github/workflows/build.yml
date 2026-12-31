@@ -107,6 +107,8 @@ jobs:
       # web and/or ios, when the change reaches the Go tests only through files they read: go-shard then has the one shard "reads".
       go_reads: ${{ steps.f.outputs.go_reads }}
       go_shards: ${{ steps.f.outputs.go_shards }}
+      slow_shards: ${{ steps.f.outputs.slow_shards }}
+      webkit_shards: ${{ steps.f.outputs.webkit_shards }}
       chart: ${{ steps.f.outputs.chart }}
       reuse: ${{ steps.r.outputs.reuse }}
       parent: ${{ steps.r.outputs.parent }}
@@ -182,6 +184,7 @@ jobs:
           echo "go_reads=$(echo $go_reads)" >> "$GITHUB_OUTPUT"
           shards='["a","b","vet"]'; [ -n "$go_reads" ] && shards='["reads"]'
           echo "go_shards=$shards" >> "$GITHUB_OUTPUT"
+          bash .github/ci/spec-shards.sh <<<"$files" | tee -a "$GITHUB_OUTPUT"
       # Personal data that must never come back into the tree (real coordinates, ids), one fixed string per
       # line in the PRIVACY_DENYLIST secret, so the values themselves are never in the repo. Only file names
       # and commit ids are printed. Skipped where the secret isn't available (a fork, or not set yet). Real
@@ -831,16 +834,16 @@ jobs:
   # A new or changed browser test runs once in a slowed page (web/e2e/slow.ts: late answers, a slow processor), with no retry: that shows
   # the usual causes of a test that fails now and then, on the pull request that brings it in. Once, never repeated.
   e2e-slow:
-    name: e2e (new and changed tests, slowed ${{ matrix.shard }}/4)
+    name: e2e (new and changed tests, slowed ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A change to shared steps touches most specs: some 630 tests do not fit one machine inside the limit.
+    # A change to shared steps touches most specs: some 630 tests do not fit one machine inside the limit. Most PRs touch a few (spec-shards.sh).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.slow_shards || '[1]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -878,9 +881,10 @@ jobs:
           E2E_SLOW: "1"
           FILES: ${{ steps.specs.outputs.files }}
           SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
-          npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
+          npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/$SHARDS" --pass-with-no-tests
 
       # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
       - name: Upload report and traces
@@ -898,7 +902,7 @@ jobs:
   # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run
   # waits for main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). The webkit project takes the phone and "@webkit" tests of the files named and no others.
   e2e-webkit-changed:
-    name: e2e (new and changed tests, WebKit ${{ matrix.shard }}/4)
+    name: e2e (new and changed tests, WebKit ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
     runs-on: ubuntu-latest
@@ -907,7 +911,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.webkit_shards || '[1]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -948,9 +952,10 @@ jobs:
           E2E_PROJECT: webkit
           FILES: ${{ steps.specs.outputs.files }}
           SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
-          npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/4" --pass-with-no-tests
+          npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/$SHARDS" --pass-with-no-tests
 
       # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
       - name: Upload report and traces
@@ -1519,7 +1524,9 @@ jobs:
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Which WebKit run a pull request gets
-        run: bash .github/ci/webkit-lanes.test.sh
+        run: |
+          bash .github/ci/webkit-lanes.test.sh
+          bash .github/ci/spec-shards.test.sh
       - name: Policy text changed, date moved
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
