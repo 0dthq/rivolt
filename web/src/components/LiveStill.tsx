@@ -12,7 +12,7 @@ import { otaStepFromState, otaStepLine, tireWarnings } from "../lib/truckHealth"
 import { isOn } from "../lib/comfort";
 import { cellsText, chargerWarning, ChargerWarning, closureLine, EnergySplit } from "./LiveFacts";
 import {
-  chargingFieldsVisible, formatBoolish, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
+  chargingFieldsVisible, formatAlarm, formatBoolish, formatChargeDuration, formatChargerState, formatHeading, formatOpenClosed, formatOtaAvailable,
   formatPrecondition, formatTitle, formatTwelveVolt, isPluggedIn,
 } from "./LivePanel";
 import { LiveTruck } from "./LiveTruck";
@@ -50,7 +50,7 @@ function problems(s: VehicleState, model: string): string[] {
   if (twelve === "Low" || twelve === "Critical") out.push(`12V battery: ${twelve.toLowerCase()}`);
   const wiper = (s.wiper_fluid_state || "").toLowerCase();
   if (wiper.includes("low") || wiper.includes("empty")) out.push(`Wiper fluid: ${formatTitle(wiper).toLowerCase()}`);
-  if (isOn(s.alarm_sound_status)) out.push("Alarm on");
+  if (isOn(s.alarm_sound_status)) out.push("Alarm sounding");
   return out;
 }
 
@@ -104,7 +104,7 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
         { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
         { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
         { k: "Gear Guard", v: (s.gear_guard_locked === "locked" || isOn(s.gear_guard_locked)) && "Armed" },
-        { k: "Alarm", v: formatBoolish(s.alarm_sound_status) },
+        { k: "Alarm", v: formatAlarm(s.alarm_sound_status) },
         { k: "Power", v: s.power_state && (["sleep", "standby"].includes(s.power_state) ? "Asleep" : "Awake") },
         { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
         { k: "Heading", v: s.heading_deg > 0 && formatHeading(s.heading_deg) },

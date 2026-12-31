@@ -1,0 +1,1 @@
+- Live on the website says the alarm is "Off" or "Sounding" instead of "No" or "Yes".
