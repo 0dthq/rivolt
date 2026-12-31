@@ -90,8 +90,8 @@ describe("a sign-in that could not be finished", () => {
 
 describe("the email form across a restart or reload", () => {
   const challenge = { challenge: "c1", client_id: "rivolt", client_name: "Rivolt", requested_scope: [], passkeys: false };
-  const form = () => {
-    stubFetchRoutes({ "/api/auth/hydra/login": { body: challenge } });
+  const form = (over: Record<string, unknown> = {}, signup = true) => {
+    stubFetchRoutes({ "/api/auth/hydra/login": { body: { ...challenge, ...over } }, "/api/config": { body: { features: { signup_enabled: signup } } } });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
       <QueryClientProvider client={qc}>
@@ -117,6 +117,18 @@ describe("the email form across a restart or reload", () => {
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "hunter2" } });
     expect(readSigninEmail()).toBe("typed@example.com");
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("hunter2");
+  });
+
+  it("points a new person back to Create an account, only for Rivolt's own sign-in", async () => {
+    form();
+    expect(await screen.findByText("New here? Go back and choose Create an account.")).toBeTruthy();
+    for (const other of ["Grafana", "Rivolt admin"]) {
+      cleanup();
+      form({ client_id: "x", client_name: other });
+      await screen.findByLabelText(/password/i);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByText(/New here/)).toBeNull();
+    }
   });
 });
 

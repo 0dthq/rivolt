@@ -81,3 +81,44 @@ func TestTokenSignupCountedOnceAfterIdP(t *testing.T) {
 		t.Errorf("counted %+v, want once %+v", seen, want)
 	}
 }
+
+// An account made from a link asked for in the iPhone app counts as the app's, like Apple or Google sign-in there. Any other word is the
+// browser's own class: from is a label for the count and changes nothing else.
+func TestTokenSignupFromAppIsCountedAsTheApp(t *testing.T) {
+	ctx, pool := openGateDB(t)
+	cleanUsers(t, ctx, pool)
+	if _, err := pool.ExecContext(ctx, `DELETE FROM signup_requests`); err != nil {
+		t.Fatal(err)
+	}
+	store := signuprequests.New(pool)
+	h := handleSignup(pool, store, &refusingIdP{}, nil, nil, nil, func(context.Context) (bool, error) { return true, nil })
+	for from, want := range map[string]signupsource.Info{
+		"app":     {Client: signupsource.ClientIOSApp, Source: "app_store"},
+		"":        {Client: signupsource.ClientWebMobile, Source: signupsource.Unknown},
+		"ios_app": {Client: signupsource.ClientWebMobile, Source: signupsource.Unknown},
+	} {
+		email := "from-" + from + "@example.com"
+		req, err := store.Create(ctx, email, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := store.ApproveWithToken(ctx, req.ID, uuid.Nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/api/signup", strings.NewReader(`{"signup_token":"`+*row.SignupToken+`","password":"Correct-Horse-9-Battery!","from":"`+from+`"}`))
+		r.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148")
+		rec := httptest.NewRecorder()
+		if h(rec, r); rec.Code != http.StatusCreated {
+			t.Fatalf("from %q: %d %s", from, rec.Code, rec.Body)
+		}
+		var got signupsource.Info
+		var role string
+		if err := pool.QueryRowContext(ctx, `SELECT signup_client, signup_source, role FROM users WHERE username = $1`, email).Scan(&got.Client, &got.Source, &role); err != nil {
+			t.Fatal(err)
+		}
+		if got != want || role != "user" {
+			t.Errorf("from %q: stored %+v role %q, want %+v", from, got, role, want)
+		}
+	}
+}

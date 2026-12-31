@@ -21,3 +21,21 @@ func TestAdminRowNeverCarriesTheToken(t *testing.T) {
 		t.Errorf("pending row has a token marker: %v", none.SignupToken)
 	}
 }
+
+// The mailed link says the request came from the iPhone app only for the one word the page sends; nothing a caller writes reaches the mail.
+func TestSignupLinkFromApp(t *testing.T) {
+	for from, want := range map[string]string{
+		"app":                     "https://rivolt.test/signup?token=T1&from=app",
+		"":                        "https://rivolt.test/signup?token=T1",
+		"App":                     "https://rivolt.test/signup?token=T1",
+		"app&next=//evil.example": "https://rivolt.test/signup?token=T1",
+		"https://evil.example":    "https://rivolt.test/signup?token=T1",
+	} {
+		if got := signupLink("https://rivolt.test", "T1", from); got != want {
+			t.Errorf("from %q: link %q, want %q", from, got, want)
+		}
+	}
+	if got := signupLink("", "T1", "app"); got != "/signup?token=T1&from=app" {
+		t.Errorf("no base URL: %q", got)
+	}
+}

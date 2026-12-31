@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -16,8 +17,11 @@ import (
 
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/entitlements"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/sessions"
+	"github.com/apohor/rivolt/internal/signupgate"
+	"github.com/apohor/rivolt/internal/signupsource"
 )
 
 // AppAuth is the server side of the iPhone app's sign-in (internal/appauth,
@@ -156,7 +160,7 @@ func (a *AppAuth) handleAppStart(d Deps) http.HandlerFunc {
 		default:
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
-			_ = appChooseProvider.Execute(w, providerChoices(providers))
+			_ = appChooseProvider.Execute(w, appChooseData(d, providers))
 		}
 	}
 }
@@ -374,23 +378,68 @@ type appProviderChoice struct {
 	Href string
 }
 
-func providerChoices(ps []oidc.ProviderListing) []appProviderChoice {
-	out := make([]appProviderChoice, 0, len(ps))
+// appChoose is what the app's sign-in page shows.
+type appChoose struct {
+	Providers []appProviderChoice
+	// CreateHref opens the sign-up form for a new person; "" while sign-ups are closed or the form isn't served here.
+	CreateHref string
+	// Also names the providers above whose sign-in creates the account ("Apple, GitHub or Google"): all but Email, which only signs in.
+	Also string
+	// Trial is the free-trial line, "" where new accounts get none.
+	Trial string
+}
+
+func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
+	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps))}
+	var also []string
 	for _, p := range ps {
-		out = append(out, appProviderChoice{
+		c.Providers = append(c.Providers, appProviderChoice{
 			Name: p.DisplayName,
 			Href: p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
 		})
+		if p.Name != "hydra" {
+			also = append(also, p.DisplayName)
+		}
 	}
-	return out
+	// The same condition as the /api/signup routes.
+	if d.SignupRequests != nil && !signupgate.Disabled() {
+		c.CreateHref = "/signup?from=" + signupsource.FromApp
+		if n := len(also); n > 1 {
+			also = []string{strings.Join(also[:n-1], ", ") + " or " + also[n-1]}
+		}
+		c.Also = strings.Join(also, "")
+		c.Trial = appTrialLine(d.Entitlements.ModelPolicy(), time.Now())
+	}
+	return c
 }
 
-// appChooseProvider is shown only by a self-hosted server with more than one
-// sign-in provider. html/template escapes the names and links.
+// appTrialLine is "30 days free, no card." with the server's own trial length, or "" where an account made now gets no trial.
+func appTrialLine(p entitlements.Policy, now time.Time) string {
+	days := int(p.Trial / (24 * time.Hour))
+	if !p.On() || now.Before(p.From) || days < 1 {
+		return ""
+	}
+	return fmt.Sprintf("%d days free, no card.", days)
+}
+
+// appChooseProvider is the first page of the app's sign-in sheet on a server
+// with more than one sign-in provider (rivolt.dev): existing accounts pick
+// theirs, a new person can create one by email. Colours as on the consent
+// page. html/template escapes the names and links.
 var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in to Rivolt</title>
-<style>body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}a{display:block;padding:.9rem 1rem;margin:.6rem 0;border:1px solid #ccc;border-radius:.6rem;text-decoration:none;color:inherit}</style>
+<meta name="color-scheme" content="light dark">
+<style>:root{color-scheme:light dark}
+body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;background:#fff;color:#111}
+a{color:inherit}.choice{display:block;padding:.9rem 1rem;margin:.6rem 0;border:1px solid #ccc;border-radius:.6rem;text-decoration:none}
+h2{font-size:1.2rem;margin:2rem 0 .3rem}.note{color:#666;font-size:15px}
+@media (prefers-color-scheme:dark){body{background:#111;color:#f2f2f2}.choice{border-color:#666}.note{color:#b0b0b0}}</style>
 </head><body><h1>Sign in to Rivolt</h1>
-{{range .}}<a href="{{.Href}}">Continue with {{.Name}}</a>{{end}}
+{{range .Providers}}<a class="choice" href="{{.Href}}">Continue with {{.Name}}</a>{{end}}
+{{if .CreateHref}}<h2>New here?</h2>
+{{if .Also}}<p class="note">Continuing with {{.Also}} creates your account. Or use your email:</p>{{end}}
+<a class="choice" href="{{.CreateHref}}">Create an account with email</a>
+{{if .Trial}}<p class="note">{{.Trial}}</p>{{end}}{{end}}
+<p class="note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
 </body></html>`))

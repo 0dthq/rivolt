@@ -45,6 +45,10 @@ const CookieName = "rivolt_src"
 // the app.
 const AppFinishPath = "/api/auth/app/finish"
 
+// FromApp is the one value of `from` on the sign-up page, its link and its requests: the iPhone app's sheet opened the page. Anyone can
+// send it, so it only labels the count; it never grants or decides anything.
+const FromApp = "app"
+
 // Info is one signup's client and source.
 type Info struct {
 	Client string
@@ -121,9 +125,11 @@ func Resolve(userAgent, source string, appFlow bool) Info {
 }
 
 // FromRequest is Resolve for a request that creates the account itself (the
-// token sign-up POST): its User-Agent and rivolt_src cookie.
-func FromRequest(r *http.Request) Info {
-	return Resolve(r.UserAgent(), SourceFromCookie(r), false)
+// token sign-up POST): its User-Agent and rivolt_src cookie, and from, the
+// form's word for where the sign-up started (FromApp, or anything else for
+// the browser itself).
+func FromRequest(r *http.Request, from string) Info {
+	return Resolve(r.UserAgent(), SourceFromCookie(r), from == FromApp)
 }
 
 type ctxKey struct{}

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, backend } from "../lib/api";
 import Logo from "../components/Logo";
+import { useSignupEnabled } from "../lib/config";
 import { forgetSigninEmail, readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
 import { getPasskey, passkeysSupported, signInFailureMessage } from "../lib/passkeys";
 
@@ -36,6 +37,7 @@ function isSkip(
 
 export default function HydraLoginPage() {
   const [params] = useSearchParams();
+  const signupEnabled = useSignupEnabled();
   const challenge = params.get("login_challenge") ?? "";
 
   const [meta, setMeta] = useState<LoginMeta | null>(null);
@@ -143,6 +145,8 @@ export default function HydraLoginPage() {
   }
 
   const ready = meta !== null && metaError === null;
+  // Only our own app's sign-in has "Create an account" on the page before this one; Grafana, ArgoCD and the admin site don't.
+  const newHere = ready && signupEnabled === true && /^Rivolt( \(preview\))?$/.test(meta.client_name);
   const passkeyOffered = ready && meta.passkeys && passkeysSupported();
 
   return (
@@ -231,6 +235,10 @@ export default function HydraLoginPage() {
               </button>
             )}
           </form>
+        )}
+
+        {newHere && (
+          <p className="mt-4 text-sm text-neutral-400">New here? Go back and choose Create an account.</p>
         )}
 
         {ready && meta.requested_scope.length > 0 && (

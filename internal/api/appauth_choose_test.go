@@ -1,0 +1,86 @@
+package api
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apohor/rivolt/internal/entitlements"
+	"github.com/apohor/rivolt/internal/oidc"
+	"github.com/apohor/rivolt/internal/signuprequests"
+)
+
+var chooseProviders = []oidc.ProviderListing{
+	{Name: "apple", DisplayName: "Apple", StartURL: "/api/auth/oidc/apple/start"},
+	{Name: "google", DisplayName: "Google", StartURL: "/api/auth/oidc/google/start"},
+	{Name: "hydra", DisplayName: "Email", StartURL: "/api/auth/oidc/hydra/start"},
+}
+
+func choosePage(t *testing.T, d Deps) string {
+	t.Helper()
+	var b strings.Builder
+	if err := appChooseProvider.Execute(&b, appChooseData(d, chooseProviders)); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// The iPhone app's sign-in page is where a new person arrives too. While sign-ups are open it offers an account by email (the Email button
+// is a sign-in form with no way to create one) and links the Terms and Privacy pages.
+func TestAppChoosePageOffersAnAccountByEmail(t *testing.T) {
+	const create = `href="/signup?from=app">Create an account with email</a>`
+	open := Deps{SignupRequests: &signuprequests.Store{}}
+
+	page := choosePage(t, open)
+	for _, want := range []string{create, "New here?", "Continuing with Apple or Google creates your account.", `href="/terms"`, `href="/privacy"`, "Continue with Apple", "Continue with Email",
+		"/api/auth/oidc/apple/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("sign-ups open: page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "30 days free") {
+		t.Error("a server without the trial promises 30 free days")
+	}
+
+	t.Setenv("RIVOLT_SIGNUP_DISABLED", "true")
+	page = choosePage(t, open)
+	if strings.Contains(page, "/signup") || strings.Contains(page, "New here?") {
+		t.Error("sign-ups closed: the page still offers an account")
+	}
+	if !strings.Contains(page, `href="/terms"`) || !strings.Contains(page, "Continue with Email") {
+		t.Error("sign-ups closed: the sign-in itself or the Terms link is gone")
+	}
+
+	t.Setenv("RIVOLT_SIGNUP_DISABLED", "")
+	if page = choosePage(t, Deps{}); strings.Contains(page, "/signup") {
+		t.Error("a server without the sign-up form links to it")
+	}
+}
+
+// "30 days free, no card" is the hosted trial: said only where new accounts really get it, with the length the server uses.
+func TestAppChoosePageNamesTheTrialOnlyWhereItExists(t *testing.T) {
+	on := entitlements.Policy{From: time.Now().Add(-time.Hour), Trial: 30 * 24 * time.Hour}
+	for _, c := range []struct {
+		name string
+		p    entitlements.Policy
+		want string
+	}{
+		{"model on", on, "30 days free, no card."},
+		{"model off", entitlements.Policy{Trial: on.Trial}, ""},
+		{"not started yet", entitlements.Policy{From: time.Now().Add(time.Hour), Trial: on.Trial}, ""},
+	} {
+		if got := appTrialLine(c.p, time.Now()); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Same as the consent page: in the sheet's dark appearance the page states its own colours.
+func TestAppChoosePageHasLightAndDarkColours(t *testing.T) {
+	page := choosePage(t, Deps{})
+	for _, want := range []string{`<meta name="color-scheme" content="light dark">`, "@media (prefers-color-scheme:dark)"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}

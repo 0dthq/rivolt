@@ -55,6 +55,10 @@ export default function SignupPage() {
   const [search] = useSearchParams();
   const location = useLocation();
   const token = search.get("token") ?? "";
+  // ?from=app: the iPhone app's sign-in sheet opened this page, or the person followed the link mailed for it. Everything then leads back
+  // to the app: no provider buttons (they return to the website), no /login. The word only labels the sign-up on the server.
+  const fromApp = search.get("from") === "app";
+  const from = fromApp ? ({ from: "app" } as const) : {};
   // /signup/full?email=...&provider=... is the redirect target from
   // the OIDC callback when the signup cap is exceeded. We surface a
   // friendly banner and pre-fill the request-access email so the user
@@ -74,12 +78,12 @@ export default function SignupPage() {
     let cancelled = false;
     backend.oidcProviders().then((all) => {
       if (cancelled) return;
-      setOauthProviders(all.filter((p) => SIGNUP_PROVIDER_WHITELIST.has(p.name)));
+      setOauthProviders(fromApp ? [] : all.filter((p) => SIGNUP_PROVIDER_WHITELIST.has(p.name)));
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [fromApp]);
 
   // signup_v2: the Terms and Privacy box (unticked) gates the provider buttons and the email form. Ticking records nothing by itself:
   // a note for this Terms version rides the sign-in redirect and TermsGate saves the acceptance for the signed-in account.
@@ -100,6 +104,8 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(false);
+  // from=app with an account made: "signed-in" when this browser is signed in to it too.
+  const [appReady, setAppReady] = useState<"signed-in" | "signed-out" | null>(null);
 
   // Token-prefill state: when the URL carries ?token=…, we ask the
   // server to resolve it to an email so the user only fills password
@@ -163,6 +169,10 @@ export default function SignupPage() {
         setStays(true);
         return;
       }
+      if (fromApp) {
+        setAppReady("signed-in");
+        return;
+      }
       const rivian = await backend.rivianStatus().catch(() => null);
       // The app's cached "who am I" was taken signed out: refresh it so the terms gate applies.
       await queryClient.resetQueries({ queryKey: ["auth", "me"] });
@@ -171,7 +181,7 @@ export default function SignupPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, tokenStatus, fullMode, navigate, queryClient]);
+  }, [token, tokenStatus, fullMode, fromApp, navigate, queryClient]);
 
   // signup_start: the form is open and stays (not when sign-ups are closed, and not for a signed-in visitor who is forwarded on).
   const startedRef = useRef(false);
@@ -204,6 +214,7 @@ export default function SignupPage() {
         signup_token: token,
         display_name: displayName.trim() || undefined,
         password,
+        ...from,
       });
       // The server signs the new account in when it can - straight on
       // to the Rivian connect step, no second sign-in. Its cookie
@@ -211,6 +222,11 @@ export default function SignupPage() {
       if (res.signed_in) {
         // The box ticked on this form is the account's own acceptance: saved now that it is signed in (a failure falls back to the gate).
         if (v2 && ticked && termsVersion) await backend.acceptTerms(termsVersion).catch(() => undefined);
+        // The session stays: when the app's sheet shares this browser's sign-in, only a confirm is left there.
+        if (fromApp) {
+          setAppReady("signed-in");
+          return;
+        }
         // The app's cached "who am I" still says signed out (it was asked on this page): refresh it
         // first, so the terms gate decides before the Rivian connect step shows.
         await queryClient.resetQueries({ queryKey: ["auth", "me"] });
@@ -222,7 +238,8 @@ export default function SignupPage() {
       // signup) isn't silently kept in their old account by the login
       // page's whoami short-circuit.
       try { await backend.logout(); } catch { /* no session is fine */ }
-      setCreated(true);
+      if (fromApp) setAppReady("signed-out");
+      else setCreated(true);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(apiMessage(err));
@@ -247,6 +264,7 @@ export default function SignupPage() {
     try {
       const res = await backend.requestSignup({
         email: trimmed,
+        ...from,
       });
       // Under the signup cap the link is emailed at once; otherwise the
       // request waits for approval. Fresh requests and already-pending
@@ -282,6 +300,33 @@ export default function SignupPage() {
           <a href="/login" className="mt-5 inline-block text-sm text-emerald-500 hover:underline">
             Back to sign in
           </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (appReady) {
+    return (
+      <div className="min-h-full flex items-center justify-center px-4 py-10 app-safe-top">
+        <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 shadow-lg">
+          <div className="mb-6 flex items-center gap-2 text-neutral-100">
+            <Logo size={24} className="text-emerald-400" />
+            <span className="text-lg font-semibold tracking-tight">Rivolt</span>
+          </div>
+          <h1 className="mb-3 text-base font-semibold text-neutral-100">Your account is ready</h1>
+          <p className="text-sm text-neutral-200">
+            Open the Rivolt app and sign in there. If a page is still open in it, close that first.
+          </p>
+          <p className="mt-3 text-sm text-neutral-400">If it asks how to sign in, choose Email and use this password.</p>
+          {token && appReady === "signed-in" && (
+            <p className="mt-4 text-sm text-neutral-400">
+              Not on your iPhone? You can{" "}
+              <a href="/onboarding" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
+                carry on in this browser
+              </a>
+              .
+            </p>
+          )}
         </div>
       </div>
     );
@@ -363,7 +408,9 @@ export default function SignupPage() {
           <>
             <p className="mb-3 text-sm text-neutral-300">
               {v2Default ? (
-                "This is a Rivolt account, not your Rivian one: any email works. You choose how to start on the next screen."
+                fromApp
+                  ? "This is a Rivolt account, not your Rivian one: any email works. We email you a link to set a password."
+                  : "This is a Rivolt account, not your Rivian one: any email works. You choose how to start on the next screen."
               ) : (
                 <>
               Rivolt is an open-source Rivian companion.
@@ -453,12 +500,21 @@ export default function SignupPage() {
                   <span className="text-emerald-100 font-mono">support@rivolt.dev</span>{" "}
                   to your known recipients.
                 </p>
-                <p data-signup-have-account className="mt-2 text-xs text-emerald-200/70">
-                  Already have an account?{" "}
-                  <Link to="/login" className="text-emerald-100 underline underline-offset-2 hover:text-white">
-                    Sign in
-                  </Link>
-                </p>
+                {fromApp ? (
+                  <>
+                    {reqAuto && <p className="mt-2">After you set your password, close this page and sign in again from the app.</p>}
+                    <p data-signup-have-account className="mt-2 text-xs text-emerald-200/70">
+                      No mail? You may already have an account: close this page and sign in.
+                    </p>
+                  </>
+                ) : (
+                  <p data-signup-have-account className="mt-2 text-xs text-emerald-200/70">
+                    Already have an account?{" "}
+                    <Link to="/login" className="text-emerald-100 underline underline-offset-2 hover:text-white">
+                      Sign in
+                    </Link>
+                  </p>
+                )}
               </div>
             )}
           </>
@@ -614,12 +670,16 @@ export default function SignupPage() {
         {!reqSent && (
           <p className="mt-4 text-center text-xs text-neutral-400">
             Already have an account?{" "}
-            <a href="/login" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
-              Sign in
-            </a>
+            {fromApp ? (
+              token ? "Open the Rivolt app and sign in there." : "Go back and choose how to sign in."
+            ) : (
+              <a href="/login" className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
+                Sign in
+              </a>
+            )}
           </p>
         )}
-        {v2Default && sampleTruckHref() && (
+        {v2Default && !fromApp && sampleTruckHref() && (
           <p className="mt-4 text-center text-sm text-neutral-400">
             Just looking?{" "}
             <a href={sampleTruckHref()} className="text-emerald-500 underline underline-offset-2 hover:text-emerald-400">
