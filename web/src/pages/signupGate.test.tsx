@@ -81,6 +81,7 @@ describe("no Beta wording on the sign-in and sign-up cards (owner, Nov 1)", () =
   it("sign-up has no Beta pill and says it is an open-source Rivian companion, not that it is in closed beta", async () => {
     await mount(true, "/signup");
     expect(await screen.findByText(/Rivolt is an open-source Rivian companion\./)).toBeTruthy();
+    expect(document.querySelector(".as")).not.toBeNull();
     expect(screen.queryByText("Beta")).toBeNull();
     expect(document.body.textContent).not.toMatch(/closed beta/i);
   });

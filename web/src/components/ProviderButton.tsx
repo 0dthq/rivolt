@@ -66,9 +66,9 @@ function Mark({ name }: { name: string }) {
 }
 
 // The same button in the look of the app's sign-in pages (styles/app-sheet.css), with the provider's mark.
-export function AppProviderButton({ provider, onClick }: { provider: OIDCProvider; onClick: () => void }) {
+export function AppProviderButton({ provider, onClick, disabled }: { provider: OIDCProvider; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" data-provider={provider.name.toLowerCase()} className="as-b" onClick={onClick}>
+    <button type="button" data-provider={provider.name.toLowerCase()} className="as-b" onClick={onClick} disabled={disabled}>
       <Mark name={provider.name} />
       Continue with {provider.display_name}
     </button>

@@ -45,7 +45,7 @@ describe("signup_v2 copy", () => {
   it("sign-up, key off: today's screen", async () => {
     await mount("SignupPage", [], { demo: true });
     expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send signup link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send sign-up link" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "signup walkthrough" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Try a sample truck" })).toBeNull();
   });

@@ -1,0 +1,1 @@
+- Creating an account and signing in with your email on the website have the same clear look as in the iPhone app, light and dark.

@@ -63,14 +63,14 @@ describe("/signup?from=app", () => {
     window.sessionStorage.clear();
   });
 
-  it("follows a light phone, and only when opened from the app", async () => {
+  it("follows a light phone, from the app and on the website", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("light"), addEventListener: () => {}, removeEventListener: () => {} }));
     await mount("/signup?from=app");
     await vi.waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("light"));
     cleanup();
     await mount("/signup");
     await screen.findByRole("heading", { name: "Create your Rivolt account" });
-    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
   });
 
   it("asks only for the email: no provider buttons, no website sign-in, no website demo", async () => {
@@ -243,7 +243,7 @@ describe("/signup?from=app", () => {
     fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "new@example.com" } });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
-    await screen.findByText("Check your inbox.");
+    await screen.findByText("Check your inbox");
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com" }]);
     expect(loginLinks()).toBe(1);
   });
