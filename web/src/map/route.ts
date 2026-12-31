@@ -186,14 +186,14 @@ export function gapProgress(track: LatLng[], gaps: { from: LatLng; to: LatLng }[
 
 export const gradientExpr = (stops: (number | string)[]) => ["interpolate", ["linear"], ["line-progress"], ...stops] as never;
 
-// setDriveRoute puts the drive's route on the map, creating its sources and layers on first use and replacing the data and gradient after. Safe to
-// call again after a style change. The layers go below `beforeId` (the basemap's first label) so place names stay readable over the line.
 /** Takes setDriveRoute's line off the map (the two-lane layers, which share its main layer's id, stay). */
 export function clearDriveRoute(map: MLMap): void {
   if (!map.getLayer(DRIVE_LAYERS[0])) return;
   for (const id of [...DRIVE_LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
 }
 
+// setDriveRoute puts the drive's route on the map, creating its sources and layers on first use and replacing the data and gradient after. Safe to
+// call again after a style change. The layers go below `beforeId` (the basemap's first label) so place names stay readable over the line.
 export function setDriveRoute(map: MLMap, r: DriveRoute, flavor: "dark" | "light", beforeId?: string): void {
   const trackData = {
     type: "FeatureCollection" as const,
@@ -248,7 +248,8 @@ export function setDriveGradient(map: MLMap, stops: (number | string)[]): void {
   }
 }
 
-// firstLabelLayer is the id of the style's first symbol layer, so the route can go under the place names.
+// firstLabelLayer is the id of the style's first symbol layer, so the route can go under the place names. Not the two lanes' own arrows
+// (wayRoute.ts): a map without names has no other, and they are taken off with the lanes.
 export function firstLabelLayer(map: MLMap): string | undefined {
-  return map.getStyle()?.layers?.find((l) => l.type === "symbol")?.id;
+  return map.getStyle()?.layers?.find((l) => l.type === "symbol" && l.id !== "rivolt-way-arrows")?.id;
 }

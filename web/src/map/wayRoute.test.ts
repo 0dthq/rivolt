@@ -11,7 +11,11 @@ function fakeMap() {
   // In drawing order, later on top, as the library keeps them.
   const order: string[] = [];
   const layers = { has: (id: string) => order.includes(id), [Symbol.iterator]: () => order[Symbol.iterator]() };
-  const put = (id: string, before?: string) => order.splice(before && order.includes(before) ? order.indexOf(before) : order.length, 0, id);
+  // As the library does: a layer put before one that is not there is refused.
+  const put = (id: string, before?: string) => {
+    if (before && !order.includes(before)) return;
+    order.splice(before ? order.indexOf(before) : order.length, 0, id);
+  };
   const drop = (id: string) => order.splice(order.indexOf(id), 1);
   const map = {
     project: ([lon, lat]: [number, number]) => ({ x: lon * 1e5, y: -lat * 1e5 }),

@@ -110,7 +110,6 @@ const turns = new WeakMap<LatLng[], number | null>();
 /** Whether setTurnRoute has the line in two lanes now; they are laid in screen pixels, so it is called again after a zoom. */
 export const inLanes = (map: MLMap) => !!map.getLayer(WAY_CASING);
 
-
 /**
  * A one-colour route, Live's trail and Plan's line: where it turns back on its own road, the way there and the way back are two lanes with
  * arrows (loopSplit.ts); else it is one line. `open` is a drive still under way.
