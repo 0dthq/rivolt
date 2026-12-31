@@ -35,7 +35,7 @@ struct NowLiveView: View {
         return truckState
     }
 
-    private var chargeStart: Date? { still != nil && streaming && summary.kind == .charging ? snapshot?.charge?.startedAt : nil }
+    private var chargeStart: Date? { still != nil && LiveStillLogic.showsSession(kind: summary.kind, streaming: streaming) ? snapshot?.charge?.startedAt : nil }
 
     private var offline: Bool { summary.presence == .offline }
     /// Streaming only while the truck is in touch: a stale or offline truck shows what it last said, never a live charge or drive.
@@ -81,7 +81,7 @@ struct NowLiveView: View {
     }
 
     @ViewBuilder private func stillPage(_ state: VehicleState) -> some View {
-        let charging = summary.kind == .charging
+        let charging = LiveStillLogic.showsSession(kind: summary.kind, streaming: streaming)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(vehicle.name).themeText(.value)
             Spacer(minLength: 0)
@@ -95,7 +95,7 @@ struct NowLiveView: View {
                 .background(Capsule().fill((charging ? Theme.accent : Theme.textSecondary).opacity(0.15)))
         }
         .accessibilityElement(children: .combine)
-        LiveStillView(vehicle: vehicle, state: state, summary: summary, session: session, snapshot: snapshot, charge: charge, chargerTag: chargerTag,
+        LiveStillView(vehicle: vehicle, state: state, summary: summary, charging: charging, session: session, snapshot: snapshot, charge: charge, chargerTag: chargerTag,
                       series: chargeSeries.matches(vehicleID: vehicle.id, startedAt: chargeStart) ? chargeSeries.series : nil)
         Text(LiveStillLogic.footer(vehicle, at: state.at)).themeText(.caption, color: Theme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)

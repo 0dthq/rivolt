@@ -29,16 +29,17 @@ enum LiveStillLogic {
         }
     }
 
-    /// Rivian's flags are words: on unless empty or one that says no.
-    static func isOn(_ s: String?) -> Bool {
-        guard let word = boolish(s)?.lowercased() else { return false }
-        return !["no", "off", "unlocked", "false", "disabled"].contains(word)
-    }
+    /// The web's words for on; any other word is not on.
+    static func isOn(_ s: String?) -> Bool { ["true", "on", "active", "1"].contains((s ?? "").lowercased().trimmingCharacters(in: .whitespaces)) }
+
+    /// The charging session shows only while the truck is in touch: a stale or offline one last seen charging reads as parked.
+    static func showsSession(kind: NowSnapshot.State, streaming: Bool) -> Bool { kind == .charging && streaming }
 
     static func precondition(_ s: String?) -> String? {
         guard let s, !s.isEmpty else { return nil }
         switch s.lowercased() {
-        case "undefined", "unknown", "not_preconditioning": return "off"
+        case "undefined", "unknown": return nil
+        case "not_preconditioning": return "off"
         case "preconditioning": return "on"
         case "preconditioned": return "ready"
         default: return title(s)
@@ -96,14 +97,15 @@ enum LiveStillLogic {
     private static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 
     /// What is open or unlocked, in one line. "All closed and locked" only when the truck reported every door, closure, lock and window.
-    static func closureLine(_ s: VehicleState) -> String? {
+    static func closureLine(_ s: VehicleState, model: String? = nil) -> String? {
         let doors = openDoorNames(s).map { "\($0) door" }
         let parts: [(String, Bool)] = [
             (doors.isEmpty ? "a door" : doors.joined(separator: ", "), known(s, "doors") && s.doorsClosed == false),
             ("frunk", known(s, "frunk") && s.frunkClosed == false),
             ("liftgate", known(s, "liftgate") && s.liftgateClosed == false),
             ("tailgate", known(s, "tailgate") && s.tailgateClosed == false),
-            ("tonneau", known(s, "tonneau") && s.tonneauClosed == false),
+            // Only the R1T has a tonneau.
+            ("tonneau", (model ?? "").isEmpty || model == "R1T" ? known(s, "tonneau") && s.tonneauClosed == false : false),
             ("a window", windows(s).contains("open")),
         ]
         let open = parts.filter(\.1).map(\.0)
@@ -135,16 +137,24 @@ enum LiveStillLogic {
     }
 
     /// What needs a look, only when it does.
-    static func problems(_ s: VehicleState, charging: Bool) -> [String] {
+    static func problems(_ s: VehicleState, charging: Bool, model: String? = nil) -> [String] {
         var out: [String] = []
         if let w = chargerWarning(charging: charging, s) { out.append(w) }
         if ["true", "1", "on", "yes", "active"].contains((s.chargingDisabledAll ?? "").lowercased()) { out.append("Charging blocked by the truck") }
-        if let line = closureLine(s), line != allShut { out.append(line) }
-        for w in TruckLogic.wheels(s) ?? [] where w.low || w.rivianLow {
-            if let psi = w.psi { out.append("\(w.label) tire low: \(Int(psi.rounded())) psi") }
+        if let line = closureLine(s, model: model), line != allShut { out.append(line) }
+        // With the pressure when the wheel sent one, without a number when only Rivian's word says so.
+        let wheels: [(String, Double?, String?)] = [
+            ("Front left", s.tirePressureFlBar, s.tirePressureStatusFl), ("Front right", s.tirePressureFrBar, s.tirePressureStatusFr),
+            ("Rear left", s.tirePressureRlBar, s.tirePressureStatusRl), ("Rear right", s.tirePressureRrBar, s.tirePressureStatusRr),
+        ]
+        for (label, value, status) in wheels {
+            let bar = value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            guard TruckLogic.rivianSaysLow(status) || (bar.map { $0 < TruckLogic.lowTireBar } ?? false) else { continue }
+            out.append("\(label) tire low" + (bar.map { ": \(Int(($0 * 14.5038).rounded())) psi" } ?? ""))
         }
-        if let twelve = twelveVolt(s.twelveVoltBatteryHealth), twelve != "Normal" { out.append("12V battery: \(twelve.lowercased())") }
-        if let wiper = title(s.wiperFluidState), wiper.lowercased() != "normal" { out.append("Wiper fluid: \(wiper.lowercased())") }
+        // Only the words known to be bad: any other word the truck sends is no warning.
+        if let twelve = twelveVolt(s.twelveVoltBatteryHealth), twelve == "Low" || twelve == "Critical" { out.append("12V battery: \(twelve.lowercased())") }
+        if let wiper = title(s.wiperFluidState)?.lowercased(), wiper.contains("low") || wiper.contains("empty") { out.append("Wiper fluid: \(wiper)") }
         if isOn(s.alarmSoundStatus) { out.append("Alarm on") }
         return out
     }
@@ -210,7 +220,7 @@ enum LiveStillLogic {
             ("Update", update),
             ("Update status", step?.line ?? title(s.otaStatus)),
             ("Installing", installing),
-            ("Gear Guard", isOn(s.gearGuardLocked) ? "Armed" : nil),
+            ("Gear Guard", s.gearGuardLocked?.lowercased() == "locked" || isOn(s.gearGuardLocked) ? "Armed" : nil),
             ("Alarm", boolish(s.alarmSoundStatus)),
             ("Power", power),
             ("Drive mode", (s.driveMode ?? "").isEmpty ? nil : NowSlotModel.driveModeWords(s.driveMode ?? "")),

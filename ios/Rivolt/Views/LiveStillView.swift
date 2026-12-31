@@ -6,14 +6,14 @@ struct LiveStillView: View {
     let vehicle: Vehicle
     let state: VehicleState
     let summary: NowSummary
+    /// The session is shown: charging, and in touch.
+    let charging: Bool
     var session: LiveSession?
     var snapshot: NowSnapshot?
     var charge: ChargeBrief?
     var chargerTag: String?
     /// The open charge's stored samples, for the graph.
     var series: ChargeCurve.Series?
-
-    private var charging: Bool { summary.kind == .charging }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -32,7 +32,7 @@ struct LiveStillView: View {
     }
 
     @ViewBuilder private var problemsBox: some View {
-        let wrong = LiveStillLogic.problems(state, charging: charging)
+        let wrong = LiveStillLogic.problems(state, charging: charging, model: vehicle.model)
         if !wrong.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(wrong, id: \.self) { Text($0).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
@@ -202,7 +202,7 @@ struct LiveTruckView: View {
 
     private var figures: Figures {
         let marks = LiveStillLogic.openMarks(state, model: vehicle.model)
-        let line = LiveStillLogic.closureLine(state)
+        let line = LiveStillLogic.closureLine(state, model: vehicle.model)
         let allShut = line == LiveStillLogic.allShut
         // "Unlocked" is said at the top of the page; what is shut is still worth saying under the truck.
         let shut = allShut ? line : (line == nil || line == "Unlocked") && marks.isEmpty ? LiveStillLogic.knownShut(state, model: vehicle.model) : nil

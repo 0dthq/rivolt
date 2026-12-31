@@ -93,7 +93,10 @@ struct NowCard: View {
     }
 
     var body: some View {
-        if v2 { heroV2 } else { classic }
+        // A picture that did not load is asked for again when Now is looked at again. A tab switch only hides the card (AppShell), so
+        // nothing disappears: the tab and the app coming to the front are what say so.
+        Group { if v2 { heroV2 } else { classic } }
+            .onChange(of: tabActive && scenePhase == .active) { _, shown in if shown { failedPicture = nil } }
     }
 
     private var classic: some View {
@@ -457,6 +460,8 @@ struct NowCard: View {
 
     /// The address of a picture that did not load: its place is dropped until another address comes.
     @State private var failedPicture: URL?
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
 
     private var carURL: URL? { VehiclePicture.forNow(images, kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, light: colorScheme == .light, plugPicture: plugAnim) }
 

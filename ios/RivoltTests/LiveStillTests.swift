@@ -8,9 +8,12 @@ final class LiveStillTests: XCTestCase {
         {"vehicle_id":"v1","battery_level_pct":76,"distance_to_empty":390,"tire_pressure_fl_bar":2.9,"tire_pressure_fr_bar":2.9,
         "tire_pressure_rl_bar":2.85,"tire_pressure_rr_bar":2.9,"cabin_temp_c":12,"pack_temp_avg_c":27,"pack_temp_min_c":24,"pack_temp_max_c":28,
         "charge_target_pct":80,"charger_status":"chrgr_sts_not_connected","twelve_volt_battery_health":"NORMAL_OPERATION","wiper_fluid_state":"normal",
-        "odometer_km":20000,"ota_current_version":"2026.00.0","gear_guard_locked":"locked","power_state":"ready","altitude_m":240\(extra)}
+        "odometer_km":20000,"ota_current_version":"2026.00.0","gear_guard_locked":"locked","power_state":"ready","altitude_m":240}
         """
-        return try JSON.decoder().decode(VehicleState.self, from: Data(json.utf8))
+        // What a test adds replaces the value above: a key written twice would keep the first.
+        func object(_ text: String) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]) }
+        let all = try object(json).merging(try object("{\(extra.dropFirst())}")) { $1 }
+        return try JSON.decoder().decode(VehicleState.self, from: JSONSerialization.data(withJSONObject: all))
     }
 
     private let vehicle = Vehicle(id: "v1", vin: "TESTVIN000001", name: "Sample R1S", model: "R1S", modelYear: nil, imageUrl: nil, ota: nil, packKwh: 135)
@@ -91,6 +94,44 @@ final class LiveStillTests: XCTestCase {
         let s = try state(shut + #","charger_derate_status":"active","charging_disabled_all":"true","alarm_sound_status":"active""#)
         XCTAssertEqual(LiveStillLogic.problems(s, charging: true), ["Charger is running below full power", "Charging blocked by the truck", "Alarm on"])
         XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Charging blocked by the truck", "Alarm on"])
+    }
+
+    func testOnlyWordsThatMeanOnAreOn() throws {
+        for word in ["faulty", "disengaged", "snoozed"] {
+            XCTAssertFalse(LiveStillLogic.isOn(word), word)
+        }
+        let s = try state(shut + #","alarm_sound_status":"faulty""#)
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), [])
+        XCTAssertTrue(LiveStillLogic.isOn("Active"))
+    }
+
+    func testOnlyKnownBadBatteryAndWiperWordsWarn() throws {
+        let harmless = try state(shut + #","twelve_volt_battery_health":"good","wiper_fluid_state":"ok""#)
+        XCTAssertEqual(LiveStillLogic.problems(harmless, charging: false), [])
+        let bad = try state(shut + #","twelve_volt_battery_health":"low_battery","wiper_fluid_state":"fluid_empty""#)
+        XCTAssertEqual(LiveStillLogic.problems(bad, charging: false), ["12V battery: low", "Wiper fluid: fluid empty"])
+    }
+
+    func testPreconditioningNotReportedIsNotOff() {
+        XCTAssertNil(LiveStillLogic.precondition("undefined"))
+        XCTAssertNil(LiveStillLogic.precondition("unknown"))
+        XCTAssertEqual(LiveStillLogic.precondition("not_preconditioning"), "off")
+    }
+
+    func testOnlyAnR1THasATonneau() throws {
+        let s = try state(#","locked":true,"tonneau_closed":false"#)
+        XCTAssertNil(LiveStillLogic.closureLine(s, model: "R1S"))
+        XCTAssertEqual(LiveStillLogic.closureLine(s, model: "R1T"), "Open: tonneau")
+    }
+
+    func testATireRivianFlagsWithoutAPressureIsNamed() throws {
+        let s = try state(shut + #","tire_pressure_rr_bar":0,"tire_pressure_status_rr":"warning_soft""#)
+        XCTAssertEqual(LiveStillLogic.problems(s, charging: false), ["Rear right tire low"])
+    }
+
+    func testATruckOutOfTouchShowsNoChargingSession() {
+        XCTAssertTrue(LiveStillLogic.showsSession(kind: .charging, streaming: true))
+        XCTAssertFalse(LiveStillLogic.showsSession(kind: .charging, streaming: false))
     }
 
     func testParkedRowsInTheWebsOrderAndNoDashes() throws {
