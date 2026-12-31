@@ -1,1 +1,1 @@
-- One reported door no longer speaks for the other three, preconditioning the truck did not report is no longer shown as off, and a speed of 0 is no longer ignored.
+- A door reported closed no longer hides another one reported open, preconditioning the truck did not report is no longer shown as off, and a speed of 0 is no longer ignored.

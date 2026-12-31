@@ -2759,7 +2759,7 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.At = m.clock()
 	next.Latitude = g.Latitude
 	next.Longitude = g.Longitude
-	next.SpeedKph = g.SpeedMS * 3.6
+	next.SpeedKph, next.heldKph = g.SpeedMS*3.6, 0
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
@@ -3855,9 +3855,15 @@ func mergeState(prev, next *State) *State {
 	mergeFloat(&out.Longitude, next.Longitude)
 	mergeFloat(&out.SpeedKph, next.SpeedKph)
 	// A speed of 0 the truck sent is a real 0; only a frame without one keeps the last speed.
-	out.speedZero = next.speedZero
-	if next.speedZero {
+	out.speedZero = false
+	switch {
+	case next.speedZero:
+		if prev.SpeedKph > 0 {
+			out.heldKph = prev.SpeedKph
+		}
 		out.SpeedKph = 0
+	case next.SpeedKph > 0:
+		out.heldKph = 0
 	}
 	mergeFloat(&out.HeadingDeg, next.HeadingDeg)
 	mergeFloat(&out.AltitudeM, next.AltitudeM)
@@ -4478,6 +4484,7 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 		m.wokeAt[vehicleID] = m.clock()
 	}
 	if next != nil {
+		next.speedZero = false
 		if v := m.vehicleInfo[vehicleID]; v != nil {
 			next.ClosuresComplete = closuresComplete(v.Model, next.ClosuresSeen)
 		}

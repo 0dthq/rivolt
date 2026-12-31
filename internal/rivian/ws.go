@@ -394,6 +394,7 @@ func subscriptionTopics(vars map[string]any) int {
 // stay compact while the ws path handles the full field set including
 // tire pressures (which REST can't query).
 func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
+	speed, sentSpeed := data.sentSpeed()
 	vs := data.VehicleState
 	// At = wall clock; LocationFixAt = GPS fix age. See live.go for
 	// the rationale (a stale GNSS timestamp on State.At fragmented
@@ -422,8 +423,8 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		Longitude:               vs.GNSSLocation.Longitude,
 		// gnssSpeed is m/s (standard GNSS) — convert to kph at the boundary.
 		// See live.go for the same fix / rationale.
-		SpeedKph:   data.speedMps() * 3.6,
-		speedZero:  vs.GNSSSpeed != nil && vs.GNSSSpeed.Value == 0,
+		SpeedKph:   speed * 3.6,
+		speedZero:  sentSpeed && speed == 0,
 		HeadingDeg: vs.GNSSBearing.Value,
 		AltitudeM:  vs.GNSSAltitude.Value,
 		Locked: aggregateLocked(

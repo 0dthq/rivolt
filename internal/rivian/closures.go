@@ -183,8 +183,8 @@ const (
 )
 
 // closureModels: what a model must have reported before "everything closed and locked" may be said. A model not listed never qualifies.
+// The R1T is not listed: no feed we read says whether its gear tunnel doors are closed, only whether they are locked.
 var closureModels = map[string]uint32{
-	"R1T": anyDoor | shutFrunk | shutTailgate | shutTonneau | allDoorLocks | lockFrunk | lockTailgate | lockTonneau | lockBinL | lockBinR,
 	"R1S": anyDoor | shutFrunk | shutLiftgate | shutTailgate | allDoorLocks | lockFrunk | lockLiftgate | lockTailgate,
 	"R2":  anyDoor | shutFrunk | shutLiftgate | allDoorLocks | lockFrunk | lockLiftgate,
 }

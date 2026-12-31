@@ -945,7 +945,7 @@ func (s *liveSessions) lifecycleView(curr *State, m *StateMonitor) *State {
 	if !isDrivingGear(curr.Gear) || !(isChargingCS(curr.ChargerState) && s.plugged(curr)) {
 		return curr
 	}
-	moving := curr.SpeedKph*kphToMi > driveCloseSpeedMph
+	moving := max(curr.SpeedKph, curr.heldKph)*kphToMi > driveCloseSpeedMph
 	if c := s.charge; c != nil && c.startOdoMi > 0 && curr.OdometerKm > 0 &&
 		curr.OdometerKm*kmToMi-c.startOdoMi >= switchMovedMi {
 		moving = true

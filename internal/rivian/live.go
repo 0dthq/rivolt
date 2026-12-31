@@ -1506,10 +1506,16 @@ func (p *permissiveString) UnmarshalJSON(b []byte) error {
 
 // speedMps is the frame's speed in m/s, 0 when it carries none.
 func (d vehicleStateData) speedMps() float64 {
-	if d.VehicleState.GNSSSpeed == nil {
-		return 0
+	v, _ := d.sentSpeed()
+	return v
+}
+
+// sentSpeed is the speed the frame carries; false when it has no number (no field, {} or a null value).
+func (d vehicleStateData) sentSpeed() (float64, bool) {
+	if s := d.VehicleState.GNSSSpeed; s != nil && s.Value != nil {
+		return *s.Value, true
 	}
-	return d.VehicleState.GNSSSpeed.Value
+	return 0, false
 }
 
 type vehicleStateData struct {
@@ -1519,7 +1525,7 @@ type vehicleStateData struct {
 			Longitude float64 `json:"longitude"`
 			TimeStamp string  `json:"timeStamp"`
 		} `json:"gnssLocation"`
-		GNSSSpeed                       *vsValue[float64]         `json:"gnssSpeed"` // nil: the frame says nothing about speed
+		GNSSSpeed                       *vsValue[*float64]        `json:"gnssSpeed"` // nil, or a nil value: the frame says nothing about speed
 		GNSSBearing                     vsValue[float64]          `json:"gnssBearing"`
 		GNSSAltitude                    vsValue[float64]          `json:"gnssAltitude"`
 		BatteryLevel                    vsValue[float64]          `json:"batteryLevel"`

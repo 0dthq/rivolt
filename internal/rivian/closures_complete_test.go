@@ -1,6 +1,11 @@
 package rivian
 
-import "testing"
+import (
+	"context"
+	"encoding/base64"
+	"log/slog"
+	"testing"
+)
 
 // Every door, the frunk, the back closures and every lock an R1S has, all closed and locked.
 const allShutR1S = `"doorFrontLeftClosed":{"value":"closed"},"doorFrontRightClosed":{"value":"closed"},"doorRearLeftClosed":{"value":"closed"},"doorRearRightClosed":{"value":"closed"},` +
@@ -63,5 +68,72 @@ func TestSentZeroSpeedApplies(t *testing.T) {
 	}
 	if got := mergeState(moving, wsState(t, `"gnssSpeed":{"value":0}`)); got.SpeedKph != 0 {
 		t.Errorf("a sent 0 was dropped: %v km/h", got.SpeedKph)
+	}
+}
+
+// A sent 0 is about its own frame: a later Parallax fix sets the real speed, and the next REST poll folding under the cache keeps it.
+func TestSentZeroDoesNotStick(t *testing.T) {
+	m := &StateMonitor{cache: map[string]*State{}}
+	m.mu.Lock()
+	m.putCacheLocked("v", wsState(t, `"gnssSpeed":{"value":0}`))
+	moving := *m.cache["v"]
+	m.mu.Unlock()
+	moving.SpeedKph = 72 // what applyDynamicsGNSS does to a copy of the cache
+	if got := mergeState(wsState(t, `"batteryLevel":{"value":50}`), &moving); got.SpeedKph != 72 || moving.speedZero {
+		t.Errorf("an old 0 came back: %v km/h, cached flag %v", got.SpeedKph, moving.speedZero)
+	}
+}
+
+// Only a number is a speed.
+func TestSpeedWithoutANumberIsNoSpeed(t *testing.T) {
+	moving := wsState(t, `"gnssSpeed":{"value":20}`)
+	for _, f := range []string{`"gnssSpeed":{"value":null}`, `"gnssSpeed":{}`, `"gnssSpeed":null`} {
+		if got := mergeState(moving, wsState(t, f)); got.SpeedKph != 72 {
+			t.Errorf("%s read as a speed: %v km/h", f, got.SpeedKph)
+		}
+	}
+}
+
+// Stopped at a light with charger fields stuck after an unplug is still driving: no charge opens and the drive stays.
+func TestSentZeroDoesNotSplitADrive(t *testing.T) {
+	m := &StateMonitor{}
+	s := &liveSessions{}
+	stuck := `"gearStatus":{"value":"drive"},"chargerState":{"value":"charging_active"},"chargerStatus":{"value":"chrgr_sts_connected_charging"}`
+	moving := wsState(t, stuck+`,"gnssSpeed":{"value":15}`)
+	stopped := mergeState(moving, wsState(t, `"gnssSpeed":{"value":0}`))
+	if stopped.SpeedKph != 0 {
+		t.Fatalf("shown speed %v, want 0", stopped.SpeedKph)
+	}
+	if view := s.lifecycleView(stopped, m); view.Gear != "D" || view.ChargerState != "" {
+		t.Errorf("a stop read as charging: gear %q, charger %q", view.Gear, view.ChargerState)
+	}
+}
+
+// The closures and locks topics go into the same per-door record.
+func TestParallaxClosureAndLockFrames(t *testing.T) {
+	m := NewStateMonitor(nil, slog.New(slog.DiscardHandler))
+	m.parallaxDriveDynamics = true
+	m.cache["v"] = wsState(t, `"doorRearRightClosed":{"value":"open"},"doorRearRightLocked":{"value":"unlocked"}`)
+	send := func(rvm string, inst, status int) *State {
+		entry := pbMsg(1, append(pbVarint(1, uint64(inst)), pbVarint(2, uint64(status))...))
+		m.onDriveDynamicsFrame(context.Background(), "v", DriveDynamicsFrame{RVM: rvm, Payload: base64.StdEncoding.EncodeToString(entry)})
+		return m.cache["v"]
+	}
+	if st := send(rvmClosures, 1, closureStatusClose); st.DoorsClosed {
+		t.Error("one closed door hid the open one")
+	}
+	if st := send(rvmLocks, 1, lockStatusLocked); st.Locked {
+		t.Error("one locked door hid the unlocked one")
+	}
+	send(rvmClosures, 4, closureStatusClose)
+	if st := send(rvmLocks, 4, lockStatusLocked); !st.DoorsClosed || !st.Locked {
+		t.Errorf("both doors closed and locked, yet doors_closed=%v locked=%v", st.DoorsClosed, st.Locked)
+	}
+}
+
+// An R1T's gear tunnel doors are never reported as closed, so it never qualifies.
+func TestR1TNeverComplete(t *testing.T) {
+	if closuresComplete("R1T", ^uint32(0)) {
+		t.Error("complete for a model with doors no feed reports")
 	}
 }
