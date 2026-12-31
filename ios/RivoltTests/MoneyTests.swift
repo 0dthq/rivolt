@@ -298,6 +298,10 @@ final class MoneyLogicTests: XCTestCase {
 
         let estimated = try receipt(1, ["billed_sessions": 0, "estimated_sessions": 1])
         XCTAssertEqual(MoneyReceiptLine(estimated, currency: "USD").label, .plain(prefix: true, text: "Home rate · $0.13/kWh", amber: false))
+
+        // A price the person typed in is not an estimate.
+        let typed = try receipt(1, ["billed_sessions": 0, "estimated_sessions": 0, "cost_source": "user"])
+        XCTAssertEqual(MoneyReceiptLine(typed, currency: "USD").label, .plain(prefix: false, text: "Entered by you · $0.13/kWh", amber: false))
     }
 
     func testTheSplitIsOneChargingBarFromTheServersCells() throws {

@@ -147,6 +147,12 @@ enum MoneyLogic {
         return fromRate(r.costSource) && !est.isEmpty && est.allSatisfy { $0.networkState == "confirmed" }
     }
 
+    /// Every price on the row was typed in or confirmed, so the month does not count it as estimated either.
+    static func typedOrConfirmed(_ r: LedgerReceipt) -> Bool {
+        func ok(_ source: String?, _ state: String?) -> Bool { source == "user" || (fromRate(source) && state == "confirmed") }
+        return ok(r.costSource, r.networkState) || (!r.sessions.isEmpty && r.sessions.allSatisfy { ok($0.costSource, $0.networkState) })
+    }
+
     static func grammar(_ r: Priceable) -> Grammar {
         if r.costSource == "home_rate_misapplied" { return .pending }
         if r.cost == nil || r.costSource == "unknown" { return r.flags.contains("estimate_pending") ? .pending : .unknown }
@@ -621,7 +627,7 @@ struct MoneyReceiptLine {
             label = .partly(L.money(billedPart, cur))
         } else {
             let prefix = billedMode && r.costSource != "rivian" && g != .unknown && g != .pending && g != .free
-                && !(g == .recorded && L.isConfirmedNetwork(L.Priceable(r)))
+                && !(g == .recorded && (L.isConfirmedNetwork(L.Priceable(r)) || L.typedOrConfirmed(r)))
             label = .plain(prefix: prefix, text: L.sourceLabel(r, currency: currency), amber: g == .suspect || g == .pending)
         }
 
