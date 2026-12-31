@@ -123,8 +123,10 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const top3 = (
     <>
       <Gauges items={gauges} />
-      <TireGauges state={state} />
-      <StatusCard vehicle={vehicle} state={state} picture={false} />
+      <Line>
+        <TireGauges state={state} />
+        <StatusCard vehicle={vehicle} state={state} picture={false} />
+      </Line>
     </>
   );
   const showClimb = climb.length > 1;

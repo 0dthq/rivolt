@@ -54,8 +54,10 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
     <div className="space-y-3">
       {alert}
       <Gauges note={asleep ? `As of ${seenWhen(Date.parse(s.at), Date.now())}, while the truck sleeps` : null} items={[lost, battery && { ...battery, large: true }]} />
-      <TireGauges state={s} />
-      <StatusCard vehicle={vehicle} state={s} />
+      <Line>
+        <TireGauges state={s} />
+        <StatusCard vehicle={vehicle} state={s} />
+      </Line>
       {isPluggedIn(s) && <EarlierCharges vehicle={vehicle} state={s} />}
       <Line>
         <ParkedLoss vehicle={vehicle} />

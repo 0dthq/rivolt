@@ -110,7 +110,7 @@ export function TireGauges({ state }: { state: VehicleState }) {
   if (!wheels) return null;
   const status = { fl: state.tire_pressure_status_fl, fr: state.tire_pressure_status_fr, rl: state.tire_pressure_status_rl, rr: state.tire_pressure_status_rr };
   return (
-    <div data-testid="live-tires" className="text-center">
+    <div data-testid="live-tires" className="text-center [&>section]:h-full">
       <Card title="Tire pressure">
         <div className="mx-auto grid max-w-sm grid-cols-2 gap-x-2 gap-y-3">
           {wheels.map((w) => {
@@ -160,7 +160,7 @@ export function SplitRing({ session }: { session: LiveSession }) {
   let from = 0;
   return (
     <Card title="Where the energy went">
-      <div data-testid="live-energy-split" className="flex items-center justify-center gap-6">
+      <div data-testid="live-energy-split" className="flex flex-wrap items-center justify-center gap-6">
         <div className="relative shrink-0" style={{ width: 120, height: 120 }}>
           <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
             {parts.map((p) => {

@@ -58,7 +58,7 @@ export function StatusCard({ vehicle, state: s, charging = false, picture = true
   return (
     <Card title="Status">
       {picture && <LiveTruck vehicle={vehicle} state={s} charging={charging} />}
-      <ul data-testid="live-lights" className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
+      <ul data-testid="live-lights" className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
         {list.map((l) => (
           <li key={l.k} className="flex min-w-0 items-start gap-2">
             <span aria-hidden className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT[l.tone]}`} />

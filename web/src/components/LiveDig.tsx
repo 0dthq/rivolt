@@ -247,8 +247,10 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
           priceGauge(session, all, open?.ID ?? null, dc),
         ]}
       />
-      {session && <SplitRing session={session} />}
-      <TireGauges state={s} />
+      <Line>
+        {session && <SplitRing session={session} />}
+        <TireGauges state={s} />
+      </Line>
       <StatusCard vehicle={vehicle} state={s} charging />
       {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
       {before.length > 0 && (
