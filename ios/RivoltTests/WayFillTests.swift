@@ -27,6 +27,17 @@ final class WayFillTests: XCTestCase {
 
     private func rec(_ north: Double, _ east: Double, _ t: Double) -> P { P(lat: at(north, east).lat, lon: at(north, east).lon, t: t, s: 30) }
 
+    /// Fixes `step` metres apart going east from `east`, `every` seconds apart from `t`. A helper, so that no test line adds mapped ranges
+    /// together: the older Xcode on GitHub gives up type-checking those.
+    private func recs(_ range: ClosedRange<Int>, north: Double = 0, from east: Double = 0, by step: Double = 100, t: Double = 0, every: Double = 10) -> [P] {
+        var out: [P] = []
+        for i in range {
+            let n = Double(i)
+            out.append(rec(north, east + n * step, t + n * every))
+        }
+        return out
+    }
+
     func testAHoleTakesTheRoadTheOtherWayTook() {
         let got = filled(drawing([line(backRoad)]))
         let all = got.runs.flatMap(\.coords)
@@ -162,7 +173,9 @@ final class WayFillTests: XCTestCase {
 
     /// 500 m recorded, 1 km with nothing over `seconds`, 500 m recorded.
     private func holed(_ seconds: Double) -> RouteSnap.Path {
-        path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (0...5).map { rec(0, 1500 + Double($0) * 100, 50 + seconds + Double($0) * 10) })
+        let near: [P] = recs(0...5)
+        let far: [P] = recs(0...5, from: 1500, t: 50 + seconds)
+        return path(near + far)
     }
 
     func testARoadTheRouterFindsMustExplainTheHole() async {
@@ -219,8 +232,16 @@ final class WayFillTests: XCTestCase {
     // MARK: What the reviewer of #3350 found
 
     /// 500 m recorded, 1 km with nothing, 500 m recorded; `home` runs it the other way, a lane over.
-    private var holedThere: RouteSnap.Path { path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (0...5).map { rec(0, 1500 + Double($0) * 100, 170 + Double($0) * 10) }) }
-    private var holedHome: RouteSnap.Path { path((0...5).map { rec(8, 2000 - Double($0) * 100, 1000 + Double($0) * 10) } + (0...5).map { rec(8, 500 - Double($0) * 100, 1170 + Double($0) * 10) }) }
+    private var holedThere: RouteSnap.Path {
+        let near: [P] = recs(0...5)
+        let far: [P] = recs(0...5, from: 1500, t: 170)
+        return path(near + far)
+    }
+    private var holedHome: RouteSnap.Path {
+        let far: [P] = recs(0...5, north: 8, from: 2000, by: -100, t: 1000)
+        let near: [P] = recs(0...5, north: 8, from: 500, by: -100, t: 1170)
+        return path(far + near)
+    }
 
     func testAWayTheMatcherFailedOnKeepsItsHoleOpen() async throws {
         let there = await RouteSnap.snap(holedThere, source: HoleRouter(north: 3000))
@@ -250,7 +271,9 @@ final class WayFillTests: XCTestCase {
 
     func testTheMapFramesTheEndsOfOpenHoles() async throws {
         // 500 m recorded near home, then fixes 2 km apart out to 6.5 km.
-        let way = path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (1...3).map { rec(0, 500 + Double($0) * 2000, 50 + Double($0) * 200) })
+        let near: [P] = recs(0...5)
+        let apart: [P] = recs(1...3, from: 500, by: 2000, t: 50, every: 200)
+        let way = path(near + apart)
         let snapped = await RouteSnap.snap(way, source: HoleRouter(north: 3000 * 3))
         let east = try XCTUnwrap(snapped).allCoords.map { $0.lon * 111_195 }
         XCTAssertEqual(try XCTUnwrap(east.max()) - XCTUnwrap(east.min()), 6500, accuracy: 1)
@@ -265,8 +288,10 @@ final class WayFillTests: XCTestCase {
     }
 
     func testAHoleWithOneLoneFixInItFillsFromTheOtherWay() async throws {
-        let got = try await open(path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + [rec(0, 1100, 110)]
-            + (0...5).map { rec(0, 1700 + Double($0) * 100, 170 + Double($0) * 10) }))
+        let near: [P] = recs(0...5)
+        let lone: [P] = [rec(0, 1100, 110)]
+        let far: [P] = recs(0...5, from: 1700, t: 170)
+        let got = try await open(path(near + lone + far))
         XCTAssertEqual(got.before, 2)
         XCTAssertEqual(got.after, 0)
     }
