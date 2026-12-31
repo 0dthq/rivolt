@@ -129,7 +129,8 @@ struct MoneyShareCardCanvas: View {
         let casingInk = pick(ThemeTokens.receiptMapCasing)
         let plain = pick(ThemeTokens.receiptWayOut)
         let laid = ways.isEmpty ? onPage : WayLanes.cardLanes(onPage, tags: ways)
-        for casing in [true, false] {
+        // With names on the map the lines are already in the picture, under them.
+        for casing in basemap.routed ? [] : [true, false] {
             for n in order {
                 let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n], theme) : nil
                 c.stroke(WayLanes.path(laid[n]), with: .color(casing ? casingInk : way ?? (ways.isEmpty ? plain : TripReceiptCanvas.betweenInk)),
@@ -137,8 +138,10 @@ struct MoneyShareCardCanvas: View {
             }
         }
         if !ways.isEmpty { WayLanes.drawArrows(c, laid, tags: ways, theme: theme) }
-        c.fill(Path(CGRect(x: x + w - 252, y: y + h - 40, width: 252, height: 40)), with: .color(pick(ThemeTokens.receiptCreditGround)))
-        text(c, "© OpenStreetMap", size: 22, weight: .regular, color: pick(ThemeTokens.receiptCreditInk), x: x + w - 14, baseline: y + h - 12, trailing: true)
+        let credit = "© OpenStreetMap"
+        let cw = width(c, credit, size: 22, weight: .regular)
+        c.fill(Path(CGRect(x: x + w - cw - 24, y: y + h - 36, width: cw + 24, height: 36)), with: .color(pick(ThemeTokens.receiptCreditGround)))
+        text(c, credit, size: 22, weight: .regular, color: pick(ThemeTokens.receiptCreditInk), x: x + w - 12, baseline: y + h - 11, trailing: true)
     }
 
     private static func resolved(_ ctx: GraphicsContext, _ s: String, size: CGFloat, weight: Font.Weight, color: Color) -> GraphicsContext.ResolvedText {

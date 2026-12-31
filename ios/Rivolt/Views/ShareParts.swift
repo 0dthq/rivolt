@@ -51,6 +51,11 @@ struct ShareParts: Codable, Equatable {
     }
 
     /// Why a part that is on is not on the image; nil when nothing is missing ("map", "places", "places and map").
+    /// The sentence under a receipt once its map is drawn: a map that carries names says so (the web's words).
+    static func mapSays(_ says: String, named: Bool) -> String {
+        named ? says.replacingOccurrences(of: " The map leaves out", with: " The map names states or larger cities. It leaves out") : says
+    }
+
     static func missingSays(_ missing: String, failed: Bool, what: String = "trip") -> String? {
         guard !missing.isEmpty else { return nil }
         let them = missing == "map" ? "it" : "them"
@@ -159,12 +164,15 @@ struct ReceiptShareSheet<Choices: View>: View {
     @State private var painted: Painted?
     @State private var unpaintable = false
     /// The last map drawn, kept while other parts change.
-    @State private var map: (segments: [String], theme: ReceiptTheme, picture: ShareBasemap.Picture?)?
+    @State private var map: (segments: [String], theme: ReceiptTheme, names: Bool, picture: ShareBasemap.Picture?)?
     /// Light or dark paper: the preview is drawn with it, and so is what is shared.
     @State private var theme = ReceiptTheme.remembered()
 
     /// The preview is the image of the choices as they are now.
     private var ready: Bool { !waiting && error == nil && model != nil && painted?.model == model && painted?.theme == theme && painted?.done == true }
+
+    /// The map under the preview carries a state's or a city's name.
+    private var named: Bool { model?.map != nil && map?.segments == model?.map && map?.theme == theme && map?.names == model?.mapNames && map?.picture?.named == true }
 
     private struct Ask: Equatable { var model: TripReceiptModel?; var theme: ReceiptTheme }
 
@@ -176,11 +184,11 @@ struct ReceiptShareSheet<Choices: View>: View {
                         choices()
                         paper
                         if error == nil, !unpaintable, !ready { Text("Adding to the image…").themeText(.subline).accessibilityIdentifier("share-waiting") }
-                        if let segments = model?.map, let map, map.segments == segments, map.theme == theme, map.picture == nil {
+                        if let segments = model?.map, let map, map.segments == segments, map.theme == theme, map.names == model?.mapNames, map.picture == nil {
                             Text("The map couldn't be drawn, so the image shows the route as a line.").themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
                         }
                         if error == nil {
-                            Text("\(says) Made on your device. Nothing is uploaded or posted, and no link is made.")
+                            Text("\(ShareParts.mapSays(says, named: named)) Made on your device. Nothing is uploaded or posted, and no link is made.")
                                 .themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("share-says")
                         }
                     }
@@ -259,7 +267,8 @@ struct ReceiptShareSheet<Choices: View>: View {
         guard let model else { return }
         let theme = theme
         let segments = model.map
-        let known = segments == nil || (map?.segments == segments && map?.theme == theme)
+        let names = model.mapNames
+        let known = segments == nil || (map?.segments == segments && map?.theme == theme && map?.names == names)
         guard let first = TripReceiptCanvas.png(model, basemap: known && segments != nil ? map?.picture : nil, theme: theme) else {
             unpaintable = true
             return
@@ -268,11 +277,12 @@ struct ReceiptShareSheet<Choices: View>: View {
         painted = Painted(model: model, theme: theme, png: first, done: known)
         guard !known, let segments else { return }
         let picture = await ShareBasemap.render(segments: segments, width: Double(TripReceiptCanvas.mapSize.width), height: Double(TripReceiptCanvas.mapSize.height),
-                                                server: state.mapServer, token: state.mapToken, light: theme == .light)
+                                                server: state.mapServer, token: state.mapToken, light: theme == .light,
+                                                names: names, ways: model.ways?.tags ?? [])
         if Task.isCancelled { return }
         let final = picture == nil ? nil : TripReceiptCanvas.png(model, basemap: picture, theme: theme)
         // No map, or no image with it: the route stays a line, and the sheet says so.
-        map = (segments, theme, final == nil ? nil : picture)
+        map = (segments, theme, names, final == nil ? nil : picture)
         painted = Painted(model: model, theme: theme, png: final ?? first, done: true)
     }
 }

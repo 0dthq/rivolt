@@ -37,10 +37,12 @@ struct TripReceiptModel: Equatable {
     /// A small line under the large time.
     var bigNote: String?
     var footer: [String]
+    /// The person chose to have places named: the map under the route names states and larger cities too (the web's mapNames).
+    var mapNames = false
 
     static func == (a: Self, b: Self) -> Bool {
         a.head == b.head && a.title == b.title && a.sub == b.sub && a.map == b.map && a.ways == b.ways && a.lines == b.lines && a.totals == b.totals
-            && a.cost == b.cost && a.big == b.big && a.bigNote == b.bigNote && a.footer == b.footer
+            && a.cost == b.cost && a.big == b.big && a.bigNote == b.bigNote && a.footer == b.footer && a.mapNames == b.mapNames
     }
 
     /// Every word the card says, for tests and the preview's accessible label.
@@ -198,7 +200,8 @@ enum TripReceiptLogic {
             cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer || someUnpriced(cost) ? "or more" : nil) } : nil,
             big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
             bigNote: longer ? "or more" : nil,
-            footer: footer)
+            footer: footer,
+            mapNames: parts.places)
     }
 
     /// The first cost estimate of a saved trip's plan, nil when it has none (or is a multi-day trip).

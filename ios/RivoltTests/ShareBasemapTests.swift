@@ -35,6 +35,50 @@ final class ShareBasemapTests: XCTestCase {
         XCTAssertFalse(json.contains(MapStyle.serverPlaceholder))
     }
 
+    /// With places on, the map names states and larger cities as the website's does, in the paper's colours; nothing else is labelled.
+    func testWithPlacesOnTheStyleNamesStatesAndCitiesOnly() throws {
+        let json = try XCTUnwrap(ShareBasemap.style(server: server, light: true, names: true))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let named = try XCTUnwrap(root["layers"] as? [[String: Any]]).filter { ($0["type"] as? String) == "symbol" }
+        XCTAssertEqual(named.map { $0["id"] as? String }, ["places_locality", "places_region"], "a state's name gets its room first")
+        XCTAssertEqual(named.map { ($0["paint"] as? [String: Any])?["text-color"] as? String }, ["#1F2937", "#6B7280"])
+        XCTAssertEqual(named.map { ($0["layout"] as? [String: Any])?["text-size"] as? Int }, [31, 24])
+        XCTAssertNotNil(root["glyphs"], "no glyphs, no names")
+        XCTAssertNil(root["sprite"])
+        for u in MapStyle.urls(in: json) { XCTAssertTrue(MapStyle.isAllowed(u, server: server), u) }
+    }
+
+    /// The credit's box is as wide as its words and their margin, as on the website, not a fixed stretch of the map.
+    @MainActor
+    func testTheCreditsBoxFitsItsText() throws {
+        Theme.registerFonts()
+        let size = TripReceiptCanvas.mapSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { c in
+            UIColor.black.setFill()
+            c.fill(CGRect(origin: .zero, size: size))
+        }
+        var pic = ShareBasemap.Picture(image: image, lines: [], size: size)
+        pic.light = true
+        let view = Canvas { ctx, _ in
+            MoneyShareCardCanvas.drawBasemap(ctx, pic, x: 0, y: 0, w: size.width, h: size.height)
+        }.frame(width: size.width, height: size.height)
+        let r = ImageRenderer(content: view)
+        r.scale = 1
+        let cg = try XCTUnwrap(r.cgImage)
+        var px = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        // Along the box's lower edge, below the letters, clear of the rounded corner.
+        let row = cg.height - 3
+        let ground = (0..<cg.width).filter { x in let i = (row * cg.width + x) * 4; return px[i] > 200 && px[i + 1] > 200 }
+        let box = size.width - CGFloat(try XCTUnwrap(ground.first))
+        let words = ("© OpenStreetMap" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 22)]).width
+        XCTAssertEqual(box, words + 24, accuracy: 4)
+    }
+
     func testTheCameraKeepsTenPercentRoundTheRouteAndNeverGoesPastZoom12() throws {
         // A long drive: every point sits inside the padded box, whatever height of band the card leaves (down to the shortest it draws).
         let long = winding(120, span: 0.6)

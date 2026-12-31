@@ -141,7 +141,8 @@ enum DriveReceiptLogic {
             totals: totals,
             cost: cost,
             big: (distance, seconds >= 60 ? TripReceiptLogic.hmin((seconds / 60).rounded(.down) * 60) : ""),
-            footer: footer)
+            footer: footer,
+            mapNames: !way.isEmpty)
         let has = ["the day", times.isEmpty ? nil : "start and end time", "distance", "driving time", way.isEmpty ? nil : "start and destination areas",
                    totals.contains { $0.label == "Efficiency" } ? "efficiency" : nil, totals.contains { $0.label == "Battery" } ? "charge levels" : nil,
                    cost == nil ? nil : "estimated charging cost"]

@@ -58,6 +58,16 @@ final class DriveReceiptTests: XCTestCase {
         XCTAssertEqual(model(try drive(), .priv).says, "Shows the day, distance, driving time, efficiency and charge levels. No places are named. No map.")
     }
 
+    /// The map names states and cities only when places are named on the card (the web's mapNames), and the sentence says so once it does.
+    func testTheMapNamesPlacesOnlyWithPlacesOn() throws {
+        XCTAssertTrue(model(try drive(), .full, share: loaded, full: true).model.mapNames)
+        XCTAssertFalse(model(try drive(), .priv, share: loaded).model.mapNames)
+        let says = model(try drive(), .full, share: loaded, full: true).says
+        XCTAssertEqual(ShareParts.mapSays(says, named: false), says)
+        XCTAssertTrue(ShareParts.mapSays(says, named: true).hasSuffix(" The map names states or larger cities. It leaves out the area around home, the start and the destination."),
+                      ShareParts.mapSays(says, named: true))
+    }
+
     func testKilometersFollowTheAccount() throws {
         let m = model(try drive(), .priv, metric: true).model
         XCTAssertEqual(m.big.0, "30 km")
