@@ -21,6 +21,7 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
       - "scripts/ios-ci.sh"
+      - "scripts/ios_quiet.py"
       - "scripts/ios_split.py"
       - ".github/ci/ios-times.tsv"
   push:
@@ -29,6 +30,7 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
       - "scripts/ios-ci.sh"
+      - "scripts/ios_quiet.py"
       - "scripts/ios_split.py"
       - ".github/ci/ios-times.tsv"
   workflow_dispatch:
