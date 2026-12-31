@@ -243,7 +243,7 @@ export function placeStopPill(
 }
 
 // placeClearPill picks, for a pill on a map whose lines are known in screen px (a round trip's lanes), the side of its pin where no line runs:
-// right, left, above, below, then the corners. When a line runs on every one, the place that covers the least of them. Places outside the view or
+// right, left, above, below, then the corners, then the four sides farther out. When a line runs on every one, the near place that covers the least. Places outside the view or
 // on an earlier label or pin are used only when nothing else is left.
 export function placeClearPill(
   pin: { x: number; y: number },
@@ -262,16 +262,20 @@ export function placeClearPill(
     { anchor: "bottom-left", offset: [4, -18] },
     { anchor: "bottom-right", offset: [-4, -18] },
   ];
-  let best = cands[0], bestCost = Infinity;
-  for (const c of cands) {
+  const costOf = (c: (typeof cands)[number]) => {
     const b = pillBox(pin, c.anchor, c.offset, size);
     const off = b.x0 < 4 || b.y0 < 4 || b.x1 > view.w - 4 || b.y1 > view.h - 4;
     // A blocked place costs more than any length of line.
-    const cost = covers(b, lines) + (off || taken.some((t) => overlaps(b, t)) ? 1e6 : 0);
+    return covers(b, lines) + (off || taken.some((t) => overlaps(b, t)) ? 1e6 : 0);
+  };
+  let best = cands[0], bestCost = Infinity;
+  for (const c of cands) {
+    const cost = costOf(c);
     if (cost < bestCost) { best = c; bestCost = cost; }
-    if (cost === 0) break;
+    if (cost === 0) return c;
   }
-  return best;
+  const far = [24, 48].flatMap((more) => cands.slice(0, 4).map(({ anchor, offset: [x, y] }) => ({ anchor, offset: [x + Math.sign(x) * more, y + Math.sign(y) * more] as [number, number] })));
+  return far.find((c) => costOf(c) === 0) ?? best;
 }
 
 // The length of `lines` under box `b` (and 3 px around it: the line's own width), in px, measured in 2 px steps.

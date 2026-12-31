@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, type Drive } from "../lib/api";
 import { inDemo } from "../lib/demo";
-import { buildDriveReceiptModel, driveReceiptFile, driveReceiptSays, legWays, type DrivePlaces } from "../lib/driveReceipt";
+import { legLanes } from "../lib/outings";
+import { buildDriveReceiptModel, driveReceiptFile, driveReceiptSays, type DrivePlaces } from "../lib/driveReceipt";
 import { usePreferences } from "../lib/preferences";
 import { isFullDetails, type TripCardParts } from "../lib/shareParts";
 import { ReceiptSheet } from "./ReceiptSheet";
@@ -41,7 +42,9 @@ export function DriveReceiptSheet({ drive, onClose }: { drive: Drive; onClose: (
         return { segments: p.route.segments, ways: undefined, places };
       }
       const p = await backend.drivePostcardLegs(legs.map((l) => l.ID), ac.signal);
-      const each = legWays(drive, legs);
+      // An outing that is one leg by itself has no way back the picture can tell apart (its turn is inside the leg): then no There and Back.
+      const lanes = legLanes(drive, legs);
+      const each = lanes.some((l) => l.loop) ? [] : lanes.map((l) => l.way);
       return { segments: p.route.segments, ways: each.length > 0 ? p.of.map((n) => each[n]) : undefined, places: null };
     };
     route()

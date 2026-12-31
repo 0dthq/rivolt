@@ -87,17 +87,19 @@ export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor:
   if (legs.length > 1) beforeId = marksAboveNames(map);
   const round = { "line-cap": "round", "line-join": "round" } as const;
   const casing = flavor === "light" ? LIGHT_CASING : "rgba(0,0,0,0)";
-  legs.forEach((l, i) => {
-    const stops = ranges[i].length ? clearRanges(l.stops, ranges[i]) : l.stops;
-    const under = ranges[i].length ? clearRanges([0, casing, 1, casing], ranges[i]) : [0, casing, 1, casing];
-    const casingId = `rivolt-way-casing-${i}`;
-    if (!map.getLayer(lineId(i))) {
-      map.addLayer({ id: casingId, type: "line", source: sourceId(i), layout: round, paint: { "line-width": LOOK.casing, "line-gradient": gradientExpr(under), "line-opacity": 0.9 } }, beforeId);
-      map.addLayer({ id: lineId(i), type: "line", source: sourceId(i), layout: round, paint: { "line-width": LOOK.line, "line-gradient": gradientExpr(stops) } }, beforeId);
-    } else {
-      map.setPaintProperty(casingId, "line-gradient", gradientExpr(under));
-      map.setPaintProperty(lineId(i), "line-gradient", gradientExpr(stops));
-    }
+  // Every casing under every line: a later lane's casing would otherwise cut across the turn where the way there runs into the way back.
+  const paints = legs.map((l, i) => ({
+    stops: ranges[i].length ? clearRanges(l.stops, ranges[i]) : l.stops,
+    under: ranges[i].length ? clearRanges([0, casing, 1, casing], ranges[i]) : [0, casing, 1, casing],
+  }));
+  paints.forEach(({ under }, i) => {
+    const id = `rivolt-way-casing-${i}`;
+    if (!map.getLayer(id)) map.addLayer({ id, type: "line", source: sourceId(i), layout: round, paint: { "line-width": LOOK.casing, "line-gradient": gradientExpr(under), "line-opacity": 0.9 } }, beforeId);
+    else map.setPaintProperty(id, "line-gradient", gradientExpr(under));
+  });
+  paints.forEach(({ stops }, i) => {
+    if (!map.getLayer(lineId(i))) map.addLayer({ id: lineId(i), type: "line", source: sourceId(i), layout: round, paint: { "line-width": LOOK.line, "line-gradient": gradientExpr(stops) } }, beforeId);
+    else map.setPaintProperty(lineId(i), "line-gradient", gradientExpr(stops));
   });
   if (!map.getLayer(FILLS)) map.addLayer({ id: FILLS, type: "line", source: FILLS, layout: round, paint: { "line-width": LOOK.line, "line-color": ["get", "color"], "line-opacity": 0.35 } }, beforeId);
   if (!map.getLayer(ARROWS)) map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["get", "image"], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } }, legs.length > 1 ? beforeId : undefined);

@@ -153,6 +153,13 @@ it("a merged round trip is mapped in one request, there to the farthest stop and
   expect(postcard).not.toHaveBeenCalled();
 });
 
+it("an outing that is one leg by itself leaves the picture one plain line", async () => {
+  legs.mockResolvedValue(cutLegs(0, 1, 1, 2));
+  open({ ...roundTrip, round_trip_leg_list: [leg("d1", 30, -97), leg("d2", 30.5, -97), leg("d3", 30, -97)] } as Drive, { places: true, map: true });
+  await waitFor(() => expect(painted().map).not.toBeNull());
+  expect(painted().ways).toBeUndefined();
+});
+
 it("legs that couldn't be loaded leave no map", async () => {
   legs.mockRejectedValue(new Error("offline"));
   open(roundTrip, { map: true });
