@@ -224,7 +224,7 @@ func TestRepriceEstimate(t *testing.T) {
 	// rate applied to past sessions, or the network confirmed.
 	backup = apply()
 	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(plainU)
-	if n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.45); err != nil || n < 1 {
+	if _, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.45, charges.RateChoice{}); err != nil || n < 1 {
 		t.Fatalf("apply the user's rate: %d rows, %v", n, err)
 	}
 	refused := func(what string) {

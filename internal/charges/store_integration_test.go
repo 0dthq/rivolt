@@ -1412,6 +1412,12 @@ func TestApplyNetworkRate(t *testing.T) {
 		t.Errorf("second apply = %d, %v, want 0 (nothing left to price)", n, err)
 	}
 
+	// None is left without a state: an estimate the person can confirm.
+	var stateless int
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM charges WHERE user_id = $1 AND cost_source = 'network_estimate' AND network_state IS NULL`, uid).Scan(&stateless); err != nil || stateless != 0 {
+		t.Errorf("%d updated sessions have no state (%v), want none", stateless, err)
+	}
+
 	// Undo puts back exactly what the two held, the estimate's report included.
 	if undone, left, err := store.UndoNetworkRate(ctx, batch); err != nil || undone != 2 || left != 0 {
 		t.Fatalf("undo = %d/%d, %v, want 2/0", undone, left, err)

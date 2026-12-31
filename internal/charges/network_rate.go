@@ -131,7 +131,7 @@ func (s *Store) PreviewNetworkRate(ctx context.Context, slug, network string, pr
 }
 
 // ApplyNetworkRate prices the sessions of rateRows at the person's own rate: cost_source becomes network_estimate, the
-// estimate's report is cleared, network_state stays as the detection set it. All or none: with a token that no longer
+// estimate's report is cleared, network_state stays as the detection set it ('estimated' when it set none). All or none: with a token that no longer
 // names the set, ErrRateSetChanged and nothing is written. Each row notes what it held, so UndoNetworkRate can put it
 // back. batch is "" when nothing was priced.
 func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64, choice RateChoice) (batch string, priced int64, err error) {
@@ -169,6 +169,8 @@ func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency st
 		    network = $2,
 		    own_charger_set_network = FALSE,
 		    cost_source = 'network_estimate',
+		    -- Never left empty: it is an estimate the person can confirm.
+		    network_state = COALESCE(network_state, 'estimated'),
 		    estimate_month = NULL,
 		    estimate_url = NULL,
 		    legacy_cost = NULL,
@@ -196,6 +198,7 @@ func (s *Store) UndoNetworkRate(ctx context.Context, batch string) (undone, left
 		    cost = (network_evidence->'rate'->>'cost')::numeric,
 		    currency = network_evidence->'rate'->>'currency',
 		    cost_source = network_evidence->'rate'->>'source',
+		    network_state = network_evidence->'rate'->>'state',
 		    network = network_evidence->'rate'->>'network',
 		    estimate_month = network_evidence->'rate'->>'month',
 		    estimate_url = network_evidence->'rate'->>'url',
@@ -206,7 +209,7 @@ func (s *Store) UndoNetworkRate(ctx context.Context, batch string) (undone, left
 		    updated_at = NOW()
 		WHERE user_id = $1 AND network_evidence->'rate'->>'batch' = $2
 		  AND cost_source = 'network_estimate'
-		  AND network_state IS NOT DISTINCT FROM network_evidence->'rate'->>'state'
+		  AND network_state = COALESCE(network_evidence->'rate'->>'state', 'estimated')
 		  AND receipt_txn_id IS NULL
 		  AND ABS(price_per_kwh - (network_evidence->'rate'->>'to')::numeric) < 0.000001`, s.userID, batch)
 	if err != nil {
