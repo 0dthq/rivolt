@@ -259,15 +259,16 @@ export function usePlanner() {
     const save = () => {
       if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: plannedByItselfRef.current ? "tell" : "again" } : {}) });
     };
-    // The page stays usable until the server answers the reload. A plan asked in that wait is cut off with the page, and can fail
-    // before it goes, so the form is saved again as the page goes, saying a plan is wanted.
+    // The page stays usable until the server answers the reload. A plan still being made then, or asked in that wait, is cut off
+    // with the page and can fail before it goes, so the form is saved again as the page goes, still saying a plan is wanted.
     const beforeReload = () => {
       reloadingRef.current = true;
+      planWantedRef.current = planUpRef.current;
       save();
     };
     const gone = () => {
       if (!reloadingRef.current) return;
-      if (askedSinceRef.current) planUpRef.current = true;
+      if (planWantedRef.current) planUpRef.current = true;
       save();
     };
     window.addEventListener(DRAFT_EVENT, beforeReload);
@@ -283,7 +284,7 @@ export function usePlanner() {
   }, []);
   const planUpRef = useRef(false);
   const reloadingRef = useRef(false);
-  const askedSinceRef = useRef(false);
+  const planWantedRef = useRef(false);
   // The plan was made again after a reload and the person has not asked for one since: the next reload says so instead of asking once more.
   // The planner keeps this itself; asset-guard's count of reloads starts over after two minutes.
   const plannedByItselfRef = useRef(false);
@@ -519,7 +520,7 @@ export function usePlanner() {
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
     onMutate: useNewest(() => {
       preloadTripMap();
-      if (reloadingRef.current) askedSinceRef.current = true;
+      if (reloadingRef.current) planWantedRef.current = true;
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
@@ -631,7 +632,7 @@ export function usePlanner() {
   const multidayMutation = useMutation({
     onMutate: useNewest(() => {
       preloadTripMap();
-      if (reloadingRef.current) askedSinceRef.current = true;
+      if (reloadingRef.current) planWantedRef.current = true;
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
     }),
