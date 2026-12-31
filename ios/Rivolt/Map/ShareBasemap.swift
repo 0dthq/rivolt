@@ -49,14 +49,10 @@ enum ShareBasemap {
               let base = root["layers"] as? [[String: Any]] else { return nil }
         var layers = base.filter { ($0["type"] as? String) != "symbol" }
         func ink(_ p: ThemeTokens.Pair) -> String { String(format: "#%06X", (light ? p.light : p.dark).hex) }
-        // The app's own maps name no towns, so the card's layer is written here, with the web's filter: the larger ones only.
-        let towns: [String: Any] = ["id": "places_locality", "type": "symbol", "source": "protomaps", "source-layer": "places",
-                                    "filter": ["all", ["==", ["get", "kind"], "locality"], [">=", ["to-number", ["get", "population_rank"], 0], 9]],
-                                    "layout": ["symbol-sort-key": ["get", "sort_key"], "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]]]]
         // A state's name after a city's: the last layer gets its room first.
         let looks: [(id: String, size: Int, color: ThemeTokens.Pair)] = [("places_locality", 31, ThemeTokens.receiptMapCity), ("places_region", 24, ThemeTokens.receiptMapState)]
         let labels: [[String: Any]] = names ? looks.compactMap { look in
-            guard var l = base.first(where: { $0["id"] as? String == look.id }) ?? (look.id == "places_locality" ? towns : nil) else { return nil }
+            guard var l = base.first(where: { $0["id"] as? String == look.id }) else { return nil }
             var layout = l["layout"] as? [String: Any] ?? [:], paint = l["paint"] as? [String: Any] ?? [:]
             layout["icon-image"] = nil
             layout["text-size"] = look.size

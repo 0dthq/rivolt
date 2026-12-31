@@ -57,6 +57,23 @@ final class MapStyleTests: XCTestCase {
         }
     }
 
+    /// The app's maps name towns as the website's do: the larger ones only, in its colours, with no dot (no sprite is shipped).
+    func testTheBundledStylesNameTheLargerTownsAsTheWebsiteDoes() throws {
+        for (dark, text, halo) in [(false, "#4B5563", "#EEF0F4"), (true, "#9AA3B0", "#080B10")] {
+            let json = try XCTUnwrap(MapStyle.json(dark: dark, server: server))
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            let layers = try XCTUnwrap(root["layers"] as? [[String: Any]])
+            let towns = try XCTUnwrap(layers.first { $0["id"] as? String == "places_locality" }, "no town names on the \(dark ? "dark" : "light") map")
+            let filter = try JSONSerialization.data(withJSONObject: towns["filter"] ?? [])
+            XCTAssertEqual(String(decoding: filter, as: UTF8.self), #"["all",["==",["get","kind"],"locality"],[">=",["to-number",["get","population_rank"],0],9]]"#)
+            let paint = try XCTUnwrap(towns["paint"] as? [String: Any])
+            XCTAssertEqual([paint["text-color"] as? String, paint["text-halo-color"] as? String], [text, halo])
+            let layout = try XCTUnwrap(towns["layout"] as? [String: Any])
+            XCTAssertNotNil(layout["text-field"])
+            XCTAssertTrue(layout.keys.allSatisfy { !$0.hasPrefix("icon-") }, "\(layout.keys)")
+        }
+    }
+
     func testOnlyTheServersOriginOrTheBundleIsAllowed() {
         XCTAssertTrue(MapStyle.isAllowed("https://rivolt.example/api/maps/tiles/us.pmtiles", server: server))
         XCTAssertFalse(MapStyle.isAllowed("https://api.mapbox.com/styles/v1/x", server: server))

@@ -24,6 +24,20 @@ function boostContrast(name, base) {
   return { ...base, buildings: "#a8a8a8", park_a: "#cfe5cf", park_b: "#cfe5cf", pedestrian: "#dad7d2" };
 }
 
+// web/src/map/style.ts: towns are named, the larger ones only (population_rank 9 and up), in the web's colours. The
+// flavor's dot is an icon, so it is left off (no sprite).
+const TOWN = { light: ["#4B5563", "#EEF0F4"], dark: ["#9AA3B0", "#080B10"] };
+
+function towns(layer, name) {
+  const [color, halo] = TOWN[name];
+  return {
+    ...layer,
+    filter: ["all", ["==", ["get", "kind"], "locality"], [">=", ["to-number", ["get", "population_rank"], 0], 9]],
+    layout: Object.fromEntries(Object.entries(layer.layout).filter(([k]) => !k.startsWith("icon-"))),
+    paint: { ...layer.paint, "text-color": color, "text-halo-color": halo },
+  };
+}
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 for (const name of ["light", "dark"]) {
   const flavor = boostContrast(name, namedFlavor(name));
@@ -39,7 +53,9 @@ for (const name of ["light", "dark"]) {
         attribution: "© OpenStreetMap contributors · Protomaps",
       },
     },
-    layers: layers("protomaps", flavor, { lang: "en" }).filter((l) => !(l.layout && l.layout["icon-image"])),
+    layers: layers("protomaps", flavor, { lang: "en" })
+      .map((l) => (l.id === "places_locality" ? towns(l, name) : l))
+      .filter((l) => !(l.layout && l.layout["icon-image"])),
   };
   const out = path.join(here, "..", "Rivolt", "Resources", "Map", `style-${name}.json`);
   writeFileSync(out, JSON.stringify(style, null, 1) + "\n");

@@ -1,0 +1,1 @@
+- iPhone maps name the larger towns and cities, as the website does.
