@@ -19,7 +19,7 @@ function Terms({ ticked, onChange }: { ticked: boolean; onChange: (v: boolean) =
     <label className="as-terms">
       <input type="checkbox" checked={ticked} onChange={(e) => onChange(e.target.checked)} />
       <span>
-        I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="as-link">Terms of Service</a> and{" "}
+        I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="as-link">Terms</a> and{" "}
         <a href="/privacy" target="_blank" rel="noopener noreferrer" className="as-link">Privacy Policy</a>
       </span>
     </label>
@@ -93,7 +93,7 @@ export default function AppSignup() {
           <h1>Your account is ready</h1>
           <p className="as-lead">Open the Rivolt app and tap “Sign in”. If a page is still open in the app, close it first.</p>
           <p className="as-note">
-            If it asks how to sign in, tap “Continue with email”, then “Sign in”, and use {step.email} with the password you just set.
+            If it asks how to sign in, tap “Continue with email”, then “Sign in”, and use <strong>{step.email}</strong> with the password you just set.
           </p>
           {step.signedIn && (
             <p className="as-note">
@@ -142,7 +142,7 @@ function EmailStep({ badLink, onSent }: { badLink: boolean; onSent: (now: boolea
       <p className="as-lead">
         {badLink
           ? "This link was used or has expired. We email you a new one to set your password."
-          : "Any email works, it doesn't have to be your Rivian one. We email you a link to set a password."}
+          : "Any email works, not only your Rivian one. We email you a link to set a password."}
       </p>
       <form onSubmit={submit}>
         <AppField label="Email" type="email" name="email" autoComplete="email" autoCapitalize="none" required placeholder="you@example.com" value={email} error={error}

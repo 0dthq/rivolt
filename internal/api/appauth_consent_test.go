@@ -41,7 +41,7 @@ func TestConsentPageButtonsAreReadableInLightAndDark(t *testing.T) {
 		"--ink:#171717;--soft:#525252;", // Cancel in light: dark text, no fill
 		"@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);",
 		"--ink:#f5f5f5;--soft:#a1a1a1;", // Cancel in dark: light text
-		".quiet{background:transparent;border-color:var(--line);color:var(--ink)}",
+		".quiet{background:transparent;color:var(--ink)}",
 		".main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;",
 		`<button class="b quiet" type="submit" name="decision" value="deny">`,
 		`<button class="b main" type="submit" name="decision" value="allow">Continue</button>`,

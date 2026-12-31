@@ -19,7 +19,7 @@ h1{font-size:27px;line-height:1.12;letter-spacing:-.03em;font-weight:600;margin:
 .lead{margin:.45rem 0 1rem;color:var(--soft);overflow-wrap:anywhere}.lead strong{color:var(--ink);font-weight:600}
 .b{position:relative;width:100%;font:inherit;-webkit-appearance:none;appearance:none;display:flex;align-items:center;justify-content:center;gap:.65rem;min-height:50px;margin-top:.65rem;padding:.5rem 1rem;border:1px solid var(--bl);border-radius:12px;background:var(--b);color:var(--bi);font-weight:500;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .12s,opacity .12s}
 .b:active{transform:scale(.98);opacity:.72}.b:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
-.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}.quiet{background:transparent;border-color:var(--line);color:var(--ink)}
+.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}.quiet{background:transparent;color:var(--ink)}
 .mark{width:20px;height:20px;flex:none}.apple{background:var(--ap);color:var(--ai);border-color:var(--ap)}.apple .mark{margin-top:-3px}
 .or{display:flex;align-items:center;gap:.85rem;margin:1.1rem 0 .45rem;color:var(--soft);font-size:14px}.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
 .legal{margin:1.5rem 0 0;text-align:center;font-size:13px;color:var(--soft)}.legal a{color:inherit;text-decoration:none;display:inline-block;padding:.5rem}
@@ -73,10 +73,9 @@ var appConsentPage = template.Must(template.New("consent").Parse(`<!doctype html
 <title>Sign in to the Rivolt app</title>
 <meta name="color-scheme" content="light dark">
 ` + appPageStyle + `
-.note{margin:0 0 1.1rem;font-size:14px;color:var(--soft)}</style>
+h1{margin-top:1.75rem}.note{margin:0 0 1.1rem;font-size:14px;color:var(--soft)}</style>
 </head><body><main>
 ` + appPageBrand + `
-<div class="space"></div>
 <h1>Sign in to the Rivolt iPhone app?</h1>
 <p class="lead">The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
 <p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>

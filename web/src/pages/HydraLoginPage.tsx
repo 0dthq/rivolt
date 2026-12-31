@@ -168,7 +168,7 @@ export default function HydraLoginPage() {
           <AppLoading>Loading…</AppLoading>
         ) : (
           <form onSubmit={onSubmit}>
-            <p className="as-lead">With the email and password of your Rivolt account.</p>
+            <p className="as-lead">Use your Rivolt email and password.</p>
             <AppField label="Email" type="email" autoComplete="username" autoCapitalize="none" required value={email}
               onChange={(v) => { setEmail(v); rememberSigninEmail(v); setFormError(null); }} />
             <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
