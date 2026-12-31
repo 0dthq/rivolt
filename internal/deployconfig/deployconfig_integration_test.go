@@ -168,3 +168,36 @@ func TestStopEndsAReportRunningAtOnce(t *testing.T) {
 		t.Fatalf("a pod that shut down is kept, and not running: %v", got)
 	}
 }
+
+// A pod that restarts in place (a crash loop) keeps when it started, so a roll
+// that is stuck on it is not seen as new again; another release starts anew.
+func TestRestartKeepsTheStart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	start := func(version string) time.Time {
+		t.Helper()
+		if err := deployconfig.Write(ctx, pool, deployconfig.Report{Pod: "rivolt-api-3", Version: version}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := deployconfig.Latest(ctx, pool)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("one report: %v %+v", err, got)
+		}
+		return got[0].StartedAt
+	}
+	start("1.5.51")
+	if _, err := pool.ExecContext(ctx, `UPDATE deploy_config_reports SET started_at = now() - interval '2 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := start("1.5.51"); time.Since(got) < time.Hour {
+		t.Fatalf("a restart keeps the start: %s", got)
+	}
+	if got := start("1.5.52"); time.Since(got) > time.Minute {
+		t.Fatalf("another release starts now: %s", got)
+	}
+}

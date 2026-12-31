@@ -11,6 +11,8 @@ metadata:
   labels:
     {{- include "rivolt.labels" . | nindent 4 }}
 data:
+  # the release these settings are rendered with: the page holds only pods on it to them
+  release: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
   {{- $sites := dict (.Values.site | default "") (dict) }}
   {{- range $site, $over := .Values.expectedSettings.peers }}{{ $_ := set $sites $site $over }}{{ end }}
   {{- range $site, $over := $sites }}

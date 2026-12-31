@@ -243,7 +243,9 @@ func Write(ctx context.Context, d *sql.DB, r Report) error {
 		INSERT INTO deploy_config_reports (pod, site, role, version, admin_only, demo, vars, started_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
 		ON CONFLICT (pod) DO UPDATE SET site = EXCLUDED.site, role = EXCLUDED.role, version = EXCLUDED.version,
-			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, started_at = EXCLUDED.started_at, seen_at = now()`,
+			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, seen_at = now(),
+			-- a restart in place (a crash loop) is not a new start: the page times a roll from it
+			started_at = CASE WHEN deploy_config_reports.version = EXCLUDED.version THEN deploy_config_reports.started_at ELSE now() END`,
 		r.Pod, r.Site, r.Role, r.Version, r.AdminOnly, r.Demo, vars); err != nil {
 		return fmt.Errorf("deploy config: write: %w", err)
 	}

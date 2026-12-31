@@ -182,6 +182,42 @@ describe("a roll from one release to the next", () => {
     const view = deployView(C([old("api-1", "api", false), off, old("jobs-1", "jobs")], git), Date.parse(at("12:05:00")));
     expect(view.warnings.map((w) => w.text)).toEqual(["api: RIVOLT_NEW is 0, Git says 1."]);
   });
+  const release = (cfg: DeployConfig, tag: string): DeployConfig => ({ ...cfg, expected_release: tag });
+  const look = (cfg: DeployConfig, hms = "12:05:00") => deployView(cfg, Date.parse(at(hms)));
+  const said = (cfg: DeployConfig, hms?: string) => look(cfg, hms).warnings.map((w) => w.text);
+  const settled = [old("api-1", "api"), old("api-2", "api"), old("jobs-1", "jobs")];
+  const oldGit = ["api", "jobs"].map((role) => E("lab", role, [V("RIVOLT_ROLE", role), V("RIVOLT_SITE", "lab"), V("RIVOLT_NEW", "0")]));
+  it("warns of nothing when Git already has the next release's settings and no pod of it has reported", () => {
+    const view = look(release(C(settled, git), "1.5.51"));
+    expect(view.warnings).toEqual([]);
+    expect(view.headline).toBe("v1.5.50 is running everywhere.");
+  });
+  it("warns of nothing when the admin pod still has the last release's settings and new pods are up", () => {
+    const reports = [old("api-1", "api", false), ...steps["a new api pod beside the old ones"].slice(1).map((r) => (r.version === "1.5.50" ? { ...r, vars: lab(r.role, [V("RIVOLT_NEW", "0")]) } : r))];
+    expect(said(release(C(reports, oldGit), "1.5.50"))).toEqual([]);
+  });
+  it("warns of a new release whose pod keeps crashing, also while that pod is silent", () => {
+    const crashing = (running: boolean) => R("api-3", "api", { version: "1.5.51", running, started_at: at("12:00:00") });
+    for (const running of [true, false]) {
+      const texts = said(release(C([...settled, crashing(running)], git), "1.5.51"), "18:00:00");
+      expect(texts).toContain("jobs runs v1.5.50, not v1.5.51.");
+    }
+  });
+  it("warns of a part left behind while releases keep coming", () => {
+    const later = (pod: string, version: string, hms: string, running = true) => R(pod, "api", { version, running, started_at: at(hms) });
+    const reports = [old("jobs-1", "jobs"), later("api-3", "1.5.51", "11:00:00", false), later("api-4", "1.5.52", "12:00:00")];
+    expect(said(C(reports, []))).toEqual(["jobs runs v1.5.50, not v1.5.52."]);
+  });
+  it("warns of nothing while a release is rolled back, or after one was given up and Git says so", () => {
+    const given = R("api-3", "api", { version: "1.5.51", running: false, started_at: at("09:00:00") });
+    expect(said(release(C([...settled, given], oldGit.map((e) => ({ ...e, vars: e.vars!.slice(0, 2) }))), "1.5.50"))).toEqual([]);
+    const back = [R("api-9", "api", { started_at: at("12:00:00") }), R("api-3", "api", { version: "1.5.51", started_at: at("09:00:00") }), old("jobs-1", "jobs")];
+    expect(said(C(back, []))).toEqual([]);
+  });
+  it("compares a commit-tagged release with Git by its commit", () => {
+    const pod = R("api-1", "api", { version: "v1.6.0-dev.3+sha-abc1234", vars: lab("api", [V("RIVOLT_NEW", "0")]) });
+    expect(said(release(C([pod], [git[0]]), "sha-abc1234"))).toEqual(["api: RIVOLT_NEW is 0, Git says 1."]);
+  });
   it("warns once a roll has not finished in 15 minutes", () => {
     const view = deployView(C(steps["api over, jobs not started"], git), Date.parse(at("12:16:00")));
     expect(view.warnings.map((w) => w.text)).toContain("jobs runs v1.5.50, not v1.5.51.");

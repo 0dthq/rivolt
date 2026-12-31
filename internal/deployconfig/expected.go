@@ -20,6 +20,16 @@ type Expected struct {
 	Vars []Var  `json:"vars"`
 }
 
+// ReadRelease is the image tag Git's settings in dir were rendered with, empty
+// when the chart does not publish it.
+func ReadRelease(dir string) string {
+	body, err := os.ReadFile(filepath.Join(dir, "release"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(body))
+}
+
 // ReadExpected reads dir's <site>.<role>.json files, each a name-to-value
 // object, and filters the values exactly as a pod's own are. A dir that is not
 // there (nothing mounted) is no expectation, not an error.
