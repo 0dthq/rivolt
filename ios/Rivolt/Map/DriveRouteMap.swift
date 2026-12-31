@@ -134,6 +134,10 @@ struct DriveRouteMap: View {
         }
         // The drive's samples (and 10 minutes either side, for the parked pins), as the web's detail page.
         if let samples, let path = RouteSnap.path(drive: drive, samples: samples) {
+            if let parts = RouteSnap.loopParts(path) {
+                await loadLoop(parts, of: path, client: client)
+                return
+            }
             drawing = RouteSnap.raw(path)
             if let snapped = await RouteSnap.snap(path, source: client), !Task.isCancelled { drawing = snapped }
             return
@@ -141,11 +145,28 @@ struct DriveRouteMap: View {
         // No samples: the stored route (no speeds), else nothing to draw.
         let stored = drive.points
         if stored.count >= 2 {
+            let path = RouteSnap.Path(points: stored.map { RouteSnap.Point(lat: $0.lat, lon: $0.lon) }, start: stored.first, end: stored.last, sameSpot: false)
+            if let parts = RouteSnap.loopParts(path) {
+                drawing = RouteSnap.loopDrawing(parts.map(RouteSnap.raw), of: path)
+                return
+            }
             drawing = RouteSnap.Drawing(pieces: [RouteSnap.Piece(coords: stored, speed: nil)], routedGaps: [], gaps: [],
                                         start: stored.first, end: stored.last, hasSpeed: false)
         } else {
             noLocation = drive.locationUnavailable == true
             empty = true
+        }
+    }
+
+    /// A single drive back to where it began: its way there and its way back, each snapped to roads, as a round trip's legs are.
+    private func loadLoop(_ parts: [RouteSnap.Path], of path: RouteSnap.Path, client: some RouteSnapSource) async {
+        var current = parts.map(RouteSnap.raw)
+        drawing = RouteSnap.loopDrawing(current, of: path)
+        for (i, part) in parts.enumerated() {
+            guard let snapped = await RouteSnap.snap(part, source: client) else { continue }
+            if Task.isCancelled { return }
+            current[i] = snapped
+            drawing = RouteSnap.loopDrawing(current, of: path)
         }
     }
 

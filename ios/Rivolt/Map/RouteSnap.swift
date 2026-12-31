@@ -302,6 +302,8 @@ enum RouteSnap {
         var end: Coord?
         /// A round trip: its legs are drawn as lanes with arrows (`RouteLanes`).
         var laned = false
+        /// One line with arrows, on its road: a loop with no road driven both ways.
+        var oneWay = false
         /// Whether any point had a speed (then the legend shows).
         var hasSpeed: Bool
         /// Charging stops of a planned trip, numbered from 0 in the order of the plan's list.

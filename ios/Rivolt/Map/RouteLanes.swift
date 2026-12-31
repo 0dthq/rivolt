@@ -162,8 +162,12 @@ enum RouteLanes {
         let metersPerPoint = 40_075_017 * cos(lats.reduce(0, +) / Double(max(lats.count, 1)) * .pi / 180) / world
         // Two stretches meet when one ends within 100 m of where the next starts.
         // The lines come in the order driven (`RouteSnap.snap`, leg after leg) and are never sorted: each is joined only to the one before.
+        let map = WayLanes.map
+        // One line alone stays on its road.
+        let look = d.oneWay ? WayLanes.Look(line: map.line, casing: map.casing, offset: 0, arrowLong: map.arrowLong, arrowWide: map.arrowWide,
+                                           rim: map.rim, round: map.round) : map
         func lanes(_ lines: [(way: String, points: [CGPoint])]) -> [[CGPoint]] {
-            WayLanes.lanes(lines, look: WayLanes.map, taper: 28, join: 100 / metersPerPoint)
+            WayLanes.lanes(lines, look: look, taper: 28, join: 100 / metersPerPoint)
         }
         let runs = lanes(d.runs.map { (way: $0.way, points: $0.coords.map(point)) })
         let pieces = lanes(d.pieces.map { (way: $0.way, points: $0.coords.map(point)) })

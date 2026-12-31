@@ -132,13 +132,20 @@ final class RouteLanesTests: XCTestCase {
         d.laned = true
         let laid = RouteLanes.lay(d, zoom: 15)
         XCTAssertFalse(laid.arrows.isEmpty)
+        /// The nearest place to `c` on the stretch from `p` to `q`: a straight road keeps few points, so its ends can be far off.
+        func nearest(_ c: C, _ p: C, _ q: C) -> C {
+            let k = cos(c.lat * .pi / 180)
+            let dx = (q.lon - p.lon) * k, dy = q.lat - p.lat, l2 = dx * dx + dy * dy
+            let t = l2 > 0 ? max(0, min(1, ((c.lon - p.lon) * k * dx + (c.lat - p.lat) * dy) / l2)) : 0
+            return C(lat: p.lat + (q.lat - p.lat) * t, lon: p.lon + (q.lon - p.lon) * t)
+        }
         for a in laid.arrows {
             // On a lane of its way, and pointing the way that lane runs.
             let fits = zip(d.runs, laid.runs).contains { run, lane in
                 run.way == a.way && zip(lane, lane.dropFirst()).contains { p, q in
-                    let heading = atan2(-(q.lat - p.lat), (q.lon - p.lon) * cos(p.lat * .pi / 180)) * 180 / .pi
+                    let heading = atan2(q.lat - p.lat, (q.lon - p.lon) * cos(p.lat * .pi / 180)) * -180 / .pi
                     let off = abs((heading - a.turn).truncatingRemainder(dividingBy: 360))
-                    return min(off, 360 - off) < 20 && points(a.at, p, zoom: 15) < 12 && points(a.at, q, zoom: 15) < 20
+                    return min(off, 360 - off) < 20 && points(a.at, nearest(a.at, p, q), zoom: 15) < 2
                 }
             }
             XCTAssertTrue(fits, "\(a.way) \(a.at) \(a.turn)")
