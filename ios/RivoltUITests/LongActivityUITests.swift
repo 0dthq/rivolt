@@ -34,9 +34,7 @@ final class LongActivityUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [try longActivity().path, here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         app.launch()
-        let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
-        tab.tap()
+        app.buttons["Activity"].firstMatch.tapTab("the Activity tab is there")
         XCTAssertTrue(driveRows(app).firstMatch.waitForExistence(timeout: 20), "the list opens")
 
         for _ in 0..<6 { app.swipeUp() }

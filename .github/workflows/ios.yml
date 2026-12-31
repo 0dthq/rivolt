@@ -138,11 +138,12 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read   # the PR's changed files
       statuses: read   # local/<job> passes on the PR's head
       checks: read     # who cancelled a job: its annotations
     outputs:
       main: ${{ steps.main.outputs.sha }}
-      skip: ${{ steps.twin.outputs.skip }}
+      skip: ${{ steps.twin.outputs.skip || steps.text.outputs.skip }}
     steps:
       - name: Read main
         id: main
@@ -174,6 +175,26 @@ jobs:
         run: |
           if why=$(bash .github/ci/ios-main-green.sh --twin "$GITHUB_SHA"); then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
           echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A PR whose every changed file is App Store text asks for no Mac either; the tools job still checks the text. The same rules: anything
+      # unclear, these two steps failing included, runs the Mac jobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+      - name: Is this PR only App Store text?
+        id: text
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if why=$(bash .github/ci/ios-main-green.sh --text-only HEAD <<<"$files"); then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"; fi
 
   # The Python tooling under ios/ (stdlib only): the certificate revoke and
   # cleanup selection, whose mistakes would revoke the wrong certificate.
@@ -516,12 +537,13 @@ jobs:
     steps: *mac-steps
 
   # The full suite on main: a red build-test, UI shard or compat run opens or comments on the one "iOS red on main" issue (label ci); the
-  # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
+  # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit still reports a job
+  # that had already failed, and nothing otherwise.
   ios-report:
     name: ios-report
     needs: [uploads-first, gate, build-test, ui-tests, unit-tests-ios-26-compat]
     # Not when the Mac jobs were skipped (gate): nothing ran, so there is no green to report.
-    if: "!cancelled() && needs.gate.outputs.skip != 'true' && (github.event_name == 'push' || inputs.suite_only) && github.ref == 'refs/heads/main'"
+    if: "always() && (!cancelled() || contains(needs.*.result, 'failure')) && needs.gate.outputs.skip != 'true' && (github.event_name == 'push' || inputs.suite_only) && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true   # an issue-tracker blip must never turn main red

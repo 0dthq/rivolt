@@ -51,9 +51,7 @@ final class RoundTripUITests: XCTestCase {
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         app.launchArguments += ["-uitest-round-trip"]
         app.launch()
-        let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        app.buttons["Activity"].firstMatch.tapTab()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drive,' AND label CONTAINS 'Round trip'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
