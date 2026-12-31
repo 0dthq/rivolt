@@ -13,7 +13,7 @@ import { styleFor } from "./base";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import { BASEMAP_ATTRIBUTION } from "./style";
 import { boundsOf, firstLabelLayer, ROUTE_UNIFORM, type LatLng } from "./route";
-import { inLanes, setTurnRoute, turnRouteBottom } from "./wayRoute";
+import { inLanes, setTurnRoute } from "./wayRoute";
 import { pinElement, foldCredits, tilesNotice } from "./controls";
 import { setDestinationRoute } from "./destination";
 import { watchDrawn } from "./drawn";
@@ -81,7 +81,7 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
           drawn.markDrawn();
           // The planned route goes under the trail, the pin on top; with no destination both are gone.
           const d = dest.current;
-          setDestinationRoute(map, d ? d.route : [], flavor, turnRouteBottom(map) ?? firstLabelLayer(map));
+          setDestinationRoute(map, d ? d.route : [], flavor, map.getLayer("rivolt-track-glow") ? "rivolt-track-glow" : firstLabelLayer(map));
         }
         const d = dest.current;
         if (d && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {

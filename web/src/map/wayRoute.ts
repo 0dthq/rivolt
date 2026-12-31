@@ -50,6 +50,9 @@ function shareAt(p: Px[], q: Px): number {
   return total ? at / total : 0;
 }
 
+// Our own marks above the basemap's names (place pills, chargers), if any are there yet: what two lanes go under.
+const marksAboveNames = (map: MLMap) => map.getStyle()?.layers?.find((l) => (l.type === "symbol" || l.type === "circle") && l.id.startsWith("rivolt-") && l.id !== ARROWS)?.id;
+
 /** Puts the legs' layers on the map (again, after a style change or new data) and returns the lanes in screen pixels, leg for leg. */
 export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor: "dark" | "light", beforeId?: string): Px[][] {
   const lonlat = legs.map((l) => l.track.map(([la, lo]) => [lo, la] as [number, number]));
@@ -80,6 +83,8 @@ export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor:
   put(FILLS, collection(fills));
   put(ARROWS, collection(arrows));
 
+  // Two thin lanes are cut up by street names lying over them, so they go above the basemap's names; one line alone stays under them.
+  if (legs.length > 1) beforeId = marksAboveNames(map);
   const round = { "line-cap": "round", "line-join": "round" } as const;
   const casing = flavor === "light" ? LIGHT_CASING : "rgba(0,0,0,0)";
   legs.forEach((l, i) => {
@@ -95,7 +100,7 @@ export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor:
     }
   });
   if (!map.getLayer(FILLS)) map.addLayer({ id: FILLS, type: "line", source: FILLS, layout: round, paint: { "line-width": LOOK.line, "line-color": ["get", "color"], "line-opacity": 0.35 } }, beforeId);
-  if (!map.getLayer(ARROWS)) map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["get", "image"], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  if (!map.getLayer(ARROWS)) map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["get", "image"], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } }, legs.length > 1 ? beforeId : undefined);
   return moved;
 }
 
@@ -105,8 +110,6 @@ const turns = new WeakMap<LatLng[], number | null>();
 /** Whether setTurnRoute has the line in two lanes now; they are laid in screen pixels, so it is called again after a zoom. */
 export const inLanes = (map: MLMap) => !!map.getLayer(WAY_CASING);
 
-/** The lowest layer of setTurnRoute's line, for what goes under it. */
-export const turnRouteBottom = (map: MLMap) => ["rivolt-track-glow", WAY_CASING].find((id) => map.getLayer(id));
 
 /**
  * A one-colour route, Live's trail and Plan's line: where it turns back on its own road, the way there and the way back are two lanes with
@@ -122,7 +125,5 @@ export function setTurnRoute(map: MLMap, track: LatLng[], color: string, avoid: 
     return;
   }
   clearDriveRoute(map);
-  layWayRoute(map, [{ way: "out", track: track.slice(0, turn + 1), stops, gaps: [] }, { way: "back", track: track.slice(turn), stops, gaps: [] }], avoid, flavor, beforeId);
-  // Under the labels like the line itself, so Plan's place pills are not covered by arrows.
-  if (beforeId) map.moveLayer(ARROWS, beforeId);
+  layWayRoute(map, [{ way: "out", track: track.slice(0, turn + 1), stops, gaps: [] }, { way: "back", track: track.slice(turn), stops, gaps: [] }], avoid, flavor);
 }
