@@ -39,10 +39,10 @@ function Facts({ title, rows, testid }: { title: string; rows: Row[]; testid?: s
 }
 
 // What needs a look, only when it does: the first thing on the page.
-function problems(s: VehicleState): string[] {
+function problems(s: VehicleState, model: string): string[] {
   const out: string[] = [];
   if (["true", "1", "on", "yes", "active"].includes((s.charging_disabled_all || "").toLowerCase())) out.push("Charging blocked by the truck");
-  const line = closureLine(s);
+  const line = closureLine(s, model);
   if (line && line !== "All closed and locked") out.push(line);
   out.push(...tireWarnings(s));
   // Only the words that are known to be bad: any other word the truck sends is no warning.
@@ -63,7 +63,7 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
   const warning = chargerWarning(charging != null ? "charging" : "parked", s);
   const miles = (km: number) => (km > 0 ? `${Math.round(km * 0.6213711922).toLocaleString()} mi` : null);
   const otaAvailable = s.ota_current_version ? formatOtaAvailable(s.ota_available_version, s.ota_current_version) : null;
-  const wrong = problems(s);
+  const wrong = problems(s, vehicle.model);
   const truck = <LiveTruck model={vehicle.model} state={s} charging={charging != null} small={charging != null} />;
   const battery = (
     <Facts
