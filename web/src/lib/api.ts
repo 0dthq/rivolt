@@ -15,7 +15,7 @@ import type { OffpeakSchedule } from "./offpeak";
 //   POST /api/push/subscribe     → persists a browser subscription
 
 import { noteVehicleScope } from "./vehicleScope";
-import { forgetCardHeights } from "./nowCardSize";
+import { forgetCardHeights } from "./nowCardForget";
 import { IMPERSONATE_HEADER, impersonationHeaderID } from "./impersonation";
 
 // How many samples a drive or charge detail page asks for. The server buckets a window that goes over the limit across its

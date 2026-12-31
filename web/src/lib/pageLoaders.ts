@@ -5,6 +5,7 @@
 // clicks - no Suspense flash on navigation.
 
 export const pageLoaders = {
+  shell: () => import("../layout/AppLayout"),
   home: () => import("../pages/HomePage"),
   drives: () => import("../pages/DrivesPage"),
   driveDetail: () => import("../pages/DriveDetailPage"),
