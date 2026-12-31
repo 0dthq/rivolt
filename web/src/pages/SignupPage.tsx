@@ -313,7 +313,7 @@ function WebSignup() {
         <div className="mb-2 flex items-center gap-2">
           <h1 className="text-base font-semibold text-neutral-100">
             {tokenMode
-              ? "Finish your signup"
+              ? "Set your password"
               : fullMode
               ? "We're at capacity"
               : v2
@@ -344,7 +344,7 @@ function WebSignup() {
         )}
         {tokenStatus === "valid" && (
           <p className="mb-4 text-sm text-emerald-300">
-            You're approved. Pick a password to finish — your email is already set.
+            This is the last step for your new account.
           </p>
         )}
 

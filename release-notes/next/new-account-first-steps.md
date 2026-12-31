@@ -1,0 +1,1 @@
+- The first steps with a new account are clearer: the sign-up email and the sign-in page use plainer words, you can sign out right after signing up, and the "Add to Home Screen" tip waits until your truck is connected.
