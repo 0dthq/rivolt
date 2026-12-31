@@ -7,15 +7,19 @@ enum FirstScreen {
     static let demo = "Try the demo truck"
     static let demoCaption = "A sample truck with made-up data. No account needed."
     static let start = "Create account or sign in"
-    static let startCaption = "Opens your browser. The account is the same one as on the web."
+    /// Also says which server it is, when that is not rivolt.dev.
+    static func startCaption(host: String) -> String { "One account for the app and \(host)." }
+    static let ownServer = "Use your own server"
+    static let ownServerCaption = "For a Rivolt you run yourself. Enter its https address."
+    static let independent = "Not affiliated with Rivian."
 }
 
 /// The first screen: the truck, the demo, then the way to an account. Rivolt signs in through the server's own web sign-in (the
 /// app never asks for a password); the server is rivolt.dev unless the user
-/// chooses another under "Other server", which is checked before it's used.
+/// chooses another under "Use your own server", which is checked before it's used.
 ///
 /// One card on the page, as the web's sign-in page: the Rivolt mark, the drawn
-/// truck, the two actions and the small print.
+/// truck, the two actions and the small print, with the way to another server last.
 struct LoginView: View {
     @Environment(AppState.self) private var state
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -32,18 +36,16 @@ struct LoginView: View {
                 VStack(alignment: .leading, spacing: 3 * Theme.unit) {
                     demoButton
                     signInButton
-                    Text(FirstScreen.startCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
+                    Text(FirstScreen.startCaption(host: state.serverURL.host ?? state.serverURL.absoluteString)).themeText(.caption).fixedSize(horizontal: false, vertical: true)
                     if let reason = unavailable?.errorDescription {
                         Text(reason).themeText(.subline, color: Theme.estimate)
                     }
-                    Text("Server: \(state.serverURL.host ?? state.serverURL.absoluteString)")
-                        .themeText(.caption)
                     if let message {
                         Text(message).themeText(.subline, color: Theme.textBody)
                     }
                 }
-                otherServerSection
                 footer
+                otherServerSection
             }
             .themeCard(padding: 6 * Theme.unit)
             .padding(.horizontal, 4 * Theme.unit)
@@ -98,16 +100,15 @@ struct LoginView: View {
             Button {
                 withAnimation(.easeOut(duration: Theme.motion)) { showOtherServer.toggle() }
             } label: {
-                HStack(spacing: Theme.unit) {
-                    Text("Other server").themeText(.value, color: Theme.textSecondary)
-                    AppIconView(showOtherServer ? .collapse : .expand, size: ThemeTokens.typeCaption * 1.2, relativeTo: .caption)
-                        .foregroundStyle(Theme.textTertiary)
-                }
+                Text(FirstScreen.ownServer)
             }
+            .buttonStyle(ThemeTextButtonStyle())
             .accessibilityValue(showOtherServer ? "Expanded" : "Collapsed")
 
             if showOtherServer {
+                Text(FirstScreen.ownServerCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
                 TextField("Server address", text: $otherServer, prompt: Text(verbatim: "https://rivolt.example.com"))
+                    .accessibilityLabel("Server address") // with a prompt, VoiceOver reads only the example
                     .font(Theme.sans(ThemeTokens.typeValue))
                     .foregroundStyle(Theme.textPrimary)
                     .textContentType(.URL)
@@ -128,10 +129,8 @@ struct LoginView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 3 * Theme.unit) {
-            Text("For a self-hosted Rivolt, use Other server. Rivolt is not affiliated with Rivian.")
-                .themeText(.caption)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 1.5 * Theme.unit) {
+            Text(FirstScreen.independent).themeText(.caption)
             // Only the links are underlined, as on the web; the dot between them isn't.
             HStack(spacing: 1.5 * Theme.unit) {
                 Link("Privacy policy", destination: state.serverURL.appending(path: "privacy")).underline()
@@ -140,8 +139,8 @@ struct LoginView: View {
             }
             .font(Theme.sans(ThemeTokens.typeSubline))
             .foregroundStyle(Theme.textSecondary)
-            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var unavailable: SignInError? { state.signInStatus.unavailableReason }

@@ -32,7 +32,7 @@ rivolt.dev comes back to the app on its Universal Link
 (`https://rivolt.dev/app/callback`); any other server on `rivolt://auth`.
 Design: the team's `ios-app-design.md` §2.
 
-**Self-hosters:** "Other server" on the sign-in screen accepts an https address
+**Self-hosters:** "Use your own server" on the sign-in screen accepts an https address
 and checks it against the server's `/api/app/config`. The server offers app
 sign-in only when `RIVOLT_APP_CALLBACK_URL=rivolt://auth` is set (that is the
 `app_login` flag); until then the Sign in button is greyed out with the reason.

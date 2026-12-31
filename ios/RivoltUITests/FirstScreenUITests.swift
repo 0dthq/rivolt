@@ -14,5 +14,11 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(truck.exists)
         XCTAssertLessThan(truck.frame.maxY, demo.frame.minY)
         XCTAssertLessThan(demo.frame.maxY, start.frame.minY, "look around first, then the account")
+        let own = app.buttons["Use your own server"], field = app.textFields["Server address"]
+        XCTAssertTrue(own.isHittable, "the last line fits too")
+        XCTAssertGreaterThan(own.frame.minY, app.staticTexts["Not affiliated with Rivian."].frame.maxY)
+        XCTAssertFalse(field.exists)
+        own.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
     }
 }

@@ -115,7 +115,8 @@ final class OnboardingTests: XCTestCase {
 
     func testTheWordsAreFreeOfBannedOnes() {
         let words = ([Onboarding.title, Onboarding.explanation, Onboarding.sampleCaption, Onboarding.lead, Onboarding.connect, Onboarding.demo, Onboarding.demoCaption,
-                      Onboarding.rightAway, Onboarding.trial, FirstScreen.title, FirstScreen.demo, FirstScreen.demoCaption, FirstScreen.start, FirstScreen.startCaption]
+                      Onboarding.rightAway, Onboarding.trial, FirstScreen.title, FirstScreen.demo, FirstScreen.demoCaption, FirstScreen.start, FirstScreen.startCaption(host: "rivolt.dev"),
+                      FirstScreen.ownServer, FirstScreen.ownServerCaption, FirstScreen.independent]
                      + Onboarding.reassurance + Onboarding.steps).joined(separator: " ")
         for banned in ["OK", "Normal", "safe", "secure", "towing", "metered", "exact", "measured", "nofficial"] {
             XCTAssertFalse(words.contains(banned), banned)

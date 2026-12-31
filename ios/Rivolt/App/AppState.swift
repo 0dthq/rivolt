@@ -96,7 +96,7 @@ final class AppState {
     let connection = ConnectionDiagnostics()
     private(set) var signInStatus: SignInStatus = .unknown
     /// The server this app signs in to: rivolt.dev unless the user chose
-    /// another under "Other server". Persisted across launches.
+    /// another under "Use your own server". Persisted across launches.
     private(set) var serverURL: URL
     /// The client the screens read through: the signed-in one, or the demo's while the demo truck is open.
     private(set) var client: APIClient
@@ -401,7 +401,7 @@ final class AppState {
         signInStatus = SignInStatus.from(result, appBuild: Self.appBuild)
     }
 
-    /// Checks an address typed under "Other server" and, if it's a Rivolt
+    /// Checks an address typed under "Use your own server" and, if it's a Rivolt
     /// server this app can sign in to, switches to it.
     func useServer(_ raw: String) async throws -> AppConfig.Verdict {
         let url = try ServerURL.normalize(raw)

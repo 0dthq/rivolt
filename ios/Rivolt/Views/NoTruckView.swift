@@ -221,18 +221,16 @@ struct NoTruckContent: View {
         .accessibilityIdentifier("connect.demo")
         Text(Onboarding.demoCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
         if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-        Divider().overlay(Theme.border).padding(.vertical, Theme.unit)
-        Button(action: onCheck) {
-            Text(checking ? "Checking…" : "I've connected it, check again").frame(maxWidth: .infinity)
+        Divider().overlay(Theme.border)
+        VStack(spacing: 0) {
+            Button(checking ? "Checking…" : "I've connected it, check again", action: onCheck).disabled(checking)
+            proLink
         }
-        .buttonStyle(ThemeSecondaryButtonStyle())
-        .disabled(checking)
-        if let onPro {
-            Button(action: onPro) {
-                Text("Rivolt Pro").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-        }
+        .buttonStyle(ThemeTextButtonStyle())
+    }
+
+    @ViewBuilder private var proLink: some View {
+        if let onPro { Button("Rivolt Pro", action: onPro).buttonStyle(ThemeTextButtonStyle()) }
     }
 
     /// The server says where finding the vehicles stands (looking, none, reconnect): its words, as before.
@@ -260,11 +258,6 @@ struct NoTruckContent: View {
             Text("See the sample truck").frame(maxWidth: .infinity)
         }
         .buttonStyle(ThemeSecondaryButtonStyle())
-        if let onPro {
-            Button(action: onPro) {
-                Text("Rivolt Pro").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-        }
+        proLink
     }
 }
