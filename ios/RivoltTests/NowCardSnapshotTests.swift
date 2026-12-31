@@ -141,7 +141,7 @@ final class NowCardSnapshotTests: XCTestCase {
                 .frame(width: 393)
                 .background(Color(.systemGroupedBackground))
                 .environment(\.colorScheme, scheme)
-            let renderer = ImageRenderer(content: view)
+            let renderer = ImageRenderer(content: view.environment(\.chartScrubs, false))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 100)

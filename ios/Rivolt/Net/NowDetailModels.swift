@@ -85,8 +85,26 @@ struct LiveDrive: Decodable, Equatable {
     let avgSpeedMph: Double
     let energyUsedKwh: Double
     let miPerKwh: Double
+    /// The drive's energy at the home rate; absent with no rate or no energy.
+    var estimatedCost: Double? = nil
+    var estimatedCurrency: String? = nil
+    /// The drive in equal pieces, per unit: what each gave per kWh.
+    var efficiency: Efficiency? = nil
 
-    init(elapsedSec: Double = 0, startedAt: Date? = nil, distanceMi: Double = 0, maxSpeedMph: Double = 0, avgSpeedMph: Double = 0, energyUsedKwh: Double = 0, miPerKwh: Double = 0) {
+    struct Pieces: Decodable, Equatable {
+        /// A piece's length in the unit.
+        let size: Double
+        /// Distance per kWh of each piece; nil where there is no reading.
+        let values: [Double?]
+    }
+
+    struct Efficiency: Decodable, Equatable {
+        var mi: Pieces? = nil
+        var km: Pieces? = nil
+    }
+
+    init(elapsedSec: Double = 0, startedAt: Date? = nil, distanceMi: Double = 0, maxSpeedMph: Double = 0, avgSpeedMph: Double = 0, energyUsedKwh: Double = 0, miPerKwh: Double = 0,
+         estimatedCost: Double? = nil, estimatedCurrency: String? = nil, efficiency: Efficiency? = nil) {
         self.elapsedSec = elapsedSec
         self.startedAt = startedAt
         self.distanceMi = distanceMi
@@ -94,6 +112,9 @@ struct LiveDrive: Decodable, Equatable {
         self.avgSpeedMph = avgSpeedMph
         self.energyUsedKwh = energyUsedKwh
         self.miPerKwh = miPerKwh
+        self.estimatedCost = estimatedCost
+        self.estimatedCurrency = estimatedCurrency
+        self.efficiency = efficiency
     }
 
     init(from decoder: Decoder) throws {
@@ -105,10 +126,14 @@ struct LiveDrive: Decodable, Equatable {
         avgSpeedMph = try c.decodeIfPresent(Double.self, forKey: .avgSpeedMph) ?? 0
         energyUsedKwh = try c.decodeIfPresent(Double.self, forKey: .energyUsedKwh) ?? 0
         miPerKwh = try c.decodeIfPresent(Double.self, forKey: .miPerKwh) ?? 0
+        // Extras: an answer they cannot be read from still gives the drive.
+        estimatedCost = (try? c.decodeIfPresent(Double.self, forKey: .estimatedCost)) ?? nil
+        estimatedCurrency = (try? c.decodeIfPresent(String.self, forKey: .estimatedCurrency)) ?? nil
+        efficiency = (try? c.decodeIfPresent(Efficiency.self, forKey: .efficiency)) ?? nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case elapsedSec, startedAt, distanceMi, maxSpeedMph, avgSpeedMph, energyUsedKwh, miPerKwh
+        case elapsedSec, startedAt, distanceMi, maxSpeedMph, avgSpeedMph, energyUsedKwh, miPerKwh, estimatedCost, estimatedCurrency, efficiency
     }
 }
 

@@ -24,7 +24,10 @@ import (
 // origin differently and keeps no cost), so the two surfaces agree.
 
 const (
-	activityMaxRows        = 2000
+	activityMaxRows = 2000
+	// Shipped iPhone apps draw the whole Activity list at once, so a period longer than maxChartWindow is answered only up
+	// to this many drives and charges together (about a second to draw); above it the request is refused.
+	activityLongPeriodRows = 1000
 	defaultRoundTripRadius = 200.0
 	defaultRoundTripGapMin = 90.0
 	// A drive shorter than this (it shows as 0.0 mi) is a stub: a bounce of the ignition, not a trip. A stub still joins a
@@ -335,7 +338,7 @@ func clusterPlace(c analytics.ClusterLabel) string {
 func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		since, until, vehicleID, ok := chartWindow(w, r)
+		since, until, vehicleID, ok := periodWindow(w, r)
 		if !ok {
 			return
 		}
@@ -345,6 +348,30 @@ func handleActivity(ds *drives.Store, cs *charges.Store, settingsStore *settings
 		}
 		out := activityResponse{Drives: []activityDrive{}, Charges: []activityCharge{}}
 		ctx := r.Context()
+		if until.Sub(since) > maxChartWindow {
+			// Counted before anything is read, so a refusal stays cheap.
+			rows := 0
+			if ds != nil {
+				n, err := ds.CountWindow(ctx, vehicleID, since, until)
+				if err != nil {
+					http.Error(w, "could not read drives", http.StatusInternalServerError)
+					return
+				}
+				rows = n
+			}
+			if cs != nil {
+				n, err := cs.CountWindow(ctx, vehicleID, since, until)
+				if err != nil {
+					http.Error(w, "could not read charges", http.StatusInternalServerError)
+					return
+				}
+				rows += n
+			}
+			if rows > activityLongPeriodRows {
+				http.Error(w, "the window must be between 0 and 400 days", http.StatusBadRequest)
+				return
+			}
+		}
 		if ds != nil {
 			rows, err := ds.ListRecentForVehicle(ctx, vehicleID, 5000, false)
 			if err != nil {

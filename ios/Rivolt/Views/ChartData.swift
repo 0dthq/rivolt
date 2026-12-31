@@ -15,6 +15,11 @@ struct SocPoint: Equatable, Identifiable {
 
 /// The chart maths, the same as the web's `analytics.ts`, without any view code so it can be tested.
 enum ChartMath {
+    #if DEBUG
+    /// How many times the days' miles were worked out: a test holds one draw to a handful, whatever the period's length.
+    nonisolated(unsafe) static var milesPerDayRuns = 0
+    #endif
+
     /// The day a press on a bar chart points at: the one of `days` that contains `date`, nil past the ends (a press outside the data
     /// reads nothing).
     static func inspectedDay(_ date: Date?, among days: [DayValue], calendar: Calendar) -> DayValue? {
@@ -71,6 +76,9 @@ enum ChartMath {
 
     /// Miles driven on each of `days` (local days), bucketed by the local day each drive started.
     static func milesPerDay(_ drives: [DrivePoint], over days: [Date], calendar: Calendar) -> [DayValue] {
+        #if DEBUG
+        milesPerDayRuns += 1
+        #endif
         var buckets: [Date: Double] = [:]
         for d in drives {
             buckets[calendar.startOfDay(for: d.startedAt), default: 0] += max(0, d.distanceMi)

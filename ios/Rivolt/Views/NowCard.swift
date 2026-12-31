@@ -93,10 +93,8 @@ struct NowCard: View {
     }
 
     var body: some View {
-        // A picture that did not load is asked for again when Now is looked at again. A tab switch only hides the card (AppShell), so
-        // nothing disappears: the tab and the app coming to the front are what say so.
         Group { if v2 { heroV2 } else { classic } }
-            .onChange(of: tabActive && scenePhase == .active) { _, shown in if shown { failedPicture = nil } }
+            .onChange(of: tabActive && scenePhase == .active) { _, shown in retry.looked(shown) }
     }
 
     private var classic: some View {
@@ -250,7 +248,7 @@ struct NowCard: View {
                 .accessibilityLabel(spoken)
             case .older:
             VStack(alignment: .leading, spacing: 12) {
-                heroGaugeV2(pictureShown: slot == nil && carURL != nil && carURL != failedPicture)
+                heroGaugeV2(pictureShown: slot == nil && retry.shows(carURL))
                 // Now keeps the drive's summary (speed, figures, graph with the destination line); the route map and the destination block are Live's,
                 // so the two screens no longer show the same frame. Without a graph the destination is one block of text, no map.
                 if tidy, driving, let trip {
@@ -458,8 +456,7 @@ struct NowCard: View {
         charging && (summary.chargeAddedPct != nil || ChargingDetail.make(summary: summary, session: session, charge: charge)?.cost != nil)
     }
 
-    /// The address of a picture that did not load: its place is dropped until another address comes.
-    @State private var failedPicture: URL?
+    @State private var retry = PictureRetry()
     @Environment(\.tabActive) private var tabActive
     @Environment(\.scenePhase) private var scenePhase
 
@@ -472,7 +469,7 @@ struct NowCard: View {
             LoadedPicture(url: url) { phase in
                 switch phase {
                 case .loaded(let image): Self.carImage(image, maxHeight: maxHeight)
-                case .failed: Color.clear.frame(height: 0).onAppear { failedPicture = url }
+                case .failed: Color.clear.frame(height: 0).onAppear { retry.failed(url) }
                 case .loading: Color.clear.frame(height: 1)
                 }
             }
@@ -926,4 +923,14 @@ struct NoDataCard: View {
         .themeCard(padding: 5 * Theme.unit)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// A Now picture that did not load: its place is dropped until another address comes, or Now is looked at again.
+struct PictureRetry {
+    private var lost: URL?
+
+    mutating func failed(_ url: URL) { lost = url }
+    /// Now is looked at, or left: a tab switch only hides the card, so nothing disappears to say so.
+    mutating func looked(_ shown: Bool) { if shown { lost = nil } }
+    func shows(_ url: URL?) -> Bool { url != nil && url != lost }
 }

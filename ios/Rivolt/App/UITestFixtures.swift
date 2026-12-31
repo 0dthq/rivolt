@@ -172,6 +172,7 @@ final class FixtureURLProtocol: URLProtocol {
             return args.contains("-uitest-charging") ? "config_now_charge" : args.contains("-uitest-driving") ? "config_now_drive" : args.contains("-uitest-parked") ? "config_now_parked" : args.contains("-uitest-trip-receipt") ? "config_trip_receipt" : args.contains("-uitest-whole-trip") ? "config_whole_trip" : args.contains("-uitest-share-map") ? "config_share_map" : args.contains("-uitest-now-v2") ? "config_now_v2" : args.contains("-uitest-theme-switch") ? "config_theme_switch" : nil
         // The round-trip launch: one merged drive of three real legs (a zero-distance stub between two of them left out), each leg's own route and the samples.
         case ("GET", "/api/activity") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "activity_round_trip"
+        case ("GET", "/api/samples") where ProcessInfo.processInfo.arguments.contains("-uitest-charge-curve"): return "samples_charge_curve"
         case ("GET", "/api/samples") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "samples_round_trip"
         // The road trips list and one whole trip, with its drives, charges and routes; a name saved is answered as kept.
         case ("GET", "/api/ledger/trips") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "road_trips"
@@ -388,6 +389,14 @@ final class FixtureURLProtocol: URLProtocol {
                 j["speed_kph"] = mph(elapsedMin) * 1.609344
                 j["cabin_temp_c"] = 20.0
                 j["distance_to_empty"] = 321.9  // 200 mi, the web stub's figure
+                // What only the Live page reads.
+                j["latitude"] = 40.2 + elapsedMin * 0.002
+                j["longitude"] = -100.3 + elapsedMin * 0.002
+                j["pack_temp_avg_c"] = 27.0
+                j["drive_mode"] = "everyday"
+                j["heading_deg"] = 45.0
+                j["altitude_m"] = 240.0
+                if ProcessInfo.processInfo.environment["RIVOLT_UITEST_DRIVE_TIRE"] == "low" { j["tire_pressure_rr_bar"] = 2.07 }
             }
         }
         if path.hasPrefix("/api/vehicles/"), path.hasSuffix("/now") {
@@ -406,19 +415,21 @@ final class FixtureURLProtocol: URLProtocol {
         if path.contains("/live-" + "drive/") {
             return try? JSONSerialization.data(withJSONObject: ["vehicle_id": "veh-fixture", "number": 1, "started_at": iso.string(from: started), "ended_at": iso.string(from: now),
                 "elapsed_sec": elapsedMin * 60, "start_soc_pct": soc(0), "end_soc_pct": soc(elapsedMin), "distance_mi": 10, "max_speed_mph": 62, "avg_speed_mph": 40,
-                "energy_used_kwh": 2.7, "mi_per_kwh": 3.7] as [String: Any])
+                "energy_used_kwh": 2.7, "mi_per_kwh": 3.7, "estimated_cost": 0.41, "estimated_currency": "USD",
+                "efficiency": ["mi": ["size": 2, "values": [2.4, 3.1, 3.9, 4.2, 3.6]], "km": ["size": 3, "values": [3.9, 5.0, 6.3, 6.8, 5.8]]]] as [String: Any])
         }
         if path.contains("/live-" + "destination/") {
             if ProcessInfo.processInfo.environment["RIVOLT_UITEST_DRIVE_DEST"] == "none" { return Data() }
             return try? JSONSerialization.data(withJSONObject: ["name": "Test Depot", "lat": 40.3, "lon": -100.45, "eta": iso.string(from: now.addingTimeInterval(1500)), "miles_left": 12.4,
-                "route": "_srtkA~lyh~D_cmA~hbE_etB~s`B", "route_precision": 6] as [String: Any])
+                "route": "_srtkA~lyh~D_cmA~hbE_etB~s`B", "route_precision": 6,
+                "next_stop": ["name": "Test Charger", "miles": 6.1], "arrival": ["low_pct": 58, "high_pct": 58]] as [String: Any])
         }
         if path == "/api/samples" {
             var rows: [[String: Any]] = []
             var t = started
             while t <= now {
                 let m = max(0, t.timeIntervalSince(started) / 60)
-                rows.append(["At": iso.string(from: t), "BatteryLevelPct": soc(m), "SpeedMph": mph(m), "ShiftState": "D", "Lat": 40.2 + m * 0.002, "Lon": -100.3 + m * 0.002])
+                rows.append(["At": iso.string(from: t), "BatteryLevelPct": soc(m), "SpeedMph": mph(m), "ShiftState": "D", "Lat": 40.2 + m * 0.002, "Lon": -100.3 + m * 0.002, "altitude_m": 220 + 35 * sin(m / 4)])
                 t = t.addingTimeInterval(10)
             }
             return try? JSONSerialization.data(withJSONObject: rows)

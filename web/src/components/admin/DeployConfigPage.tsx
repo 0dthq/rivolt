@@ -42,7 +42,7 @@ export function DeployConfigPage() {
           ))}
         </ul>
       )}
-      {view && view.releases.length > 0 && <Changes releases={view.releases} />}
+      {view && view.columns.length > 0 && <Changes releases={view.releases} from={view.from} />}
       {view && view.columns.length > 0 && <Settings view={view} />}
       {q.data && q.data.reports.length >= q.data.max && <p className="text-xs text-neutral-400">Only the latest {q.data.max} pods are read.</p>}
     </div>
@@ -52,7 +52,6 @@ export function DeployConfigPage() {
 const WORDS = { added: "Added", removed: "Removed", changed: "Changed" } as const;
 
 function ChangeList({ changes }: { changes: DeployChange[] }) {
-  if (!changes.length) return <p className="text-xs text-neutral-400">No setting changed.</p>;
   return (
     <ul className="space-y-1 text-xs text-neutral-200">
       {changes.map((c) => (
@@ -66,25 +65,45 @@ function ChangeList({ changes }: { changes: DeployChange[] }) {
   );
 }
 
-function Changes({ releases }: { releases: DeployRelease[] }) {
-  const [latest, ...older] = releases;
+// Only a release that changed a setting is listed, newest first; past the fifth they sit under one line.
+const SHOWN = 5;
+
+const onDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+function Release({ release }: { release: DeployRelease }) {
   return (
-    <Card title={`What changed in ${releaseName(latest.version)}`}>
-      <div data-deploy-changes className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
-        <p className="text-xs text-neutral-400">
-          First pod started <time dateTime={latest.since} title={new Date(latest.since).toLocaleString()}>{agoFrom(latest.since)}</time>.
-        </p>
-        <ChangeList changes={latest.changes} />
-        {older.map((r) => (
-          <details key={r.version}>
-            <summary className="cursor-pointer text-xs text-neutral-300">
-              {releaseName(r.version)}: {r.changes.length === 1 ? "1 change" : `${r.changes.length} changes`}
-            </summary>
-            <div className="pt-1">
-              <ChangeList changes={r.changes} />
+    <div data-deploy-release className="space-y-1">
+      <p className="text-xs text-neutral-400">
+        <span className="font-medium text-neutral-200">{releaseName(release.version)}</span>, {release.again ? "changed on " : "first pod started "}
+        <time dateTime={release.since} title={new Date(release.since).toLocaleString()}>{release.again ? onDay(release.since) : agoFrom(release.since)}</time>
+        {release.again && ", same version"}
+      </p>
+      <ChangeList changes={release.changes} />
+    </div>
+  );
+}
+
+function Changes({ releases, from }: { releases: DeployRelease[]; from?: string }) {
+  const changed = releases.filter((r) => r.changes.length);
+  const older = changed.slice(SHOWN);
+  return (
+    <Card title="What changed">
+      <div data-deploy-changes className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+        {!changed.length && <p className="text-xs text-neutral-400">No start-up setting changed{from ? ` since ${onDay(from)}` : ""}. Feature switches aren't listed here.</p>}
+        {changed.slice(0, SHOWN).map((r) => (
+          <Release key={`${r.version} ${r.since}`} release={r} />
+        ))}
+        {older.length > 0 && (
+          <details>
+            <summary className="cursor-pointer text-xs text-neutral-300">Earlier releases</summary>
+            <div className="space-y-3 pt-2">
+              {older.map((r) => (
+                <Release key={`${r.version} ${r.since}`} release={r} />
+              ))}
             </div>
           </details>
-        ))}
+        )}
+        {changed.length > 0 && <p className="text-xs text-neutral-400">Feature switches aren't listed here.</p>}
       </div>
     </Card>
   );

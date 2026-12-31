@@ -1,0 +1,1 @@
+- iPhone: with the new Live layout, a drive shows its map, battery on arrival, next stop, elevation, efficiency, cost and battery temperature, as on the website.

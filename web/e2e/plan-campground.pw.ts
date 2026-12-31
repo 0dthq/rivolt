@@ -66,11 +66,11 @@ const CANDIDATES = {
 };
 const CAMP_POI = { lat: 37.59, lon: -118.86, name: "Convict Lake Campground", isDCFC: false, isL2: false, facilityType: "CAMPGROUND", hookupAmps: 50, electricSites: 12, sites: 88, ridbID: "ridb/232447", asof: "2026-10-20" };
 
-async function open(page: Page, asked: { kinds?: string[] }[], key = false) {
+async function open(page: Page, asked: { kinds?: string[] }[], key = false, suggestions: object = CANDIDATES) {
   await stubApi(page, key ? { designPreview: ["plan_v2"] } : {});
   await page.route("**/api/trips/overnight-candidates", (r) => {
     asked.push(r.request().postDataJSON());
-    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(CANDIDATES) });
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(suggestions) });
   });
   await page.route("**/api/maps/corridor-layers", (r) => {
     const kinds = (r.request().postDataJSON() as { kinds?: string[] }).kinds ?? [];
@@ -150,7 +150,6 @@ for (const v of [
   test(`each suggested hotel names its backup fast charger · ${v.w < 600 ? "phone" : "desktop"} ${v.w}px ${v.scheme}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: v.w, height: v.h }, colorScheme: v.scheme, timezoneId: "America/Los_Angeles" });
     const page = await ctx.newPage();
-    await open(page, []);
     const hotel = { kind: "hotel", lat: 37.36, lon: -118.4, l2_kw: 7, l2_kw_assumed: true, detour_m: 800, along_m: 300000 };
     const body = {
       ...CANDIDATES,
@@ -160,12 +159,8 @@ for (const v of [
         { ...hotel, name: "Sample Suites", lat: 37.56, tesla_charger: true, backup: { charger: null, within_km: 48 } },
       ],
     };
-    await page.route("**/api/trips/overnight-candidates", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
-    await page.reload();
-    await page.getByRole("tab", { name: "Saved" }).click();
-    await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
-    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
-    await page.getByRole("button", { name: "Plan 2-day trip" }).click();
+    // The suggestions are set before the page opens: no reload, which would cut off the parts of the plan still loading.
+    await open(page, [], false, body);
     const card = page.locator("[data-overnight-suggestions]");
     const lines = card.locator("[data-stay-backup]");
     await expect(lines).toHaveCount(3);

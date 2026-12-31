@@ -297,7 +297,8 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     const url = new URL(route.request().url());
     const p = url.pathname;
     // Absolute remote URLs (the real basemap in design screenshots) pass through.
-    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    // admin-preview.rivolt.dev is the built site served under the preview's name (admin-status.pw.ts): stubbed like localhost.
+    if (!["localhost", "127.0.0.1", "admin-preview.rivolt.dev"].includes(url.hostname)) {
       // preview sends duplicate CORS headers, so fetch it here and re-serve with one.
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "range, if-match, if-none-match", "access-control-expose-headers": "content-range, content-length, etag" };
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });

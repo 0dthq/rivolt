@@ -64,7 +64,7 @@ final class CapacityChartTests: XCTestCase {
         .frame(width: 390, alignment: .leading)
         .themePage()
         for scheme in [ColorScheme.light, .dark] {
-            let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage)
             let png = try XCTUnwrap(image.testPNG())
