@@ -35,7 +35,7 @@ export type DeployView = {
   rendered: Set<string>; // the settings Git renders for any part; the others come from a Secret or the pod spec
   warnings: DeployWarning[];
   releases: DeployRelease[]; // newest first; the oldest version seen has nothing before it to compare with
-  from?: string; // the start of the oldest pod read: what changed is known from then on
+  from?: string; // what changed is known from then on: the first start compared, never before what is kept
 };
 
 const MODES = ["ingest", "api", "jobs", "all", "admin"];
@@ -182,7 +182,7 @@ export function deployView(c: DeployConfig, now = Date.now()): DeployView {
   // A setting Git gives a part gets a row even when no pod has it.
   const names = [...new Set([...columns.flatMap((col) => [...col.vars.keys()]), ...warnings.flatMap((w) => (w.name ? [w.name] : []))])].sort();
   const rendered = new Set((c.expected ?? []).flatMap((e) => (e.vars ?? []).map((v) => v.name)));
-  return { headline, columns, names, rendered, warnings, releases: releases(c.reports, onePlace), from: newestFirst(c.reports)[c.reports.length - 1]?.started_at };
+  return { headline, columns, names, rendered, warnings, ...changed(c, onePlace, now) };
 }
 
 // A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts. git is what Git
@@ -250,26 +250,37 @@ function partNames(columns: DeployColumn[], all: DeployColumn[], shown: DeployCo
   return [...new Set([...whole, ...names])];
 }
 
-// releases lists what each release changed against the one before it, and what changed between two starts of one release, part by
-// part: a part that only one of the two had says nothing.
-function releases(reports: DeployReport[], onePlace: boolean): DeployRelease[] {
+function changed(c: DeployConfig, onePlace: boolean, now: number): Pick<DeployView, "releases" | "from"> {
+  const builds = compared(c.reports);
+  const from = builds.length ? new Date(Math.max(t(builds[0].since), now - c.keep_days * 86_400_000)).toISOString() : undefined;
+  return { releases: releases(builds, onePlace), from };
+}
+
+// compared is the builds whose settings are compared, oldest first, with each one's pods by part.
+function compared(reports: DeployReport[]) {
   const byVersion = new Map<string, DeployReport[]>();
   for (const r of reports) byVersion.set(r.version, [...(byVersion.get(r.version) ?? []), r]);
   const all = [...byVersion]
     .map(([version, rs]) => ({ version, since: rs.reduce((a, r) => (t(r.started_at) < t(a) ? r.started_at : a), rs[0].started_at), parts: group(rs) }))
     .sort((a, b) => t(a.since) - t(b.since));
   // A dev build is not a release: what it changed is counted to the next one. The build started last stays, being what runs now.
-  const inOrder = all.filter((r, i) => i === all.length - 1 || !/-dev\b/.test(r.version));
+  return all.filter((r, i) => i === all.length - 1 || !/-dev\b/.test(r.version));
+}
+
+// releases lists what each release changed against the one before it, and what changed between two starts of one release, part by
+// part: a part that only one of the two had says nothing.
+function releases(inOrder: ReturnType<typeof compared>, onePlace: boolean): DeployRelease[] {
   const out: DeployRelease[] = [];
   for (let i = 0; i < inOrder.length; i++) {
     const { version, since, parts } = inOrder[i];
     const moved: [DeployReport, DeployReport][] = []; // the release's first start of a part against the part as it was left
     const again = new Map<string, [DeployReport, DeployReport][]>(); // by day: two starts of the release with different settings
     for (const [key, pods] of parts) {
-      // The part as the last release before this one that had it left it.
-      const before = inOrder.slice(0, i).reverse().find((r) => r.parts.has(key))?.parts.get(key);
       const starts = [...pods].reverse(); // oldest first
-      if (before) moved.push([before[0], starts[0]]);
+      // The part as it last started, before this release did, on an earlier one: a pod of a later roll back is not before it.
+      let before: DeployReport | undefined;
+      for (let j = i - 1; j >= 0 && !before; j--) before = inOrder[j].parts.get(key)?.find((r) => t(r.started_at) < t(starts[0].started_at));
+      if (before) moved.push([before, starts[0]]);
       for (let k = 1; k < starts.length; k++) {
         const day = new Date(starts[k].started_at).toDateString();
         again.set(day, [...(again.get(day) ?? []), [starts[k - 1], starts[k]]]);
@@ -287,26 +298,27 @@ function releases(reports: DeployReport[], onePlace: boolean): DeployRelease[] {
 
 // between is what differs from the first pod of each pair to the second, one line per change with the parts it happened in.
 function between(pairs: [DeployReport, DeployReport][], onePlace: boolean): DeployChange[] {
-  const changes = new Map<string, DeployChange & { of: Part[] }>();
-  const had = new Map<string, Part[]>(); // per setting, the compared parts that had it before or have it now
+  // A part is counted once however many of its pods are compared: parts are held by title.
+  const changes = new Map<string, DeployChange & { of: Map<string, Part> }>();
+  const had = new Map<string, Map<string, Part>>(); // per setting, the compared parts that had it before or have it now
   for (const [from, to] of pairs) {
     const was = byName(from.vars);
     const now = byName(to.vars);
     const part = { site: to.site, mode: modeOf(to), title: titleOf(to.site, modeOf(to), onePlace) };
     for (const name of new Set([...was.keys(), ...now.keys()])) {
-      had.set(name, [...(had.get(name) ?? []), part]);
+      had.set(name, (had.get(name) ?? new Map()).set(part.title, part));
       const a = was.get(name);
       const b = now.get(name);
       if (a && b && same(a, b)) continue;
-      const change = { name, kind: !a ? "added" : !b ? "removed" : ("changed" as DeployChange["kind"]), from: a && cellText(a), to: b && cellText(b), parts: [] as string[], of: [] as Part[] };
+      const change = { name, kind: !a ? "added" : !b ? "removed" : ("changed" as DeployChange["kind"]), from: a && cellText(a), to: b && cellText(b), parts: [] as string[], of: new Map<string, Part>() };
       const id = JSON.stringify([change.name, change.kind, change.from, change.to]);
       const seen = changes.get(id) ?? change;
-      seen.of.push(part);
+      seen.of.set(part.title, part);
       changes.set(id, seen);
     }
   }
   const named = [...changes.values()].map(({ of, ...change }) => {
-    const { whole, rest } = siteNames(of, had.get(change.name) ?? []);
+    const { whole, rest } = siteNames([...of.values()], [...(had.get(change.name)?.values() ?? [])]);
     return { ...change, parts: [...whole, ...rest.map((p) => p.title)] };
   });
   return named.sort((a, b) => a.name.localeCompare(b.name));

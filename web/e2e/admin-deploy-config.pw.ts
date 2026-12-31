@@ -148,6 +148,7 @@ test("only releases that changed a setting are listed, five of them, the rest un
   const earlier = page.locator("[data-deploy-changes] details");
   await expect(names.filter({ visible: true })).toHaveText(["v1.5.50", "v1.5.49", "v1.5.47", "v1.5.46", "v1.5.45"]);
   await expect(earlier.locator("summary")).toHaveText(["Earlier releases"]);
+  await expect(page.getByText("Feature switches aren't listed here.", { exact: true })).toBeVisible();
   await earlier.locator("summary").click();
   await expect(earlier.locator("[data-deploy-release] p:first-child span")).toHaveText(["v1.5.44", "v1.5.43", "v1.5.42"]);
   await axe(page);
@@ -156,6 +157,13 @@ test("only releases that changed a setting are listed, five of them, the rest un
 test("when no release changed a setting, one line says so", async ({ page }) => {
   await open(page, (p) => answer(p, config(HEALTHY)));
   await expect(page.locator("[data-deploy-changes]")).toHaveText(/^No start-up setting changed since \w{3} \d+\. Feature switches aren't listed here\.$/);
+});
+
+test("a setting changed between two starts of one version says on which day", async ({ page }) => {
+  const before = report("rivolt-api-0", "api", { running: false, started_at: ago(50 * H), vars: vars("api", "lab", [v("RIVOLT_RADAR", "1"), v("RIVOLT_GONE", "30s")]) });
+  await open(page, (p) => answer(p, config([...HEALTHY, before])));
+  await expect(page.locator("[data-deploy-release] p:first-child")).toHaveText(/^v1\.5\.50, changed on \w{3} \d+, same version$/);
+  await expect(page.locator("[data-deploy-changes] li")).toHaveText([/^Removed RIVOLT_GONE \(lab api\)$/]);
 });
 
 test("a fault is named at the top and its cell is marked", async ({ page }) => {

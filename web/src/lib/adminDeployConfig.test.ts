@@ -83,6 +83,27 @@ describe("settingRows", () => {
       ["1.5.50", false, "02", ""],
     ]);
   });
+  const start = (pod: string, role: string, version: string, day: number, extra: DeployVar[] = []) =>
+    part(role, extra, { pod, version, running: false, started_at: `2026-12-0${day}T12:00:00Z` });
+  const radar = [V("RIVOLT_RADAR", "1")];
+  it("counts a part once however many of its pods restarted", () => {
+    const reports = [
+      start("a1", "api", "1.5.50", 1), start("a2", "api", "1.5.50", 2), { ...start("j1", "jobs", "1.5.50", 1), running: true },
+      start("a3", "api", "1.5.50", 3, radar), { ...start("a4", "api", "1.5.50", 3, radar), running: true },
+    ];
+    expect(view(reports, [E("cloud", "api")]).releases.flatMap((r) => r.changes.map((c) => c.parts.join()))).toEqual(["lab api"]);
+  });
+  it("says since when only from the builds it compares, and never past what is kept", () => {
+    const devs = [start("a", "api", "1.5.50-dev.1", 1), start("b", "api", "1.5.50-dev.2", 2, radar), start("c", "api", "1.5.50-dev.3", 3, radar)];
+    expect(view(devs, []).from?.slice(8, 10)).toBe("03");
+    const longAgo = [part("api", [], { pod: "old", started_at: "2026-01-01T00:00:00Z" })];
+    const kept = Date.parse(view(longAgo, []).from!);
+    expect(Date.now() - kept).toBeLessThanOrEqual(30 * 86_400_000 + 60_000);
+  });
+  it("compares a release with what ran before it, not with a later roll back", () => {
+    const reports = [start("a", "api", "1.5.50", 1), start("b", "api", "1.5.51", 2), start("c", "api", "1.5.50", 3, radar)];
+    expect(view(reports, []).releases.filter((r) => r.version === "1.5.51").flatMap((r) => r.changes)).toEqual([]);
+  });
   it("does not call a Secret's setting unset on the standby, which Git does not render", () => {
     const row = find(rows(reports(), expected()), "RIVOLT_KEK");
     expect(say(row)).toEqual([["secret, set", "", ""]]);
