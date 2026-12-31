@@ -49,7 +49,7 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-open-front-window")).toBeTruthy();
     expect(screen.getByTestId("live-open-frunk")).toBeTruthy();
     expect(screen.queryByTestId("live-open-front-door")).toBeNull();
-    expect(screen.getByTestId("live-closures").textContent).toBe("Open: frunk, a window · Unlocked");
+    expect(screen.queryByTestId("live-closures")).toBeNull();
     expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("12V batteryNormal");
     expect(screen.getByTestId("live-tires").textContent).toBe("Front tires, psiL 42");
@@ -63,6 +63,18 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
     expect(screen.queryByTestId("live-open-names")).toBeNull();
     expect(screen.queryByTestId("live-problems")).toBeNull();
+  });
+
+  it("turns the truck round only when what is open is all on the left", () => {
+    const open = { closures_unreported: [], locked: true, doors_closed: false };
+    show({ ...open, closures_open: 1 << 12 });
+    expect(screen.getByTestId("live-left-side")).toBeTruthy();
+    cleanup();
+    show({ ...open, closures_open: (1 << 12) | (1 << 13) });
+    expect(screen.queryByTestId("live-left-side")).toBeNull();
+    cleanup();
+    show({ closures_unreported: [], locked: true, frunk_closed: false });
+    expect(screen.queryByTestId("live-left-side")).toBeNull();
   });
 
   it("says only what was reported when something was not, and gives the plug as a plain row", () => {

@@ -80,8 +80,9 @@ export function LiveStillView({ vehicle, state: s, charging }: { vehicle: Vehicl
         { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
         { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
         { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
-        { k: "Charge limit", v: s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
-        { k: "Plug", v: s.charger_status && (isPluggedIn(s) ? "Connected" : "Not connected") },
+        // While it charges the session's bar shows the limit and the plug is plainly in.
+        { k: "Charge limit", v: charging == null && s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
+        { k: "Plug", v: charging == null && s.charger_status && (isPluggedIn(s) ? "Connected" : "Not connected") },
         { k: "Charge port", v: s.charge_port_state && formatOpenClosed(s.charge_port_state) },
         { k: "Remote charging", v: formatBoolish(s.remote_charging_available) },
         { k: "Charger", v: charging == null && (s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state)) },

@@ -175,7 +175,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
           <div className="flex items-center gap-2">
             {!driving && (
               <span data-testid="live-battery" className="text-sm tabular-nums text-neutral-300">
-                {[s.battery_level_pct > 0 ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
+                {[s.battery_level_pct > 0 && !isCharging(s) ? pct(s.battery_level_pct, 0) : null, s.distance_to_empty > 0 ? num(kmToMi(s.distance_to_empty), 0, "mi") : null].filter(Boolean).join(" · ")}
               </span>
             )}
             <span className={`rounded-full px-2 py-0.5 text-[11px] ${driving ? "bg-blue-500/15 text-blue-300" : pill === "charging" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>{pill}</span>
