@@ -14,6 +14,8 @@ enum RouteSnap {
         /// Efficiency (mi/kWh) and elevation (m) at this sample, when the drive supports those colour modes (`RouteMetrics`).
         var eff: Double?
         var elev: Double?
+        /// The parked place a drive starts or ends at: its time is made up.
+        var pin = false
     }
 
     typealias Coord = DriveRoute.Point
@@ -205,9 +207,11 @@ enum RouteSnap {
         let firstT = valid.first { $0.t != nil }?.t
         let lastT = valid.last { $0.t != nil }?.t
         var pts: [Point] = []
-        if let start { pts.append(Point(lat: start.lat, lon: start.lon, t: firstT.map { $0 - 60 }, s: 0)) }
+        // A pin on the first or last recorded position adds nothing, and cleaning would keep the pin and drop the recorded time.
+        func on(_ c: Coord, _ p: Point?) -> Bool { c.lat == p?.lat && c.lon == p?.lon }
+        if let start, !on(start, valid.first) { pts.append(Point(lat: start.lat, lon: start.lon, t: firstT.map { $0 - 60 }, s: 0, pin: true)) }
         pts += valid
-        if let end, !same { pts.append(Point(lat: end.lat, lon: end.lon, t: lastT.map { $0 + 60 }, s: 0)) }
+        if let end, !same, !on(end, valid.last) { pts.append(Point(lat: end.lat, lon: end.lon, t: lastT.map { $0 + 60 }, s: 0, pin: true)) }
         guard !valid.isEmpty else { return nil }
         return Path(points: pts, start: lineStart, end: same ? nil : lineEnd, sameSpot: same)
     }
@@ -550,7 +554,7 @@ extension RouteSnap {
             var filled = [[Coord]?](repeating: nil, count: gaps.count)
             for await (i, r) in group { filled[i] = r }
             for (i, g) in gaps.enumerated() {
-                if let r = filled[i], r.count > 1 {
+                if let r = filled[i], r.count > 1, explains(r, g, recorded: recorded) {
                     routed.append(r)
                     let head = nearestPoint(r[0], in: recorded), tail = nearestPoint(r[r.count - 1], in: recorded)
                     if let run = filledRun(r, from: head?.s, to: tail?.s, extras: (head, tail)) { fills.append((slots[i].at, slots[i].rank, run)) }

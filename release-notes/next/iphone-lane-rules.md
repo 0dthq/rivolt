@@ -1,0 +1,1 @@
+- iPhone drive maps: a there-and-back drive with a stretch of lost signal now follows the road the other way took, tight turns no longer leave a short stub on a lane, and arrows stay off stretches that were not recorded.

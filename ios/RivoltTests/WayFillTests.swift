@@ -1,0 +1,197 @@
+import CoreGraphics
+import XCTest
+@testable import Rivolt
+
+private typealias C = RouteSnap.Coord
+private typealias P = RouteSnap.Point
+
+/// Metres north and east of a made-up corner: the web's points (wayFill.test.ts), so both hold the same rule.
+private func at(_ north: Double, _ east: Double) -> C { C(lat: north / 111_195, lon: east / 111_195) }
+
+private func line(_ pts: [(Double, Double)]) -> RouteSnap.Run {
+    RouteSnap.Run(coords: pts.map { at($0.0, $0.1) }, speeds: pts.map { _ in 30 })
+}
+
+private func drawing(_ runs: [RouteSnap.Run], gaps: [RouteSnap.Gap] = []) -> RouteSnap.Drawing {
+    RouteSnap.Drawing(pieces: [], routedGaps: [], gaps: gaps, start: nil, end: nil, hasSpeed: true, runs: runs)
+}
+
+/// The way there, with a hole the router left between 500 m and 1500 m east.
+private let out = drawing([line([(0, 0), (0, 500)]), line([(0, 1500), (0, 2000)])], gaps: [RouteSnap.Gap(from: at(0, 500), to: at(0, 1500))])
+private let backRoad: [(Double, Double)] = [(8, 2000), (8, 1500), (8, 1200), (88, 1000), (8, 800), (8, 500), (8, 0)]
+
+final class WayFillTests: XCTestCase {
+    private func filled(_ back: RouteSnap.Drawing, _ recorded: [P] = []) -> RouteSnap.Drawing {
+        RouteSnap.fillFromOtherWay([out, back], recorded: [recorded, []])[0]
+    }
+
+    private func rec(_ north: Double, _ east: Double, _ t: Double) -> P { P(lat: at(north, east).lat, lon: at(north, east).lon, t: t) }
+
+    func testAHoleTakesTheRoadTheOtherWayTook() {
+        let got = filled(drawing([line(backRoad)]))
+        let all = got.runs.flatMap(\.coords)
+        XCTAssertEqual(all.map { ($0.lon * 111_195).rounded() }, [0, 500, 500, 800, 1000, 1200, 1500, 1500, 2000])
+        XCTAssertEqual(all.map { ($0.lat * 111_195).rounded() }, [0, 0, 8, 8, 88, 8, 8, 0, 0])
+        XCTAssertEqual(got.runs.map(\.filled), [false, true, false])
+        XCTAssertEqual(got.routedGaps.count, 1)
+        XCTAssertTrue(got.gaps.isEmpty)
+    }
+
+    func testARoadTooLongForTheTimeRecordedIsNotTaken() {
+        let back = drawing([line(backRoad)])
+        XCTAssertTrue(filled(back, [rec(0, 500, 0), rec(0, 1500, 60)]).gaps.isEmpty)
+        XCTAssertEqual(filled(back, [rec(0, 500, 0), rec(0, 1500, 10)]), out)
+        // One stray fix does not hide how long it took.
+        XCTAssertEqual(filled(back, [rec(0, 500, 0), rec(5000, 1000, 5), rec(0, 1500, 10)]), out)
+    }
+
+    /// A hole that starts at the very first fix, with the start pin lying on it: the fix keeps its time.
+    func testAPinOnTheHolesFirstFixDoesNotHideTheTime() {
+        var pin = rec(0, 500, -60)
+        pin.pin = true
+        XCTAssertEqual(filled(drawing([line(backRoad)]), [pin, rec(0, 500, 0), rec(0, 1500, 10)]), out)
+    }
+
+    func testARoadThatDoesNotExplainTheHoleIsNotTaken() {
+        let cases: [String: RouteSnap.Drawing] = [
+            "200 m away": drawing([line(backRoad.map { ($0.0 + 200, $0.1) })]),
+            "a long way round": drawing([line([(8, 2000), (8, 1800), (68, 1800), (68, 200), (8, 200), (8, 0)])]),
+            "the same direction": drawing([line(backRoad.reversed())]),
+            "a hole of its own": drawing([line([(8, 2000), (8, 1500)]), line([(8, 1200), (8, 800), (8, 500), (8, 0)])],
+                                         gaps: [RouteSnap.Gap(from: at(8, 1500), to: at(8, 1200))]),
+            "a detour": drawing([line([(8, 2000), (8, 1500), (2000, 1000), (8, 500), (8, 0)])]),
+        ]
+        for (name, back) in cases { XCTAssertEqual(filled(back), out, name) }
+        var guessed = line([(8, 1500), (8, 1200), (88, 1000), (8, 800)])
+        guessed.filled = true
+        XCTAssertEqual(filled(drawing([line([(8, 2000), (8, 1500)]), guessed, line([(8, 800), (8, 500), (8, 0)])])), out, "filled in itself")
+    }
+
+    // MARK: Turns narrower than the lanes (ways.test.ts)
+
+    private func dense(_ p: [(CGFloat, CGFloat)]) -> [CGPoint] {
+        var out: [CGPoint] = []
+        for (a, b) in zip(p, p.dropFirst()) {
+            for i in 0..<20 {
+                let t = CGFloat(i) / 20
+                out.append(CGPoint(x: a.0 + (b.0 - a.0) * t, y: a.1 + (b.1 - a.1) * t))
+            }
+        }
+        out.append(CGPoint(x: p[p.count - 1].0, y: p[p.count - 1].1))
+        return out
+    }
+
+    private func lane(_ pts: [(CGFloat, CGFloat)], offset: CGFloat? = nil) -> [CGPoint] {
+        let m = WayLanes.map
+        let look = WayLanes.Look(line: m.line, casing: m.casing, offset: offset ?? m.offset, arrowLong: m.arrowLong, arrowWide: m.arrowWide, rim: m.rim, round: m.round)
+        return WayLanes.lanes([(way: "back", points: dense(pts))], look: look, taper: 28, join: 0)[0]
+    }
+
+    private func sticks(_ p: [CGPoint]) -> Int {
+        let s = WayLanes.lengths(p), total = s[s.count - 1]
+        func at(_ d: CGFloat) -> CGPoint {
+            let k = max(1, s.firstIndex { $0 >= d } ?? p.count - 1)
+            let t = s[k] > s[k - 1] ? (d - s[k - 1]) / (s[k] - s[k - 1]) : 0
+            return CGPoint(x: p[k - 1].x + (p[k].x - p[k - 1].x) * t, y: p[k - 1].y + (p[k].y - p[k - 1].y) * t)
+        }
+        return stride(from: 40, through: total - 40, by: 1).filter { hypot(at($0 - 8).x - at($0 + 8).x, at($0 - 8).y - at($0 + 8).y) < 4 }.count
+    }
+
+    func testATurnNarrowerThanTheLanesLeavesNoStick() {
+        for (across, reach) in [(CGFloat(7), CGFloat(170)), (16, 195)] {
+            let got = lane([(0, 100), (200, 100), (200, 100 + across), (0, 130 + across)])
+            XCTAssertEqual(sticks(got), 0, "across \(across)")
+            XCTAssertGreaterThan(got.map(\.x).max()!, reach, "across \(across)")
+        }
+    }
+
+    func testASideStreetDrivenInAndOutStays() {
+        for x in [CGFloat(200), 385] {
+            for offset in [0, WayLanes.map.offset] {
+                let got = lane([(0, 100), (x, 100), (x, 125), (x + 1, 125), (x + 1, 100), (400, 100)], offset: offset)
+                XCTAssertGreaterThan(got.map(\.y).max()!, 118, "\(x) \(offset)")
+            }
+        }
+    }
+
+    // MARK: Arrows (wayRoute.test.ts)
+
+    func testNoArrowPointsAlongAStretchNotKnownToBeDriven() {
+        let road = (0...20).map { C(lat: 0, lon: Double($0) * 0.0003) }
+        func r(_ way: String, _ c: [C]) -> RouteSnap.Run { RouteSnap.Run(coords: c, speeds: c.map { _ in 30 }, way: way) }
+        let runs = [r("out", road), r("back", Array(road[15...].reversed())), r("back", Array(road[...5].reversed()))]
+        var d = RouteSnap.Drawing(pieces: [], routedGaps: [], gaps: [RouteSnap.Gap(from: road[15], to: road[5])], start: road[0], end: road[0], hasSpeed: true, runs: runs)
+        d.laned = true
+        let zoom = 15.0, laid = RouteLanes.lay(d, zoom: zoom)
+        XCTAssertFalse(laid.arrows.isEmpty)
+        let perPoint = 40_075_017 / (512 * pow(2, zoom))
+        for a in laid.arrows {
+            let x = a.at.lon * 111_195 / perPoint, lo = road[5].lon * 111_195 / perPoint, hi = road[15].lon * 111_195 / perPoint
+            let off = hypot(max(lo - x, 0, x - hi), a.at.lat * 111_195 / perPoint)
+            XCTAssertGreaterThanOrEqual(off, Double(WayLanes.map.arrowLong) - 0.1, "\(a.way) \(a.at)")
+        }
+    }
+
+    // MARK: The router's own fill (snap.ts)
+
+    private func path(_ pts: [P]) -> RouteSnap.Path {
+        RouteSnap.Path(points: pts, start: C(lat: pts[0].lat, lon: pts[0].lon), end: C(lat: pts.last!.lat, lon: pts.last!.lon), sameSpot: false)
+    }
+
+    /// 500 m recorded, 1 km with nothing over `seconds`, 500 m recorded.
+    private func holed(_ seconds: Double) -> RouteSnap.Path {
+        path((0...5).map { rec(0, Double($0) * 100, Double($0) * 10) } + (0...5).map { rec(0, 1500 + Double($0) * 100, 50 + seconds + Double($0) * 10) })
+    }
+
+    func testARoadTheRouterFindsMustExplainTheHole() async {
+        let fair = await RouteSnap.snap(holed(120), source: HoleRouter(north: 100))
+        XCTAssertEqual(fair?.gaps.count, 0)
+        let long = await RouteSnap.snap(holed(600), source: HoleRouter(north: 3000))
+        XCTAssertEqual(long?.gaps.count, 1, "much longer than the line across")
+        XCTAssertEqual(long?.routedGaps.count, 0)
+        let fast = await RouteSnap.snap(holed(10), source: HoleRouter(north: 100))
+        XCTAssertEqual(fast?.gaps.count, 1, "too long for the time recorded")
+    }
+
+    // MARK: The start pin
+
+    func testAPinOnTheFirstRecordedPlaceDoesNotTakeItsTime() throws {
+        let drive = try JSON.decoder().decode(DriveRoute.self, from: Data(#"{"ID":"d","StartedAt":"2026-01-01T10:00:00Z","EndedAt":"2026-01-01T10:05:00Z","StartLat":0.001,"StartLon":0.001,"EndLat":0.003,"EndLon":0.003}"#.utf8))
+        func sample(_ at: String, _ v: Double) -> DriveSample {
+            DriveSample(at: JSON.parseDate(at)!, lat: v, lon: v, speedMph: 20, shiftState: "D", locationFixAt: nil)
+        }
+        let p = try XCTUnwrap(RouteSnap.path(drive: drive, samples: [sample("2026-01-01T10:00:00Z", 0.001), sample("2026-01-01T10:02:00Z", 0.002), sample("2026-01-01T10:04:00Z", 0.003)]))
+        XCTAssertEqual(RouteSnap.clean(p.points).first?.t, JSON.parseDate("2026-01-01T10:00:00Z")!.timeIntervalSince1970)
+    }
+}
+
+/// Matches every segment to itself and routes a hole through a place `north` metres off its middle.
+private struct HoleRouter: RouteSnapSource {
+    let north: Double
+
+    func valhallaTrace(_ body: ValhallaTraceRequest) async throws -> ValhallaTraceResponse {
+        let shape = body.shape.map { C(lat: $0.lat, lon: $0.lon) }
+        return ValhallaTraceResponse(matchings: [.init(geometry: encode6(shape))], tracepoints: shape.map { _ in .init(matchingsIndex: 0, distance: 0) })
+    }
+
+    func valhallaRoute(_ body: ValhallaRouteRequest) async throws -> ValhallaRouteResponse {
+        let a = body.locations[0], b = body.locations[1]
+        let mid = C(lat: a.lat + north / 111_195, lon: (a.lon + b.lon) / 2)
+        return ValhallaRouteResponse(trip: .init(legs: [.init(shape: encode6([C(lat: a.lat, lon: a.lon), mid, C(lat: b.lat, lon: b.lon)]))]))
+    }
+}
+
+private func encode6(_ pts: [C]) -> String {
+    var out = "", last = [0, 0]
+    for p in pts {
+        for (i, v) in [p.lat, p.lon].enumerated() {
+            let e = Int((v * 1e6).rounded())
+            var d = e - last[i]
+            last[i] = e
+            d = d < 0 ? ~(d << 1) : d << 1
+            while d >= 0x20 { out.unicodeScalars.append(UnicodeScalar(UInt8((0x20 | (d & 0x1f)) + 63))); d >>= 5 }
+            out.unicodeScalars.append(UnicodeScalar(UInt8(d + 63)))
+        }
+    }
+    return out
+}

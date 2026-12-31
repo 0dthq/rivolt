@@ -19,8 +19,10 @@ enum RouteLanes {
     }
 
     /// Where the arrows go: the web's `placeArrows` (map/ways.ts). Two or three on each way, only where the lane runs straight for a
-    /// stretch (the head points along it), none within `clear` of a mark or of the way's ends, and never two close together.
-    static func arrows(_ lanes: [(way: String, points: [CGPoint])], avoid: [CGPoint], window: CGFloat = 24, clear: CGFloat = 28) -> [(way: String, at: CGPoint, angle: CGFloat)] {
+    /// stretch (the head points along it), none within `clear` of a mark or of the way's ends, never two close together, and none on or
+    /// beside a `faded` stretch of either way: what is not known to be driven points nowhere.
+    static func arrows(_ lanes: [(way: String, points: [CGPoint])], avoid: [CGPoint], window: CGFloat = 24, clear: CGFloat = 28,
+                       faded: [(CGPoint, CGPoint)] = []) -> [(way: String, at: CGPoint, angle: CGFloat)] {
         func apart(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
         let ways = ["out", "back"].compactMap { way -> (way: String, p: [CGPoint], s: [CGFloat], breaks: [(CGFloat, CGFloat)])? in
             var p: [CGPoint] = [], joins: [Int] = []
@@ -57,6 +59,7 @@ enum RouteLanes {
                     if apart(a, b) < w * 0.95 { continue }
                     if stride(from: d - w / 2, through: d + w / 2, by: 3).contains(where: { WayLanes.fromChord(at($0), a, b) > bend }) { continue }
                     if ([p[0], p[p.count - 1]] + avoid).contains(where: { apart(mid, $0) < keep }) { continue }
+                    if faded.contains(where: { WayLanes.fromChord(mid, $0.0, $0.1) < WayLanes.map.arrowLong }) { continue }
                     // How far the same heading holds around it, up to 40 each way: a long straight is the better place.
                     var room: CGFloat = 0
                     while room < 40, d - room - 4 >= 0, d + room + 4 <= total, WayLanes.fromChord(mid, at(d - room - 4), at(d + room + 4)) <= 2 { room += 4 }
@@ -187,7 +190,7 @@ enum RouteLanes {
         for tag in tags {
             marks += stride(from: tag.frame.minX, through: tag.frame.maxX, by: 12).map { CGPoint(x: $0, y: tag.frame.midY) }
         }
-        let arrows = Self.arrows(drawn.map { (way: $0.0, points: $0.1) }, avoid: marks).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
+        let arrows = Self.arrows(drawn.map { (way: $0.0, points: $0.1) }, avoid: marks, faded: d.gaps.map { (point($0.from), point($0.to)) }).map { Arrow(at: back($0.at), way: $0.way, turn: Double($0.angle) * 180 / .pi) }
         return Laid(runs: runs.map { $0.map(back) }, pieces: pieces.map { $0.map(back) }, arrows: arrows,
                     tags: zip(tags, labels).map { CGVector(dx: $0.frame.minX + halo - $1.at.x, dy: $0.frame.minY + halo - $1.at.y) },
                     tagBoxes: zip(tags, labels).map { $0.frame.offsetBy(dx: -$1.at.x, dy: -$1.at.y) })

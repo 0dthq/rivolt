@@ -161,12 +161,13 @@ struct DriveRouteMap: View {
     /// A single drive back to where it began: its way there and its way back, each snapped to roads, as a round trip's legs are.
     private func loadLoop(_ parts: [RouteSnap.Path], of path: RouteSnap.Path, client: some RouteSnapSource) async {
         var current = parts.map(RouteSnap.raw)
+        let recorded = parts.map(\.points)
         drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
         for (i, part) in parts.enumerated() {
             guard let snapped = await RouteSnap.snap(part, source: client) else { continue }
             if Task.isCancelled { return }
             current[i] = snapped
-            drawing = RouteSnap.loopDrawing(current, of: path, halves: parts)
+            drawing = RouteSnap.loopDrawing(RouteSnap.fillFromOtherWay(current, recorded: recorded), of: path, halves: parts)
         }
     }
 
@@ -199,7 +200,8 @@ struct DriveRouteMap: View {
                 for j in leg.runs.indices { leg.runs[j].way = way }
                 return leg
             }
-            guard var d = RouteSnap.merge(tagged) else { return nil }
+            let recorded = ds.indices.filter { ds[$0] != nil }.map { i in paths.first { $0.0 == i }?.1.points ?? [] }
+            guard var d = RouteSnap.merge(RouteSnap.fillFromOtherWay(tagged, recorded: recorded)) else { return nil }
             d.laned = true
             d.legTags = tags(ds)
             return d
