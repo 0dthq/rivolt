@@ -114,6 +114,11 @@ type State struct {
 	TonneauClosed  bool `json:"tonneau_closed"`
 	// ClosuresUnreported: the closure fields above the truck never reported (see ClosureSet).
 	ClosuresUnreported ClosureSet `json:"closures_unreported,omitempty"`
+	// ClosuresSeen and ClosuresOpen: the same per door, closure and lock (closures.go). ClosuresComplete: every one the model has was reported,
+	// so "all closed and locked" may be said.
+	ClosuresSeen     uint32 `json:"closures_seen,omitempty"`
+	ClosuresOpen     uint32 `json:"closures_open,omitempty"`
+	ClosuresComplete bool   `json:"closures_complete,omitempty"`
 	// Climate / power.
 	CabinTempC                 float64 `json:"cabin_temp_c"`
 	OutsideTempC               float64 `json:"outside_temp_c"`
@@ -240,11 +245,15 @@ type State struct {
 	motion      bool
 	motionMoved bool // this frame moved (an odometer rise or a new fix at speed)
 	// ownFix: this frame carries a GPS fix together with the speed measured with it (ownFixKph): a Parallax gnss frame, or a
-	// vehicleState push with a fix. The cached SpeedKph is not that: a push's speed 0 is dropped by mergeState, so the last moving speed
-	// would ride on a stopped truck's fresh fix.
+	// vehicleState push with a fix. The cached SpeedKph is not that: a frame without a speed keeps the last one, which would ride
+	// on a stopped truck's fresh fix.
 	ownFix           bool
 	ownFixKph        float64
 	motionStartOdoKm float64
+	// speedZero: this vehicleState push carried a speed, and it was 0. About one frame: the cache never keeps it.
+	// heldKph: the speed shown before such a 0, for the drive-or-charge question (lifecycleView): a stop at a light must not read as plugged in.
+	speedZero bool
+	heldKph   float64
 }
 
 // LiveSession is the snapshot of an in-progress charging session,

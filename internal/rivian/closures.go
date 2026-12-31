@@ -102,6 +102,8 @@ func (s *State) markUnreportedClosures(data vehicleStateData) {
 	if s.ClosuresUnreported.has(closureLocked) {
 		s.Locked = false
 	}
+	s.markClosureMembers(data)
+	s.deriveClosures()
 }
 
 // mergeClosures takes from next the closures it reports; the rest stay as out has them, so a silent frame never turns an open door shut.
@@ -118,6 +120,9 @@ func mergeClosures(out, next *State) {
 	take(closureLiftgate, &out.LiftgateClosed, next.LiftgateClosed)
 	take(closureTailgate, &out.TailgateClosed, next.TailgateClosed)
 	take(closureTonneau, &out.TonneauClosed, next.TonneauClosed)
+	out.ClosuresSeen |= next.ClosuresSeen
+	out.ClosuresOpen = out.ClosuresOpen&^next.ClosuresSeen | next.ClosuresOpen
+	out.deriveClosures()
 }
 
 // closuresSettle is how long after a truck's first state its unreported closures are logged: the other feeds fill some in.
@@ -147,5 +152,95 @@ func (m *StateMonitor) logUnreportedClosuresLocked(vehicleID string, st *State) 
 			logger = m.closuresLogger
 		}
 		logger.Info("closures never reported", "model", v.Model, "fields", strings.Join(st.ClosuresUnreported.names(), ","))
+	}
+}
+
+// One bit per door, closure and lock the truck can report (State.ClosuresSeen and ClosuresOpen): a frame carries only what changed, so one
+// door's word must not stand for the other three.
+const (
+	lockFL uint32 = 1 << iota
+	lockFR
+	lockRL
+	lockRR
+	lockFrunk
+	lockLiftgate
+	lockTonneau
+	lockTailgate
+	lockBinL
+	lockBinR
+	doorFL
+	doorFR
+	doorRL
+	doorRR
+	shutFrunk
+	shutLiftgate
+	shutTailgate
+	shutTonneau
+
+	allDoorLocks = lockFL | lockFR | lockRL | lockRR
+	anyLock      = allDoorLocks | lockFrunk | lockLiftgate | lockTonneau | lockTailgate | lockBinL | lockBinR
+	anyDoor      = doorFL | doorFR | doorRL | doorRR
+)
+
+// closureModels: what a model must have reported before "everything closed and locked" may be said. A model not listed never qualifies.
+// The R1T is not listed: no feed we read says whether its gear tunnel doors are closed, only whether they are locked.
+var closureModels = map[string]uint32{
+	"R1S": anyDoor | shutFrunk | shutLiftgate | shutTailgate | allDoorLocks | lockFrunk | lockLiftgate | lockTailgate,
+	"R2":  anyDoor | shutFrunk | shutLiftgate | allDoorLocks | lockFrunk | lockLiftgate,
+}
+
+func closuresComplete(model string, seen uint32) bool {
+	need := closureModels[strings.ToUpper(strings.TrimSpace(model))]
+	return need != 0 && seen&need == need
+}
+
+// setClosure records what one member said: open means not closed, or for a lock not locked.
+func (s *State) setClosure(member uint32, open bool) {
+	s.ClosuresSeen |= member
+	if open {
+		s.ClosuresOpen |= member
+	} else {
+		s.ClosuresOpen &^= member
+	}
+}
+
+// deriveClosures sets each group's boolean from its members. A group with no member seen keeps what it has (an older snapshot, a replay).
+func (s *State) deriveClosures() {
+	group := func(c ClosureSet, mask uint32, dst *bool) {
+		if s.ClosuresSeen&mask != 0 {
+			*dst = s.ClosuresOpen&mask == 0
+			s.ClosuresUnreported &^= c
+		}
+	}
+	group(closureLocked, anyLock, &s.Locked)
+	group(closureDoors, anyDoor, &s.DoorsClosed)
+	group(closureFrunk, shutFrunk, &s.FrunkClosed)
+	group(closureLiftgate, shutLiftgate, &s.LiftgateClosed)
+	group(closureTailgate, shutTailgate, &s.TailgateClosed)
+	group(closureTonneau, shutTonneau, &s.TonneauClosed)
+}
+
+// markClosureMembers records each member this vehicleState names.
+func (s *State) markClosureMembers(data vehicleStateData) {
+	vs := data.VehicleState
+	s.ClosuresSeen, s.ClosuresOpen = 0, 0
+	for member, v := range map[uint32]permissiveString{
+		lockFL: vs.DoorFrontLeftLocked.Value, lockFR: vs.DoorFrontRightLocked.Value, lockRL: vs.DoorRearLeftLocked.Value, lockRR: vs.DoorRearRightLocked.Value,
+		lockFrunk: vs.ClosureFrunkLocked.Value, lockLiftgate: vs.ClosureLiftgateLocked.Value, lockTonneau: vs.ClosureTonneauLocked.Value,
+		lockTailgate: vs.ClosureTailgateLocked.Value, lockBinL: vs.ClosureSideBinLeftLocked.Value, lockBinR: vs.ClosureSideBinRightLocked.Value,
+	} {
+		if w := strings.TrimSpace(string(v)); reportedAs("locked", "unlocked", w) {
+			s.setClosure(member, !strings.EqualFold(w, "locked"))
+		}
+	}
+	for member, v := range map[uint32]permissiveString{
+		doorFL: vs.DoorFrontLeftClosed.Value, doorFR: vs.DoorFrontRightClosed.Value, doorRL: vs.DoorRearLeftClosed.Value, doorRR: vs.DoorRearRightClosed.Value,
+		shutFrunk: vs.ClosureFrunkClosed.Value, shutLiftgate: vs.ClosureLiftgateClosed.Value, shutTailgate: vs.ClosureTailgateClosed.Value,
+		shutTonneau: vs.ClosureTonneauClosed.Value,
+	} {
+		// "ajar" is a word too: not closed.
+		if w := strings.TrimSpace(string(v)); reportedAs("open", "closed", w) || strings.EqualFold(w, "ajar") {
+			s.setClosure(member, !strings.EqualFold(w, "closed"))
+		}
 	}
 }

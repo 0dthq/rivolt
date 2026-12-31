@@ -1210,14 +1210,13 @@ function formatOtaAvailable(available: string, current: string): string {
 // publishes a small vocabulary ("preconditioning", "preconditioned",
 // "not_preconditioning", "undefined", "unknown") — "undefined" in
 // particular leaks out for vehicles that haven't reported yet, which
-// formatTitle would render as the literal word "Undefined". Map the
-// idle / unknown values to an em-dash and humanize the rest.
+// formatTitle would render as the literal word "Undefined".
 function formatPrecondition(s: string): string {
   if (!s) return "—";
   const v = s.toLowerCase();
-  if (v === "undefined" || v === "unknown" || v === "not_preconditioning") {
-    return "off";
-  }
+  // "undefined" and "unknown" say nothing about the cabin: a dash, never "off".
+  if (v === "undefined" || v === "unknown") return "—";
+  if (v === "not_preconditioning") return "off";
   if (v === "preconditioning") return "on";
   if (v === "preconditioned") return "ready";
   return formatTitle(s);

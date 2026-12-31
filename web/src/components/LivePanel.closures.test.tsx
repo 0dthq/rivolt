@@ -60,3 +60,21 @@ describe("Live: closures the truck never reported", () => {
     expect(screen.getByText("Windows").parentElement?.textContent).toContain("FL");
   });
 });
+
+describe("Live: preconditioning the truck did not report", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("is not shown as off", async () => {
+    for (const word of ["undefined", "unknown"]) {
+      show({ ...BASE, cabin_preconditioning_status: word });
+      const climate = (await screen.findByText("Climate")).parentElement as HTMLElement;
+      expect(climate.textContent).toContain("Precondition—");
+      cleanup();
+    }
+    show({ ...BASE, cabin_preconditioning_status: "not_preconditioning" });
+    expect(((await screen.findByText("Climate")).parentElement as HTMLElement).textContent).toContain("Preconditionoff");
+  });
+});
