@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/apohor/rivolt/internal/email"
@@ -37,7 +38,12 @@ func existingSignInWay(ctx context.Context, k *kratos.Client, addr string) signI
 	return signInPassword
 }
 
+func existingAccountMail(ctx context.Context, k *kratos.Client, baseURL, to, from string) email.Message {
+	return accountExistsMail(baseURL, to, from, existingSignInWay(ctx, k, to))
+}
+
 func accountExistsMail(baseURL, to, from string, way signInWay) email.Message {
+	baseURL = strings.TrimRight(baseURL, "/")
 	link, start := baseURL+"/login", "Sign in at "+baseURL+"/login"
 	if from == "app" {
 		link, start = "", "Open the Rivolt app and sign in"
@@ -75,11 +81,9 @@ func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to,
 		if a.wg != nil {
 			defer a.wg.Done()
 		}
-		key := emailLimitKey(to)
-		if a.existingSent.blocked(key) > 0 {
+		if !a.existingSent.take(emailLimitKey(to)) {
 			return
 		}
-		a.existingSent.fail(key) // counts a mail, not a failure
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		err := a.tellExisting(sctx, to, from)

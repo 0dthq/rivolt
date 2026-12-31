@@ -494,6 +494,28 @@ func (l *failLimiter) fail(key string) {
 	}
 }
 
+// take counts one use of key and reports whether it is within the limit: checking and counting are one step, so requests at the same moment,
+// on any replica, cannot all pass. A refused use is not counted, so asking again and again does not keep a key blocked.
+func (l *failLimiter) take(key string) bool {
+	within, ok := l.shared.take(key)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if len(l.fails) > 4096 {
+		for k := range l.fails {
+			l.prune(k, now)
+		}
+	}
+	ts := l.prune(key, now)
+	if !ok {
+		within = len(ts) < l.max
+	}
+	if within {
+		l.fails[key] = append(ts, now)
+	}
+	return within
+}
+
 func (l *failLimiter) reset(key string) {
 	l.mu.Lock()
 	delete(l.fails, key)
