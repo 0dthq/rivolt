@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AppButton, AppField, AppLoading, AppPassword, AppSheet, EmailChoice, EmailSignInLink } from "../components/AppSheet";
-import { Icon, doneIcon, ruleOpenIcon } from "../icons";
+import { Icon, doneIcon, emailIcon, ruleOpenIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
@@ -91,7 +91,7 @@ export default function AppSignup() {
         <AppSheet>
           <Icon svg={doneIcon} size={44} className="as-art as-done" />
           <h1>Your account is ready</h1>
-          <p className="as-lead">Open the Rivolt app and tap “Sign in”. If a page is still open in the app, close it first.</p>
+          <p className="as-lead">Open the Rivolt app and sign in. If a page is still open in the app, close it first.</p>
           <p className="as-note">
             If it asks how to sign in, tap “Continue with email”, then “Sign in”, and use <strong>{step.email}</strong> with the password you just set.
           </p>
@@ -107,7 +107,7 @@ export default function AppSignup() {
         <AppSheet>
           <h1>You have an account</h1>
           <p className="as-lead">This browser is signed in as {step.name}.</p>
-          <p className="as-lead">Open the Rivolt app and tap “Sign in”. If a page is still open in the app, close it first.</p>
+          <p className="as-lead">Open the Rivolt app and sign in. If a page is still open in the app, close it first.</p>
           <p className="as-note">If it asks how to sign in, choose the way you signed in here.</p>
         </AppSheet>
       );
@@ -115,9 +115,7 @@ export default function AppSignup() {
 }
 
 function EmailStep({ badLink, onSent }: { badLink: boolean; onSent: (now: boolean, email: string) => void }) {
-  const terms = useDesignPreview("signup_v2"); // off: the app asks for the terms after the sign-in
   const [email, setEmail] = useState(readSigninEmail);
-  const [ticked, setTicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -147,10 +145,9 @@ function EmailStep({ badLink, onSent }: { badLink: boolean; onSent: (now: boolea
       <form onSubmit={submit}>
         <AppField label="Email" type="email" name="email" autoComplete="email" autoCapitalize="none" required placeholder="you@example.com" value={email} error={error}
           onChange={(v) => { setEmail(v); rememberSigninEmail(v); setError(null); }} />
-        {terms && <Terms ticked={ticked} onChange={setTicked} />}
-        <AppButton busy={busy} busyText="Sending…" disabled={!email.trim() || (terms && !ticked)}>Email me a sign-up link</AppButton>
+        <AppButton busy={busy} busyText="Sending…" disabled={!email.trim()}>Email me a sign-up link</AppButton>
       </form>
-      {badLink && <p className="as-note">Already have an account? Open the Rivolt app and tap “Sign in”.</p>}
+      {badLink && <p className="as-note">Already have an account? Open the Rivolt app and sign in.</p>}
     </AppSheet>
   );
 }
@@ -158,15 +155,12 @@ function EmailStep({ badLink, onSent }: { badLink: boolean; onSent: (now: boolea
 function SentStep({ now, email, again }: { now: boolean; email: string; again: () => void }) {
   return (
     <AppSheet>
-      <svg className="as-art as-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="2" y="4.5" width="20" height="15" rx="2.5" />
-        <path d="m2.5 7 9.5 6.5L21.5 7" />
-      </svg>
+      <Icon svg={emailIcon} size={44} className="as-art as-done" />
       <h1>{now ? "Check your inbox" : "Request received"}</h1>
       {now ? (
         <>
           <p className="as-lead">We sent a link to <strong>{email}</strong>. Open it to set your password.</p>
-          <p className="as-lead">After you set your password, close this page and tap “Sign in” in the app.</p>
+          <p className="as-lead">After you set your password, close this page and sign in from the app.</p>
         </>
       ) : (
         <p className="as-lead">We email <strong>{email}</strong> a link as soon as there's room.</p>
@@ -182,7 +176,7 @@ function SentStep({ now, email, again }: { now: boolean; email: string; again: (
 }
 
 function PasswordStep({ token, email, onDone }: { token: string; email: string; onDone: (signedIn: boolean) => void }) {
-  const terms = useDesignPreview("signup_v2");
+  const terms = useDesignPreview("signup_v2"); // off: the app asks for the terms after the sign-in
   const termsVersion = getConfig().termsVersion;
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");

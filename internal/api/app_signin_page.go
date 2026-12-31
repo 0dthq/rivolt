@@ -78,7 +78,7 @@ h1{margin-top:1.75rem}.note{margin:0 0 1.1rem;font-size:14px;color:var(--soft)}<
 ` + appPageBrand + `
 <h1>Sign in to the Rivolt iPhone app?</h1>
 <p class="lead">The app on this phone will be signed in as <strong>{{.Username}}</strong> and can see your trucks and their history.</p>
-<p class="note">Only continue if you just tapped Sign in in the Rivolt app. If a link or message sent you here, cancel.</p>
+<p class="note">Only continue if you just started signing in from the Rivolt app. If a link or message sent you here, cancel.</p>
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="consent" value="{{.Token}}">
 <button class="b main" type="submit" name="decision" value="allow">Continue</button>

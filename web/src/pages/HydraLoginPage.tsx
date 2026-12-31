@@ -159,11 +159,11 @@ export default function HydraLoginPage() {
 
   if (appSheet) {
     return (
-      <AppSheet>
+      <AppSheet back>
         {signupEnabled === true && <EmailChoice open="signin" />}
         <h1>Sign in to Rivolt</h1>
         {metaError ? (
-          <p role="alert" className="as-lead">This sign-in has expired. Close this page and tap “Sign in” in the app.</p>
+          <p role="alert" className="as-lead">This sign-in has expired. Close this page and start again in the app.</p>
         ) : !ready ? (
           <AppLoading>Loading…</AppLoading>
         ) : (

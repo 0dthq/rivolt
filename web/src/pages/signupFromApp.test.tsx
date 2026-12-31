@@ -77,32 +77,47 @@ describe("/signup?from=app", () => {
     expect(loginLinks()).toBe(0);
   });
 
-  it("Create account is open first; Sign in goes to the email form of the app's sign-in and takes the typed address along", async () => {
+  it("Create account is open first; Sign in takes this page's place with the email form and brings the typed address along", async () => {
     await mount("/signup?from=app");
+    const { appNav } = await import("../lib/appSheet");
+    const replace = vi.spyOn(appNav, "replace").mockImplementation(() => undefined);
     const choice = await screen.findByRole("navigation", { name: "Create account or sign in" });
     expect(within(choice).getByText("Create account").getAttribute("aria-current")).toBe("page");
-    const signIn = within(choice).getByRole("link", { name: "Sign in" });
-    expect(signIn.getAttribute("href")).toBe("/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish");
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "me@example.com" } });
-    signIn.addEventListener("click", (e) => e.preventDefault()); // jsdom cannot leave the page
+    const signIn = within(choice).getByRole("link", { name: "Sign in" });
     fireEvent.click(signIn);
+    expect(replace).toHaveBeenCalledWith("/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish");
+    expect(signIn.getAttribute("aria-busy")).toBe("true");
     expect(window.sessionStorage.getItem("rivolt.signin.email")).toBe("me@example.com");
     expect(window.sessionStorage.getItem("rivolt.signin.app")).toBe("1");
-    expect(signIn.getAttribute("aria-busy")).toBe("true");
-    fireEvent(window, new Event("pageshow")); // the browser's back brought the page back as it was left
-    expect(signIn.getAttribute("aria-busy")).toBe("false");
   });
 
   it("the way back leads only to the app's sign-in page, never to another page that linked here", async () => {
+    const own = window.location.origin;
+    const start = `${own}/api/auth/app/start?code_challenge=x&code_challenge_method=S256`;
     const referrer = vi.spyOn(document, "referrer", "get");
-    for (const other of ["", "https://evil.example/api/auth/app/start", `${window.location.origin}/`]) {
-      referrer.mockReturnValue(other);
+    const offered = async () => {
       await mount("/signup?from=app");
       await screen.findByLabelText("Email");
-      expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+      const n = screen.queryAllByRole("button", { name: "Back" }).length;
       cleanup();
+      return n;
+    };
+    for (const other of ["", "https://evil.example/api/auth/app/start", `${own}/`, `${own}/auth/hydra/login`]) {
+      referrer.mockReturnValue(other);
+      expect(await offered(), other).toBe(0);
     }
-    referrer.mockReturnValue(`${window.location.origin}/api/auth/app/start?code_challenge=x&code_challenge_method=S256`);
+    referrer.mockReturnValue(start);
+    expect(await offered()).toBe(1);
+    // Over to Sign in and back again: each took the other's place, so the first page is still the one before.
+    referrer.mockReturnValue(`${own}/auth/hydra/login?login_challenge=c1`);
+    expect(await offered()).toBe(1);
+    // Another site opened the page later in the same tab: the page before is theirs, and stays theirs.
+    referrer.mockReturnValue("https://evil.example/");
+    expect(await offered()).toBe(0);
+    referrer.mockReturnValue(`${own}/auth/hydra/login?login_challenge=c1`);
+    expect(await offered()).toBe(0);
+    referrer.mockReturnValue(start);
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     await mount("/signup?from=app");
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
@@ -113,7 +128,6 @@ describe("/signup?from=app", () => {
     await mount("/signup?from=app", { requestStatus: 429 });
     const email = (await screen.findByLabelText("Email")) as HTMLInputElement;
     fireEvent.change(email, { target: { value: "new@example.com" } });
-    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Wait a minute and try again.");
     expect(email.value).toBe("new@example.com");
@@ -127,17 +141,17 @@ describe("/signup?from=app", () => {
     expect(await screen.findByText(/This link was used or has expired/)).toBeTruthy();
     expect(screen.getByLabelText("Email")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(screen.getByText(/Already have an account\? Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
+    expect(screen.getByText(/Already have an account\? Open the Rivolt app and sign in/)).toBeTruthy();
   });
 
   it("sends the word with the request, and the confirmation says how to come back and what no mail means", async () => {
     const posted = await mount("/signup?from=app");
     fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "new@example.com" } });
-    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByRole("checkbox")).toBeNull(); // asked once, where the account is made
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
     expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeTruthy();
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com", from: "app" }]);
-    expect(screen.getByText(/After you set your password, close this page and tap “Sign in” in the app/)).toBeTruthy();
+    expect(screen.getByText(/After you set your password, close this page and sign in from the app/)).toBeTruthy();
     expect(screen.getByText(/No mail\?.*You may already have an account/).querySelector("a")?.getAttribute("href")).toMatch(/^\/api\/auth\/oidc\/hydra\/start/);
     fireEvent.click(screen.getByRole("button", { name: "Use another email" }));
     expect(((await screen.findByLabelText("Email")) as HTMLInputElement).value).toBe("new@example.com");
@@ -150,7 +164,7 @@ describe("/signup?from=app", () => {
       await createAccount();
       expect(await screen.findByRole("heading", { name: "Your account is ready" })).toBeTruthy();
       expect(posted("/api/signup")).toEqual([{ signup_token: "T1", password: "Correct-Horse-9-Battery", from: "app" }]);
-      expect(screen.getByText(/Open the Rivolt app and tap “Sign in”/)).toBeTruthy();
+      expect(screen.getByText(/Open the Rivolt app and sign in/)).toBeTruthy();
       // The app's sheet may not share this browser's sign-in: then it asks, and this is the answer.
       expect(document.body.textContent).toContain("tap “Continue with email”, then “Sign in”, and use new@example.com with the password you just set");
       expect(posted("/api/auth/logout")).toHaveLength(accountSignedIn ? 0 : 1);

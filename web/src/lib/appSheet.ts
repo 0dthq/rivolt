@@ -24,16 +24,25 @@ export const inAppSheet = (): boolean => {
   }
 };
 
-// The first page of the sheet needs the app's own challenge in its address, so the way back to it is the browser's. Only when that page is the
-// one before: any other site can link here, and a Rivolt button must not lead back to it.
-export function cameFromAppSignIn(): boolean {
+// The first page of the sheet needs the app's own challenge in its address, so the way back to it is the browser's. Create account and Sign in
+// take each other's place in the history (appNav.replace), so that page stays the one before; the tab remembers it was. A Rivolt button must not
+// lead back to another site that linked here: opened from one, or from nowhere, the tab forgets it. The sign-in form is reached through the
+// sign-in server's redirects, which leave only this site's address of the page before.
+const BACK = "rivolt.signin.app.back";
+export function backToAppSignIn(): boolean {
   try {
-    const u = new URL(document.referrer);
-    return u.origin === window.location.origin && u.pathname === "/api/auth/app/start";
+    const u = new URL(document.referrer || "about:blank");
+    const own = u.origin === window.location.origin;
+    if (own && u.pathname === "/api/auth/app/start") window.sessionStorage.setItem(BACK, "1");
+    else if (!own) window.sessionStorage.removeItem(BACK);
+    return window.sessionStorage.getItem(BACK) === "1";
   } catch {
-    return false; // no referrer
+    return false;
   }
 }
+
+// An object, so that a test can watch it: jsdom's location cannot be replaced.
+export const appNav = { replace: (to: string) => window.location.replace(to) };
 
 // useLeaving: true from the tap on a link to another page until that page shows; false again when the browser's back brings this one back.
 export function useLeaving(): [boolean, () => void] {

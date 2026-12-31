@@ -1,11 +1,12 @@
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, useState, type InputHTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import Logo from "./Logo";
-import { APP_EMAIL_SIGNIN, APP_EMAIL_SIGNUP, cameFromAppSignIn, rememberAppSheet, useLeaving } from "../lib/appSheet";
+import { APP_EMAIL_SIGNIN, APP_EMAIL_SIGNUP, appNav, backToAppSignIn, rememberAppSheet, useLeaving } from "../lib/appSheet";
 import "../styles/app-sheet.css";
 
 // The parts the web pages of the iPhone app's sign-in sheet are made of (styles/app-sheet.css).
 
 export function AppSheet({ children, back = false }: { children: ReactNode; back?: boolean }) {
+  const [canGoBack] = useState(backToAppSignIn);
   return (
     <div className="as">
       <main>
@@ -14,7 +15,7 @@ export function AppSheet({ children, back = false }: { children: ReactNode; back
             <Logo size={28} />
             Rivolt
           </div>
-          {back && cameFromAppSignIn() && (
+          {back && canGoBack && (
             <button type="button" className="as-back" onClick={() => window.history.back()}>
               Back
             </button>
@@ -28,20 +29,30 @@ export function AppSheet({ children, back = false }: { children: ReactNode; back
 
 const Spin = () => <span className="as-spin" aria-hidden="true" />;
 
-// The link to the email sign-in form. What was typed goes along: the caller keeps it with rememberSigninEmail.
-export function EmailSignInLink({ className }: { className?: string }) {
+// A link whose page takes this one's place in the history, so Back still leads to the app's first page.
+function InPlaceLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
   const [leaving, leave] = useLeaving();
+  const go = (e: MouseEvent) => {
+    rememberAppSheet();
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
+    e.preventDefault();
+    leave();
+    appNav.replace(to);
+  };
   return (
-    <a href={APP_EMAIL_SIGNIN} className={className} aria-busy={leaving} onClick={() => { rememberAppSheet(); leave(); }}>
-      {leaving && !className ? <Spin /> : "Sign in"}
+    <a href={to} className={className} aria-busy={leaving} onClick={go}>
+      {leaving && !className ? <Spin /> : children}
     </a>
   );
 }
 
+// The link to the email sign-in form. What was typed goes along: the caller keeps it with rememberSigninEmail.
+export const EmailSignInLink = ({ className }: { className?: string }) => <InPlaceLink to={APP_EMAIL_SIGNIN} className={className}>Sign in</InPlaceLink>;
+
 export function EmailChoice({ open }: { open: "create" | "signin" }) {
   return (
     <nav className="as-choice" aria-label="Create account or sign in">
-      {open === "create" ? <span aria-current="page">Create account</span> : <a href={APP_EMAIL_SIGNUP}>Create account</a>}
+      {open === "create" ? <span aria-current="page">Create account</span> : <InPlaceLink to={APP_EMAIL_SIGNUP}>Create account</InPlaceLink>}
       {open === "signin" ? <span aria-current="page">Sign in</span> : <EmailSignInLink />}
     </nav>
   );

@@ -50,6 +50,10 @@ func TestConsentPageButtonsAreReadableInLightAndDark(t *testing.T) {
 			t.Errorf("consent page lacks %q", want)
 		}
 	}
+	// No name of an app button: it differs between app versions.
+	if !strings.Contains(page, "Only continue if you just started signing in from the Rivolt app. If a link or message sent you here, cancel.") {
+		t.Error("the warning about a link from someone else is gone")
+	}
 	if !strings.Contains(page, `value="deny">Cancel</button>`) {
 		t.Error("the Cancel button is gone")
 	}

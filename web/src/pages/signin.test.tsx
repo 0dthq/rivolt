@@ -130,7 +130,19 @@ describe("the email form across a restart or reload", () => {
     expect(within(choice).getByText("Sign in").getAttribute("aria-current")).toBe("page");
     expect(within(choice).getByRole("link", { name: "Create account" }).getAttribute("href")).toBe("/signup?from=app");
     expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull(); // not from the app's first page
     expect(screen.queryByText(/requesting access|Scopes:/)).toBeNull();
+    // The redirects through the sign-in server leave only this site's address of the page before. From another site: no Back.
+    const referrer = vi.spyOn(document, "referrer", "get");
+    window.sessionStorage.setItem("rivolt.signin.app.back", "1");
+    for (const [from, n] of [[`${window.location.origin}/`, 1], ["https://evil.example/", 0], ["", 0]] as const) {
+      cleanup();
+      referrer.mockReturnValue(from);
+      form();
+      await screen.findByLabelText("Password");
+      expect(screen.queryAllByRole("button", { name: "Back" }), from).toHaveLength(n);
+    }
+    referrer.mockRestore();
     for (const other of [{ client_name: "Grafana" }, { client_name: "Rivolt admin" }, { client_name: "Rivolt", fresh: true }]) {
       cleanup();
       form({ client_id: "x", ...other });

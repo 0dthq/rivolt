@@ -9,6 +9,7 @@ ios     internal/api/now_ios_fixture_test.go
 ios     internal/api/sleep_health_fixture_test.go
 ios     internal/api/trip_fixtures_test.go
 web,ios internal/launch/launch_test.go          # the proof files its items name exist
+web     internal/api/appauth_choose_test.go     # the sign-in address in web/src/lib/appSheet.ts, the page's font
 web     internal/api/app_pages_test.go          # pages under web/src/content
 web     internal/api/ios_app_test.go            # web/index.html
 web     internal/api/seo_test.go                # web/index.html
