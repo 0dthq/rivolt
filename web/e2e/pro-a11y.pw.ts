@@ -247,7 +247,7 @@ for (const act of ["focus", "escape"] as const) {
     await as(page, FREE);
     let release: () => void = () => {};
     const held = new Promise<void>((r) => (release = r));
-    await page.route(/\/assets\/ProSheet[^/]*\.js/, async (route) => {
+    await page.route(/\/assets\/ProSheet-[^/]*\.js/, async (route) => {
       await held;
       await route.continue();
     });
