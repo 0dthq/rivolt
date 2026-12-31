@@ -131,6 +131,29 @@ final class LaunchOrderTests: XCTestCase {
         await launch.value
         state.stopStoreUpdates()
     }
+
+    /// A purchase started in the App Store must not wait for the notification service either: iOS may answer late, or never.
+    func testAPromotedPurchaseStartsWhileTheNotificationServiceIsStillAnswering() async throws {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [LaunchStub.self]
+        let system = HeldSystem()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "rivolt.tests.launch.\(UUID().uuidString)"))
+        let manager = NotificationManager(system: system, defaults: defaults, environment: "sandbox", installID: { "test-install-id" })
+        let state = AppState(tokens: LaunchToken(), defaults: defaults, notifications: manager, session: URLSession(configuration: c))
+        var bought: [String] = []
+        state.promoted.facts = { PromotedFacts(billingEnabled: true, iapAvailable: true, paidViaStripe: false, plan: .free) }
+        state.promoted.buy = { bought.append($0) }
+        state.promoted.say = { _ in }
+        await state.promoted.receive(PromotedIntent(productID: "dev.rivolt.test.pro.month"))  // from the App Store, before sign-in: held
+        let launch = Task { await state.bootstrap() }
+        for _ in 0..<500 where !system.asked || bought.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(system.asked, "the launch got as far as notifications")
+        XCTAssertEqual(bought, ["dev.rivolt.test.pro.month"], "while iOS has not answered")
+        system.release()
+        await launch.value
+        XCTAssertEqual(bought, ["dev.rivolt.test.pro.month"], "and only once")
+        state.stopStoreUpdates()
+    }
 }
 
 @MainActor
