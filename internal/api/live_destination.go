@@ -31,6 +31,13 @@ type liveDestinationBody struct {
 	MilesLeft      *float64 `json:"miles_left,omitempty"` // always miles, whatever the user's unit; the client converts. Omitted when the distance is unknown.
 	Route          string   `json:"route,omitempty"`
 	RoutePrecision int      `json:"route_precision,omitempty"`
+	// NextStop is the stop before the destination that the truck reaches next; omitted on the last leg.
+	NextStop *liveDestinationStop `json:"next_stop,omitempty"`
+}
+
+type liveDestinationStop struct {
+	Name  string   `json:"name"`
+	Miles *float64 `json:"miles,omitempty"` // as MilesLeft
 }
 
 // liveDestinationWire is the owner's answer to a forwarded live_destination. Trip is null when there is no active trip, so "no trip" and
@@ -54,10 +61,20 @@ func liveDestinationOf(t rivian.NavTrip, ok bool) liveDestinationWire {
 		}
 	}
 	if t.HasDist { // without a leg distance MetresLeft is the later legs only: leave the miles out
-		mi := math.Round(t.MetresLeft/metresPerMile*10) / 10
-		b.MilesLeft = &mi
+		b.MilesLeft = tenthMiles(t.MetresLeft)
+	}
+	if n := t.NextStop; n != nil {
+		b.NextStop = &liveDestinationStop{Name: n.Name}
+		if n.HasDist {
+			b.NextStop.Miles = tenthMiles(n.Metres)
+		}
 	}
 	return liveDestinationWire{Trip: b}
+}
+
+func tenthMiles(metres float64) *float64 {
+	mi := math.Round(metres/metresPerMile*10) / 10
+	return &mi
 }
 
 // ServeLiveDestination is the owner's side of a forwarded live_destination: its own monitor's in-memory trip for the vehicle, and no Rivian

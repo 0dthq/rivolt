@@ -85,7 +85,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 	if res != NavResultOK || f == nil || f.Info == nil {
 		t.Fatalf("result %q frame %v", res, f)
 	}
-	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE"}
+	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}}
 	if !reflect.DeepEqual(*f.Info, want) {
 		t.Errorf("info %+v, want %+v", *f.Info, want)
 	}
@@ -519,5 +519,31 @@ func TestDecodeNavRangeNamesTheCheck(t *testing.T) {
 	}
 	if _, res, field := decodeNavFrameField(rvmNavTripProgress, fxB64(fxProgress(navNow.Add(time.Hour), 0, 10)), navNow); res != NavResultOK || field != "" {
 		t.Errorf("ok frame: result %q field %q", res, field)
+	}
+}
+
+// A trip with stops says which one is next and how far it is; on the last leg there is no next stop but the destination.
+func TestNavTripNextStop(t *testing.T) {
+	route := fxStops(fxWaypoint("Cafe", 40.1, -100.1), fxChargeStop("Charger", 40.2, -100.2), fxWaypoint("Home", 40.3, -100.3))
+	route = append(route, fxLeg(1000), fxLeg(2000), fxLeg(3000))
+	info, err := decodeNavInfo(fxTripInfo(route...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newNavStore(func() time.Time { return navNow })
+	s.apply("v", &NavFrame{Info: info})
+	for _, tc := range []struct {
+		next int
+		want *NavStop
+	}{
+		{0, &NavStop{Name: "Cafe", Metres: 500, HasDist: true}},
+		{1, &NavStop{Name: "Charger", Metres: 500, HasDist: true}},
+		{2, nil},
+	} {
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: tc.next, LegMetres: 500, HasLegDist: true}})
+		trip, ok := s.get("v")
+		if !ok || !reflect.DeepEqual(trip.NextStop, tc.want) {
+			t.Fatalf("next %d: got %+v ok=%v, want %+v", tc.next, trip.NextStop, ok, tc.want)
+		}
 	}
 }

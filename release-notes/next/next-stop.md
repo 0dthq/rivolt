@@ -1,0 +1,1 @@
+- The trip your truck is navigating now includes the next stop on the way and how far it is (not shown on any screen yet).

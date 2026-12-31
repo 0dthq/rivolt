@@ -60,6 +60,14 @@ type NavInfo struct {
 	Stops     int       // number of stops, the last one is the destination
 	LegMetres []float64 // distance of each leg
 	Route     string    // encoded polyline, as sent
+	StopNames []string  // one per stop, "" when a stop has none we can use
+}
+
+// NavStop is the stop the truck reaches next, when that is not the destination itself.
+type NavStop struct {
+	Name    string
+	Metres  float64 // left on the current leg
+	HasDist bool
 }
 
 // NavProgress is what we keep of a trip_progress frame.
@@ -85,8 +93,9 @@ type NavTrip struct {
 	MetresLeft float64
 	// HasDist says MetresLeft is the whole way to the destination. Without a leg distance in the frames it would be the later legs only, so a
 	// reader must not show it.
-	HasDist bool
-	Route   string
+	HasDist  bool
+	Route    string
+	NextStop *NavStop
 }
 
 func pbNumber(wire int, val []byte) (float64, bool) {
@@ -266,6 +275,7 @@ func decodeNavInfo(raw []byte) (*NavInfo, error) {
 	var lastStop []byte
 	var lastIsCharge bool
 	var tooBig, bad bool
+	var stops []navStopRef
 	if err := pbScan(route, func(f, w int, v []byte) {
 		switch {
 		case f == 3 && w == 2: // stop
@@ -274,11 +284,14 @@ func decodeNavInfo(raw []byte) (*NavInfo, error) {
 				tooBig = true
 				return
 			}
+			var ref navStopRef
 			_ = pbScan(v, func(sf, sw int, sv []byte) {
 				if sw == 2 && (sf == 1 || sf == 2) {
 					lastStop, lastIsCharge = sv, sf == 2
+					ref = navStopRef{sv, sf == 2}
 				}
 			})
+			stops = append(stops, ref)
 		case f == 4 && w == 2: // leg
 			if len(info.LegMetres) >= navMaxStops {
 				tooBig = true
@@ -349,7 +362,33 @@ func decodeNavInfo(raw []byte) (*NavInfo, error) {
 		return nil, navRangeError(NavRangeCoordZero)
 	}
 	info.Lat, info.Lon = lat, lon
+	info.StopNames = make([]string, len(stops))
+	for i, stop := range stops {
+		info.StopNames[i] = stop.name()
+	}
 	return info, nil
+}
+
+type navStopRef struct {
+	body     []byte
+	isCharge bool
+}
+
+// name is the stop's own name, or "" when it has none that is short and readable. Unlike the destination's, a bad one costs only itself.
+func (r navStopRef) name() string {
+	field := 4
+	if r.isCharge {
+		field = 2
+	}
+	var name []byte
+	if err := pbScan(r.body, func(f, w int, v []byte) {
+		if f == field && w == 2 {
+			name = v
+		}
+	}); err != nil || len(name) > navMaxNameBytes || !utf8.Valid(name) {
+		return ""
+	}
+	return string(name)
 }
 
 // navStore holds the current trip per vehicle, in memory only, behind its
@@ -454,7 +493,11 @@ func (s *navStore) get(vehicleID string) (NavTrip, bool) {
 	for i := e.prog.NextStop + 1; i < len(e.info.LegMetres); i++ {
 		left += e.info.LegMetres[i]
 	}
-	return NavTrip{Name: e.info.Name, Lat: e.info.Lat, Lon: e.info.Lon, ETA: e.prog.ETA, MetresLeft: left, HasDist: e.prog.HasLegDist, Route: e.info.Route}, true
+	trip := NavTrip{Name: e.info.Name, Lat: e.info.Lat, Lon: e.info.Lon, ETA: e.prog.ETA, MetresLeft: left, HasDist: e.prog.HasLegDist, Route: e.info.Route}
+	if i := e.prog.NextStop; i < e.info.Stops-1 && i < len(e.info.StopNames) && e.info.StopNames[i] != "" {
+		trip.NextStop = &NavStop{Name: e.info.StopNames[i], Metres: e.prog.LegMetres, HasDist: e.prog.HasLegDist}
+	}
+	return trip, true
 }
 
 // sweep drops every trip whose newest frame is older than navStaleFloor,
