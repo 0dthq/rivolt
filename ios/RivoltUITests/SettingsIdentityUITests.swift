@@ -39,9 +39,15 @@ final class SettingsIdentityUITests: XCTestCase {
         let picker = app.descendants(matching: .any)["appearance-picker"].firstMatch
         XCTAssertFalse(picker.exists && picker.frame.minY < app.staticTexts["Rivian account"].frame.minY, "the name card is directly above Account")
         let planning = app.staticTexts["Planning and costs"].firstMatch
-        for _ in 0..<8 where !(planning.exists && planning.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 {
+            if planning.exists && planning.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(planning.exists && planning.isHittable, "Trip planner is a group of its own")
-        for _ in 0..<8 where !(picker.exists && picker.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 {
+            if picker.exists && picker.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(picker.exists && picker.isHittable, "Auto, Light and Dark are in the App group")
         shot(app, "settings-list-scrolled-\(mode)")
     }

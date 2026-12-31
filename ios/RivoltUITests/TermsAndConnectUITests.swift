@@ -55,8 +55,7 @@ final class TermsAndConnectUITests: XCTestCase {
 
     private func type(_ s: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), file: file, line: line)
-        field.tap()
-        field.typeText(s)
+        field.tapAndType(s)
     }
 
     /// Connect, a mistyped password, Rivian's code, and the truck: all in the app.

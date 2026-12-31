@@ -20,7 +20,11 @@ final class AppearanceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let picker = app.descendants(matching: .any)["appearance-picker"].firstMatch
         XCTAssertFalse(picker.exists && picker.isHittable, "Settings opens on the account, not on the appearance control")
-        for _ in 0..<24 where !(picker.exists && picker.isHittable) { app.swipeUp(velocity: .slow) }
+        // Stop once it is there: a `for ... where` went on asking for the element through all 24 turns.
+        for _ in 0..<24 {
+            if picker.exists && picker.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(picker.exists && picker.isHittable, "the appearance control is in the App group")
         return picker
     }

@@ -69,6 +69,26 @@ describe("LiveDrivingView", () => {
     expect(await screen.findByText("$3.50")).toBeTruthy();
     expect(screen.getByText("Efficiency every 5 miles, mi/kWh")).toBeTruthy();
   });
+  it("says every mile, not every 1 miles", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, efficiency: { mi: { size: 1, values: [2.5, 2.1] } } } as never);
+    show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect(await screen.findByText("Efficiency every mile, mi/kWh")).toBeTruthy();
+  });
+  it("shows the drive's average speed after the trailer, in the driver's unit, and not at 0", async () => {
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 40 } as never);
+    const first = show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);
+    const card = (await screen.findByText("Average speed")).closest("dl")!;
+    expect(card.textContent).toBe("TrailerConnectedAverage speed40 mph");
+    first.unmount();
+    vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
+    const second = show(<LiveDrivingView vehicle={truck} state={state()} />);
+    expect((await screen.findByText("Average speed")).parentElement!.textContent).toBe("Average speed64 km/h");
+    second.unmount();
+    vi.spyOn(backend, "liveDrive").mockResolvedValue({ ...drive, avg_speed_mph: 0 } as never);
+    show(<LiveDrivingView vehicle={truck} state={state({ trailer_state: "present" })} />);
+    expect(await screen.findByText("Trailer")).toBeTruthy();
+    expect(screen.queryByText("Average speed")).toBeNull();
+  });
   it("says it is waiting when a drive has nothing to show yet", () => {
     vi.spyOn(backend, "liveDrive").mockResolvedValue(null);
     show(<LiveDrivingView vehicle={truck} state={state({ latitude: 0, longitude: 0 })} />);

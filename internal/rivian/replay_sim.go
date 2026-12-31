@@ -505,7 +505,7 @@ func (f *ReplayFeed) withSim(ctx context.Context, from, to time.Time, in []State
 				if at.Before(from) || !at.Before(to) || at.Before(r.Start) || !at.Before(r.End) {
 					continue
 				}
-				st := f.timeline.place(fr.toState(), replaySegment{shift: p.shift, loop: p.loop})
+				st := f.timeline.place(seg.stateAt(n-1), replaySegment{shift: p.shift, loop: p.loop})
 				if st.OdometerKm > 0 {
 					st.OdometerKm += off
 				}

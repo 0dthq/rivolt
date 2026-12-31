@@ -687,7 +687,7 @@ func (c *SampleCorpus) Frames(_ context.Context, from, to time.Time) ([]State, e
 			if !fr.At.Before(to) {
 				break
 			}
-			out = append(out, fr.toState())
+			out = append(out, s.stateAt(k))
 		}
 	}
 	return out, nil
@@ -704,7 +704,7 @@ func (c *SampleCorpus) LastAtOrBefore(_ context.Context, t time.Time) (*State, e
 	if n := s.frames(); k >= n {
 		k = n - 1
 	}
-	st := s.frameAt(k).toState()
+	st := s.stateAt(k)
 	return &st, nil
 }
 
