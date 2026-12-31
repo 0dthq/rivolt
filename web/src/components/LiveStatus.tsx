@@ -35,7 +35,7 @@ export function lights(s: VehicleState, model: string, busy = false): Light[] {
   const alarm = formatAlarm(s.alarm_sound_status);
   out.push(!!alarm && alarm !== "—" && { k: "Alarm", word: alarm, tone: isOn(s.alarm_sound_status) ? "look" : "off" });
   const pre = formatPrecondition(s.cabin_preconditioning_status);
-  out.push(!!pre && pre !== "—" && { k: "Preconditioning", word: pre, tone: pre === "Active" ? "ok" : "off" });
+  out.push(!!pre && pre !== "—" && { k: "Preconditioning", word: pre.charAt(0).toUpperCase() + pre.slice(1), tone: pre === "on" || pre === "ready" ? "ok" : "off" });
   const temp = s.pet_mode_temperature_status && formatTitle(s.pet_mode_temperature_status);
   out.push(isOn(s.pet_mode_status) && { k: "Pet Comfort", word: temp ? `On, ${temp.toLowerCase()}` : "On", tone: "ok" });
   out.push(isOn(s.cabin_hold_status) && { k: "Cabin hold", word: "On", tone: "ok" });

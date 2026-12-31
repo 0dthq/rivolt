@@ -110,6 +110,8 @@ export function TireGauges({ state }: { state: VehicleState }) {
   const wheels = tireWheels(state);
   if (!wheels) return null;
   const status = { fl: state.tire_pressure_status_fl, fr: state.tire_pressure_status_fr, rl: state.tire_pressure_status_rl, rr: state.tire_pressure_status_rr };
+  // With no status from any tire there is no ring to draw, so no room is held for one.
+  const ringed = wheels.some((w) => tireState(w, status[w.pos]));
   return (
     <div data-testid="live-tires" className="text-center [&>section]:h-full">
       <Card title="Tire pressure">
@@ -126,7 +128,7 @@ export function TireGauges({ state }: { state: VehicleState }) {
                     {() => value}
                   </ArcGauge>
                 ) : (
-                  <div className="flex h-[79px] items-center">{value}</div>
+                  <div className={ringed ? "flex h-[79px] items-center" : undefined}>{value}</div>
                 )}
                 <p className="text-[11px] text-neutral-400">
                   {w.label}

@@ -209,6 +209,17 @@ describe("the Live page while parked", () => {
     expect(document.body.textContent).not.toContain("Remote charging");
   });
 
+  it("writes preconditioning like the other lights and lights it while it runs", () => {
+    show({ closures_unreported: [], cabin_preconditioning_status: "not_preconditioning" } as Partial<VehicleState>);
+    expect(screen.getByTestId("live-lights").textContent).toContain("PreconditioningOff");
+    cleanup();
+    show({ closures_unreported: [], cabin_preconditioning_status: "preconditioning" } as Partial<VehicleState>);
+    expect(screen.getByText("On").closest("li")!.innerHTML).toContain("emerald");
+  });
+  it("holds no room for rings when no tire sent a status", () => {
+    show({ tire_pressure_fl_bar: 2.9, tire_pressure_fr_bar: 2.9 } as Partial<VehicleState>);
+    expect(screen.getByTestId("live-tires").innerHTML).not.toContain("h-[79px]");
+  });
   it("says the truck's own word for a flagged tire", () => {
     show({ tire_pressure_status_rr: "warning_puncture", tire_pressure_fl_bar: 2.9, tire_pressure_rr_bar: 2.9 } as Partial<VehicleState>);
     expect(screen.getByTestId("live-tire-rr").textContent).toBe("42psiRear right · Puncture");
