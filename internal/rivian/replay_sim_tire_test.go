@@ -50,3 +50,15 @@ func TestSimTireRefusesWhatNoTruckSays(t *testing.T) {
 		}
 	}
 }
+
+// Every word the control takes is one the alert understands: each low word reads as low, and "OK" as a fine tire, which is what ends it.
+func TestSimTireWordsAreOnesTheAlertReads(t *testing.T) {
+	for _, w := range TireLowWords() {
+		if !TireStatusLow(w) {
+			t.Errorf("%q does not read as low", w)
+		}
+	}
+	if !TireStatusNotLow("OK") {
+		t.Error(`"OK" does not read as a fine tire, so the control could not end a warning`)
+	}
+}
