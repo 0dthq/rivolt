@@ -49,6 +49,14 @@ final class AdSourceTests: XCTestCase {
         XCTAssertEqual(AdStub.sent, [])
     }
 
+    /// The server refuses writes until the Terms are accepted, and nothing is sent about a person before that.
+    func testWaitsForTheTerms() async {
+        var unaccepted = me(wanted: true)
+        unaccepted.terms = .init(current: "2026-12-30", accepted: nil, isRequired: true)
+        await AdSource.send(unaccepted, client: client(), token: { XCTFail("read Apple's token"); return "t" })
+        XCTAssertEqual(AdStub.sent, [])
+    }
+
     func testFailuresStayInside() async {
         struct NoAds: Error {}
         let c = client()

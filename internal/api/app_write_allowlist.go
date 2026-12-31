@@ -52,10 +52,13 @@ var appWrites = map[string]bool{
 	"POST /api/push/apns/activity/test":       true,
 	"POST /api/milestones/dismiss":            true, // hide a milestone card
 	"POST /api/notices/dismiss":               true, // hide the Pro launch notice banner (idempotent; the notice stays in Settings)
-	"POST /api/billing/apple/transaction":     true, // the app reports its StoreKit purchase (internal/applebill); the transaction is verified and must carry the account's token
-	"PATCH /api/settings/charging":            true, // the home rate, merged field by field (settings_charging.go)
-	"PATCH /api/settings/units":               true, // mi/km and °C/°F, one setting for web and app (settings_units.go)
-	"PUT /api/settings/primary-vehicle":       true, // which vehicle a free account shows (Pro 19): a free setting, 404 if not the account's own; nothing is deleted or hidden
+	// Apple's ad token for an account just made in the app (ad_source.go): acts once, only within a day of sign-up, only on the
+	// token's own account. What a leaked app token could do in that day: record a wrong ad source for it.
+	"POST /api/app/ad-source":             true,
+	"POST /api/billing/apple/transaction": true, // the app reports its StoreKit purchase (internal/applebill); the transaction is verified and must carry the account's token
+	"PATCH /api/settings/charging":        true, // the home rate, merged field by field (settings_charging.go)
+	"PATCH /api/settings/units":           true, // mi/km and °C/°F, one setting for web and app (settings_units.go)
+	"PUT /api/settings/primary-vehicle":   true, // which vehicle a free account shows (Pro 19): a free setting, 404 if not the account's own; nothing is deleted or hidden
 	// The rest of Settings → Charging and the planner defaults on the iPhone (owner go, Oct 26). Each replaces one setting of the
 	// account's own and nothing else: no stored charge, price or statement is rewritten (a price book only prices future sessions
 	// and the planner's estimates), a leaked token can at worst set wrong numbers that the next write undoes, and each write is
