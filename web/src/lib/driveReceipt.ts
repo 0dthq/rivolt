@@ -9,7 +9,7 @@ import { hmin, type ReceiptModel } from "./tripReceipt";
 // server's trimmed route only, so no address or coordinate can reach the painter. Town or county names only with Places on; the time of day
 // only in Full details.
 
-export const DRIVE_RECEIPT_FOOTER = ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."];
+export const DRIVE_RECEIPT_FOOTER = ["Recorded with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."];
 
 /** The file name carries the kind and the day, never a place or the time. */
 export const driveReceiptFile = (startedAt: string): string => {

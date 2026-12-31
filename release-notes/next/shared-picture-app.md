@@ -1,0 +1,1 @@
+- Shared receipts and the whole-trip picture now say rivolt.dev/app at the bottom, where the iPhone app is.
