@@ -91,6 +91,8 @@ export function fmtDay(iso: string): string {
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const drivesText = (n: number) => plural(n, "drive", "drives");
 export const chargesText = (n: number) => plural(n, "charge", "charges");
+// "12 drives and 4 charges", without the one there is none of.
+export const addedText = (drives: number, charges: number) => [drives ? drivesText(drives) : "", charges ? chargesText(charges) : ""].filter(Boolean).join(" and ");
 
 export function addedSummary(drives: number, charges: number): string {
   return `Added ${drivesText(drives)}, ${chargesText(charges)}.`;

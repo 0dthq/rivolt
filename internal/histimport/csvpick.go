@@ -3,6 +3,8 @@ package histimport
 import (
 	"slices"
 	"sort"
+	"strings"
+	"time"
 )
 
 // A CSV of the user's own: they say which column is which, so there are no aliases to match. The fields and their dimensions are TezLab's.
@@ -60,6 +62,38 @@ func CSVFormat(kind string, pick map[string]int) (Format, bool) {
 	}
 	base.Source, base.Pick = "csv_import", pick
 	return base, true
+}
+
+// Sample reads the first rows of a file for the picker: each column's first filled value, and whether any value is a time. Without one a
+// file is neither drives nor charges. It consumes rows.
+func Sample(t Table, columns int) (examples []string, hasTimes bool) {
+	examples = make([]string, columns)
+	for range 50 {
+		row, err := t.Next()
+		if err != nil {
+			break
+		}
+		for i, cell := range row {
+			if !hasTimes {
+				_, _, err := parseTime(cell, time.UTC)
+				hasTimes = err == nil
+			}
+			if i < columns && examples[i] == "" {
+				examples[i] = truncate(strings.TrimSpace(cell), 60)
+			}
+		}
+	}
+	return examples, hasTimes
+}
+
+// truncate cuts at a rune boundary; the copy lets the row's own memory go.
+func truncate(s string, n int) string {
+	for i := range s {
+		if i >= n {
+			return strings.Clone(s[:i])
+		}
+	}
+	return strings.Clone(s)
 }
 
 // resolvePicked matches fields to the user's columns. A required field with no column, or one the file does not have, refuses the file.

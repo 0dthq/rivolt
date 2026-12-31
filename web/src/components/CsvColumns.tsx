@@ -1,5 +1,5 @@
 // The column picker for a CSV of the user's own: one select per field, started on the server's suggestion.
-export type CsvAsk = { columns: string[]; fields: { name: string; required: boolean }[]; suggested: Record<string, number> };
+export type CsvAsk = { columns: string[]; examples?: string[]; fields: { name: string; required: boolean }[]; suggested: Record<string, number> };
 
 const LABELS: Record<string, string> = {
   start: "Start time",
@@ -22,17 +22,29 @@ const LABELS: Record<string, string> = {
   vehicle: "Vehicle",
 };
 
+// A time reads as "Mar 2, 8:14 AM": one with a zone in the chosen zone, one without as written. Anything else is shown as it is.
+function example(v: string, tz: string): string {
+  const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d(?:\.\d+)?)?)\s*(Z|[+-]\d\d:?\d\d)?$/.exec(v);
+  if (!m) return v;
+  const d = new Date(`${m[1]}T${m[2]}${m[3] ?? "Z"}`);
+  try {
+    return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: m[3] ? tz : "UTC" });
+  } catch {
+    return v;
+  }
+}
+
 export function csvReady(ask: CsvAsk | null, picks: Record<string, string>): boolean {
   return !ask || ask.fields.every((f) => !f.required || !!picks[f.name]);
 }
 
-export function CsvColumns({ ask, picks, onPick, className }: { ask: CsvAsk; picks: Record<string, string>; onPick: (p: Record<string, string>) => void; className: string }) {
+export function CsvColumns({ ask, picks, tz, onPick, className }: { ask: CsvAsk; picks: Record<string, string>; tz: string; onPick: (p: Record<string, string>) => void; className: string }) {
   // A charge has one position, which the server names as a start.
   const charges = !ask.fields.some((f) => f.name === "distance");
   const label = (n: string) => (charges && n === "start_lat" ? "Latitude" : charges && n === "start_lon" ? "Longitude" : (LABELS[n] ?? n));
   return (
     <fieldset className="grid gap-2 sm:grid-cols-2" data-csv-columns>
-      <legend className="mb-2 text-neutral-300">Say which column is which. Leave out what your file does not have.</legend>
+      <legend className="mb-2 text-neutral-300">Say which column is which. Skip what your file doesn’t have.</legend>
       {ask.fields.map((f) => (
         <label key={f.name} className="flex flex-col gap-1">
           <span className="text-xs text-neutral-400">{label(f.name)}{f.required ? " (needed)" : ""}</span>
@@ -41,6 +53,7 @@ export function CsvColumns({ ask, picks, onPick, className }: { ask: CsvAsk; pic
             {/* By number: two columns may share a name. */}
             {ask.columns.map((c, i) => <option key={i} value={String(i)}>{c || `Column ${i + 1}`}</option>)}
           </select>
+          {picks[f.name] && <span className="truncate text-xs text-neutral-500">{ask.examples?.[Number(picks[f.name])] ? `e.g. ${example(ask.examples[Number(picks[f.name])], tz)}` : "Empty in the first rows"}</span>}
         </label>
       ))}
     </fieldset>

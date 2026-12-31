@@ -14,6 +14,8 @@ const csvSource = "csv"
 
 const csvMaxHeader = 200
 
+const nothingFits = "We couldn't find drives or charges in this file."
+
 // readCSVChoices takes the kind and the column picks. With no picks yet it answers with the file's header for the picker and returns false.
 func readCSVChoices(w http.ResponseWriter, req *importRequest, fields map[string]string) bool {
 	if len(req.files) != 1 || req.files[0].ext() != "csv" {
@@ -42,9 +44,14 @@ func readCSVChoices(w http.ResponseWriter, req *importRequest, fields map[string
 		if len(header) > csvMaxHeader {
 			header = header[:csvMaxHeader]
 		}
+		examples, hasTimes := histimport.Sample(t, len(header))
+		if !hasTimes {
+			importError(w, http.StatusUnprocessableEntity, "bad_file", nothingFits)
+			return false
+		}
 		list, suggested, _ := histimport.CSVChoices(kind, header)
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Say which column is which.", "code": "need_columns",
-			"columns": header, "fields": list, "suggested": suggested})
+			"columns": header, "examples": examples, "fields": list, "suggested": suggested})
 		return false
 	}
 	fm, _ := histimport.CSVFormat(kind, pick)

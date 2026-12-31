@@ -7,6 +7,7 @@ import {
   limitError,
   importSourceLabel,
   browserTZ,
+  addedText,
   chargesText,
   drivesText,
   fmtDay,
@@ -247,7 +248,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 }}
               />
               <button type="button" className={btn} onClick={() => inputRef.current?.click()}>
-                {files.length === 0 ? "Choose files" : "Choose different files"}
+                {source.maxFiles === 1 ? (files.length === 0 ? "Choose file" : "Choose another file") : files.length === 0 ? "Choose files" : "Choose different files"}
               </button>
               <span className="ml-2 text-xs text-neutral-500">{source.files}</span>
               {files.length > 0 && <ul className="mt-2 space-y-0.5 text-neutral-300">{files.map((f) => <li key={f.name} className="truncate">{f.name}</li>)}</ul>}
@@ -264,7 +265,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 ))}
               </fieldset>
             )}
-            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} onPick={setPicks} className={field} />}
+            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} tz={tz} onPick={setPicks} className={field} />}
             {electrafi && picked && !carPack && packField}
             {electrafi && picked && carPack && (
               <details>
@@ -279,7 +280,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 <label htmlFor="import-unit" className="text-neutral-300">Distances in</label>
                 <select id="import-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className={field}>
                   <option value="">Choose</option>
-                  <option value="km">Kilometres</option>
+                  <option value="km">Kilometers</option>
                   <option value="mi">Miles</option>
                 </select>
               </div>
@@ -343,7 +344,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
             <p className="text-neutral-200">
               {previewEmpty(preview)
                 ? "Nothing new in this file."
-                : `${drivesText(preview.new_drives)} and ${chargesText(preview.new_charges)} will be added, from ${fmtDay(preview.first)} to ${fmtDay(preview.last)}.`}
+                : `${addedText(preview.new_drives, preview.new_charges)} will be added, from ${fmtDay(preview.first)} to ${fmtDay(preview.last)}.`}
             </p>
             {Object.entries(preview.skipped).filter(([, n]) => n > 0).length > 0 && (
               <ul className="text-neutral-400">
@@ -358,8 +359,8 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
               </ul>
             )}
             <p className="text-xs text-neutral-500">
-              Times in your file are read as {zoneName(preview.assumptions.tz)}.{unitsText(preview.assumptions)}{" "}
-              <button
+              {preview.assumptions.tz && `Times in your file are read as ${zoneName(preview.assumptions.tz)}.`}{unitsText(preview.assumptions)}{" "}
+              {preview.assumptions.tz && <button
                 type="button"
                 className="underline underline-offset-2"
                 onClick={() => {
@@ -368,7 +369,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 }}
               >
                 Wrong time zone?
-              </button>
+              </button>}
             </p>
             {preview.warnings.map((w) => (warningText(w) ? <p key={w} className="text-amber-300">{warningText(w)}</p> : null))}
             {preview.sample.length > 0 && preview.new_drives + preview.new_charges > preview.sample.length && (
@@ -422,7 +423,7 @@ function zoneName(tz: string): string {
 
 function unitsText(a: { distance_unit?: string; energy_unit?: string }): string {
   const units = [
-    a.distance_unit ? `distances in ${a.distance_unit === "mi" ? "miles" : a.distance_unit === "km" ? "kilometres" : a.distance_unit}` : "",
+    a.distance_unit ? `distances in ${a.distance_unit === "mi" ? "miles" : a.distance_unit === "km" ? "kilometers" : a.distance_unit}` : "",
     a.energy_unit ? `energy in ${a.energy_unit.toLowerCase() === "kwh" ? "kWh" : a.energy_unit}` : "",
   ].filter(Boolean);
   return units.length ? ` We read ${units.join(" and ")}.` : "";

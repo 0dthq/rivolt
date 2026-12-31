@@ -27,6 +27,10 @@ func TestHistoryImportOwnCSV(t *testing.T) {
 	if pv.Code != 200 || p["new_drives"] != 2.0 {
 		t.Fatalf("preview %d %s", pv.Code, pv.Body)
 	}
+	// These times carry their zone, so the preview names none.
+	if tz := p["assumptions"].(map[string]any)["tz"]; tz != "" {
+		t.Errorf("tz = %v for times with an offset", tz)
+	}
 	form["sha256"] = p["sha256"].(string)
 
 	other := map[string]string{}

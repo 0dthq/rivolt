@@ -411,6 +411,7 @@ func mergeReport(dst *histimport.Report, r histimport.Report) {
 	dst.Accepted += r.Accepted
 	dst.BadRows += r.BadRows
 	dst.Ambiguous += r.Ambiguous
+	dst.LocalTimes = dst.LocalTimes || r.LocalTimes
 	dst.DroppedCoords += r.DroppedCoords
 	for k, v := range r.Skipped {
 		dst.Skipped[k] += v
@@ -851,7 +852,11 @@ func (a *historyImportAPI) preview(w http.ResponseWriter, r *http.Request) {
 	resp["rows"] = p.report.Rows
 	resp["new_drives"], resp["new_charges"] = len(pl.drives), len(pl.charges)
 	resp["skipped"] = pl.skipped
-	resp["assumptions"] = map[string]any{"soc_scale": p.report.SoCScale, "distance_unit": p.report.DistanceUnit, "energy_unit": p.report.EnergyUnit, "tz": req.tz}
+	tz := req.tz
+	if !p.report.LocalTimes {
+		tz = "" // every time said its own zone: the user's choice changed nothing
+	}
+	resp["assumptions"] = map[string]any{"soc_scale": p.report.SoCScale, "distance_unit": p.report.DistanceUnit, "energy_unit": p.report.EnergyUnit, "tz": tz}
 	resp["vehicles"] = p.report.Vehicles
 	resp["warnings"] = warnings
 	resp["sample"] = pl.sample()

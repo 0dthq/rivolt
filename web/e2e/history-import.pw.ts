@@ -334,8 +334,8 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   await page.route("**/api/import/preview", (r) => {
     const body = r.request().postData() ?? "";
     bodies.push(body);
-    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv" } });
-    return r.fulfill({ status: 422, json: { code: "need_columns", error: "Say which column is which.", columns: ["Left", "Arrived", "How far (km)"], fields: [{ name: "start", required: true }, { name: "end", required: true }, { name: "distance", required: true }], suggested: {} } });
+    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv", new_charges: 0, assumptions: { tz: "" } } });
+    return r.fulfill({ status: 422, json: { code: "need_columns", error: "Say which column is which.", columns: ["Left", "Arrived", "How far (km)"], examples: ["2026-03-02T08:14:00", "2026-03-02T08:40:00", "22.8"], fields: [{ name: "start", required: true }, { name: "end", required: true }, { name: "distance", required: true }], suggested: {} } });
   });
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
@@ -348,12 +348,17 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   await card.getByLabel("Start time (needed)").selectOption({ label: "Left" });
   await card.getByLabel("End time (needed)").selectOption({ label: "Arrived" });
   await card.getByLabel("Distance (needed)").selectOption({ label: "How far (km)" });
+  await expect(card.getByText("e.g. Mar 2, 8:14 AM")).toBeVisible();
+  await expect(card.getByText("e.g. 22.8")).toBeVisible();
+  await expect(card.getByText("Skip what your file doesn’t have.")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Choose another file" })).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, "import-columns-390.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
   const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(ax.violations.map((v) => v.id)).toEqual([]);
   await check.click();
-  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+  await expect(card.getByText("12 drives will be added")).toBeVisible();
+  await expect(card.getByText("Times in your file are read as")).toHaveCount(0);
   expect(bodies[1]).toContain('{"start":0,"end":1,"distance":2}');
   await ctx.close();
 });
@@ -374,7 +379,7 @@ test("own CSV file · the file cannot change while a check runs", async ({ page 
   const input = card.locator('input[type="file"]');
   await input.setInputFiles({ name: "first.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
   await card.getByRole("button", { name: "Check file" }).click();
-  for (const name of ["Choose different files", "Back"]) await expect(card.getByRole("button", { name })).toBeDisabled();
+  for (const name of ["Choose another file", "Back"]) await expect(card.getByRole("button", { name })).toBeDisabled();
   const dropped = await page.evaluateHandle(() => {
     const dt = new DataTransfer();
     dt.items.add(new File(["a\n"], "second.csv", { type: "text/csv" }));

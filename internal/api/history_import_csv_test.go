@@ -67,3 +67,13 @@ func TestOwnCSVOffersNoCostAndAsksWhichVehicle(t *testing.T) {
 		t.Fatalf("%+v", fail)
 	}
 }
+
+// The column step shows the file's first filled value under each choice, so a wrong column is noticed.
+func TestOwnCSVGivesAnExamplePerColumn(t *testing.T) {
+	file := []importFile{{name: "a.csv", data: []byte("Left,Note,Miles\n2026-04-13T16:02:09Z,,22.8\n2026-04-14T16:02:09Z,home,9\n")}}
+	w := httptest.NewRecorder()
+	readCSVChoices(w, &importRequest{files: file, sha: "x"}, map[string]string{"kind": "drives"})
+	if !strings.Contains(w.Body.String(), `"examples":["2026-04-13T16:02:09Z","home","22.8"]`) {
+		t.Fatal(w.Body.String())
+	}
+}
