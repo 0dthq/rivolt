@@ -1,5 +1,5 @@
 import { drivesAllQuery } from "../lib/activityLists";
-import { legWays } from "../lib/driveReceipt";
+import { inLanesOf, legLanes } from "../lib/outings";
 import { loopSplit } from "../map/loopSplit";
 import { decodePolyline } from "../lib/polyline";
 import { pickAnchor } from "../lib/driveAnchor";
@@ -391,16 +391,34 @@ export default function DriveDetailPage() {
   }, [legs, mapTrackSamples, viewWindow]);
 
   // A merged round trip's legs, there or back: the map draws the two ways as lanes with arrows. Undefined when that can't be told.
-  const ways = useMemo(() => {
+  const lanes = useMemo(() => {
     if (!drive || !legs) return undefined;
-    const w = legWays(drive, legs);
-    return w.length > 1 ? w : undefined;
+    const l = legLanes(drive, legs);
+    return l.length > 1 ? l : undefined;
   }, [drive, legs]);
-  const mapLegPoints = useMemo(() => {
-    if (!ways) return mapPoints;
+  // Where each outing that is one leg by itself turned back, judged on the whole leg so a zoomed timeline keeps each stretch's way.
+  const legTurns = useMemo(
+    () =>
+      lanes?.map(({ loop }, i) => {
+        if (!loop) return null;
+        const [from, to] = [new Date(legs![i].StartedAt).getTime(), new Date(legs![i].EndedAt).getTime()];
+        const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() >= from && new Date(p.At).getTime() <= to))).map((p) => ({ lat: p.Lat, lon: p.Lon, at: p.At }));
+        const turn = loopSplit(track)?.turn;
+        return turn == null ? null : Math.floor(new Date(track[turn].at).getTime() / 1000);
+      }),
+    [lanes, legs, driveSamples],
+  );
+  const laned = useMemo(() => {
+    if (!lanes) return undefined;
     const ends = legs!.map((l) => Math.floor(new Date(l.EndedAt).getTime() / 1000));
-    return mapPoints.map((p) => ({ ...p, leg: Math.max(0, ends.findIndex((e) => p.t <= e)) }));
-  }, [mapPoints, ways, legs]);
+    const byLeg = mapPoints.map((p) => ({ ...p, leg: Math.max(0, ends.findIndex((e) => p.t <= e)) }));
+    return inLanesOf<(typeof byLeg)[number]>(byLeg, lanes, (own, i) => {
+      const at = legTurns?.[i];
+      return at == null ? null : own.filter((p) => p.t <= at).length - 1;
+    });
+  }, [mapPoints, lanes, legs, legTurns]);
+  const ways = laned?.ways;
+  const mapLegPoints: ((typeof mapPoints)[number] & { leg?: number })[] = laned?.points ?? mapPoints;
 
   // The pack's size as this drive's own figures imply it (energy used over the share of the battery it took), so the map's efficiency colours
   // agree with the drive's headline mi/kWh. Absent when the drive used under 5 points of battery (too coarse to say).
@@ -446,8 +464,10 @@ export default function DriveDetailPage() {
     const turn = typeof turnAt === "number" ? mapLegPoints.filter((p) => p.t <= turnAt).length - 1 : turnAt;
     return inLegs<(typeof mapLegPoints)[number] & { leg?: number }>(mapLegPoints, turn);
   }, [mapLegPoints, loop]);
-  const storedWays = useMemo(() => ways ?? loopWays(storedLoop?.turn), [ways, storedLoop]);
-  const storedPoints = useMemo(() => inLegs(storedRoutePoints, storedLoop?.turn), [storedRoutePoints, storedLoop]);
+  // The stored route's own lanes (it is shown when there are no samples, so its turns come from the route itself).
+  const storedLaned = useMemo(() => (lanes ? inLanesOf<(typeof storedRoutePoints)[number]>(storedRoutePoints, lanes, (own) => loopSplit(own)?.turn ?? null) : undefined), [storedRoutePoints, lanes]);
+  const storedWays = useMemo(() => storedLaned?.ways ?? loopWays(storedLoop?.turn), [storedLaned, storedLoop]);
+  const storedPoints = useMemo(() => storedLaned?.points ?? inLegs(storedRoutePoints, storedLoop?.turn), [storedRoutePoints, storedLaned, storedLoop]);
 
   // GNSS staleness for the map badge (seconds), or null to suppress it.
   // The modem sometimes replays a cached fix, so At runs ahead of
