@@ -128,7 +128,6 @@ struct ChartsSection: View {
         return ChartMath.limitSegment(model.points?.charges ?? [], from: r.since, to: r.until, now: now, live: limit)
     }
 
-    /// "Oct 1", the day charts' day labels in the reader's language (the web's `dayName`).
     /// A date near an end of the plot starts or ends at its tick, so it does not run past the plot into the card's border; the others, and
     /// every date of a week, sit under their day.
     static func axisAnchor(_ day: Date?, of all: [Date]) -> UnitPoint {
@@ -136,6 +135,7 @@ struct ChartsSection: View {
         return i < 2 ? .topLeading : i >= all.count - 3 ? .topTrailing : .top
     }
 
+    /// "Oct 1", the day charts' day labels in the reader's language (the web's `dayName`).
     static func dayLabel(_ day: Date, calendar: Calendar) -> String { SocDaily.dayLabel(day, calendar: calendar) }
 }
 

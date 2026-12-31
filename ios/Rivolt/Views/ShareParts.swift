@@ -50,12 +50,12 @@ struct ShareParts: Codable, Equatable {
         return "\(has.dropLast().joined(separator: ", ")) and \(last)"
     }
 
-    /// Why a part that is on is not on the image; nil when nothing is missing ("map", "places", "places and map").
     /// The sentence under a receipt once its map is drawn: a map that carries names says so (the web's words).
     static func mapSays(_ says: String, named: Bool) -> String {
         named ? says.replacingOccurrences(of: " The map leaves out", with: " The map names states or larger cities. It leaves out") : says
     }
 
+    /// Why a part that is on is not on the image; nil when nothing is missing ("map", "places", "places and map").
     static func missingSays(_ missing: String, failed: Bool, what: String = "trip") -> String? {
         guard !missing.isEmpty else { return nil }
         let them = missing == "map" ? "it" : "them"

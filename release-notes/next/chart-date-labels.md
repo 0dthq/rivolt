@@ -1,1 +1,1 @@
-- On the iPhone, two dates under a chart no longer print over each other (Truck's sleep chart and Now's daily charts).
+- iPhone: two dates under a chart no longer print over each other (Truck's sleep chart and Now's daily charts).

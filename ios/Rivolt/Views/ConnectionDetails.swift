@@ -94,6 +94,11 @@ enum ConnectionDetails {
     }
 
     /// "30 s", "3 min", "45 min".
+    /// A drive's limits have no offline age: it is lost by `LostContact` alone.
+    static func offlineAfter(_ limit: TimeInterval) -> String {
+        limit.isFinite ? span(limit) : "\(span(LostContact.seconds)) with no new position"
+    }
+
     static func span(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
         return s < 60 || s % 60 != 0 ? "\(s) s" : "\(s / 60) min"
@@ -175,7 +180,7 @@ struct ConnectionDetailsContent: View {
                 }
                 row("Shown as", ConnectionDetails.presenceText(summary.presence(holding: held)))
                 row("Stale after", ConnectionDetails.span(limits.stale))
-                row("Offline after", ConnectionDetails.span(limits.offline))
+                row("Offline after", ConnectionDetails.offlineAfter(limits.offline))
                 if held {
                     Text("Offline is held back until the server has been asked again.").themeText(.subline)
                         .fixedSize(horizontal: false, vertical: true)
