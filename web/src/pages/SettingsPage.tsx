@@ -941,7 +941,6 @@ function ChargingNetworksPanel() {
       );
       setRows(saved);
       qc.invalidateQueries({ queryKey: ["charging-networks"] });
-      qc.invalidateQueries({ queryKey: ["rate-preview"] });
     },
   });
   // The networks to ask about, until answered.

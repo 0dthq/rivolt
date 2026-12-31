@@ -250,6 +250,13 @@ test("Settings: a changed network price asks about earlier sessions, updates the
   await older.check();
   await expect(ask).toContainText("Their total: $160.00 now, $183.00 after.");
   await older.uncheck();
+  // Changed meanwhile and then kept: the alert goes with the question.
+  server.stale = true;
+  await ask.getByRole("button", { name: "Update them" }).click();
+  await expect(box.getByRole("alert")).toBeVisible();
+  await ask.getByRole("button", { name: "Keep as they are" }).click();
+  await expect(box.getByRole("alert")).toHaveCount(0);
+  await box.getByRole("button", { name: "Update 6 earlier sessions" }).click();
   // Changed meanwhile: said, and nothing shown as done.
   server.stale = true;
   await ask.getByRole("button", { name: "Update them" }).click();
@@ -257,9 +264,10 @@ test("Settings: a changed network price asks about earlier sessions, updates the
   await ask.getByRole("button", { name: "Update them" }).click();
   await expect(box.getByRole("status")).toHaveText("6 sessions updated");
   await box.getByRole("button", { name: "Undo" }).click();
-  await expect(box).toContainText("Put back as they were. 1 session you've changed since was left as it is.");
+  await expect(box).toContainText("Put back as they were. 1 session changed since was left as it is.");
   await expect(box.getByRole("button", { name: "Update 6 earlier sessions" })).toBeVisible();
   expect(server.posts).toEqual([
+    { network_slug: "ea", token: "t-0.55", include_earlier: false },
     { network_slug: "ea", token: "t-0.55", include_earlier: false },
     { network_slug: "ea", token: "t-0.55", include_earlier: false },
     { batch: "b1" },
@@ -268,7 +276,7 @@ test("Settings: a changed network price asks about earlier sessions, updates the
   await box.getByRole("button", { name: "Update 6 earlier sessions" }).click();
   await ask.getByRole("button", { name: "Keep as they are" }).click();
   await expect(box.getByRole("group")).toHaveCount(0);
-  expect(server.posts).toHaveLength(3);
+  expect(server.posts).toHaveLength(4);
   expect((await new AxeBuilder({ page }).include("#networks").analyze()).violations).toEqual([]);
   await ctx.close();
 });

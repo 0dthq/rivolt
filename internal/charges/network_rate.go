@@ -161,7 +161,7 @@ func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency st
 		UPDATE charges
 		SET network_evidence = COALESCE(network_evidence, '{}'::jsonb) || jsonb_build_object('rate', jsonb_build_object(
 		        'batch', $5::text, 'to', $3::numeric, 'price', price_per_kwh, 'cost', cost, 'currency', currency, 'source', cost_source,
-		        'network', network, 'month', estimate_month, 'url', estimate_url, 'legacy_cost', legacy_cost,
+		        'network', network, 'state', network_state, 'month', estimate_month, 'url', estimate_url, 'legacy_cost', legacy_cost,
 		        'legacy_price', legacy_price_per_kwh, 'own', own_charger_set_network)),
 		    price_per_kwh = $3::numeric,
 		    cost = round($3::numeric * energy_added_kwh::numeric, 4),
@@ -182,8 +182,8 @@ func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency st
 	return batch, priced, tx.Commit()
 }
 
-// UndoNetworkRate puts back what the sessions of one ApplyNetworkRate held. A session the person has since priced, or
-// Rivian has billed, is left as it is and counted. Both counts are 0 for a batch that is unknown or already undone.
+// UndoNetworkRate puts back what the sessions of one ApplyNetworkRate held. A session the person has since priced or
+// confirmed, or Rivian has billed, is left as it is and counted. Both counts are 0 for a batch that is unknown or already undone.
 func (s *Store) UndoNetworkRate(ctx context.Context, batch string) (undone, left int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -206,6 +206,7 @@ func (s *Store) UndoNetworkRate(ctx context.Context, batch string) (undone, left
 		    updated_at = NOW()
 		WHERE user_id = $1 AND network_evidence->'rate'->>'batch' = $2
 		  AND cost_source = 'network_estimate'
+		  AND network_state IS NOT DISTINCT FROM network_evidence->'rate'->>'state'
 		  AND receipt_txn_id IS NULL
 		  AND ABS(price_per_kwh - (network_evidence->'rate'->>'to')::numeric) < 0.000001`, s.userID, batch)
 	if err != nil {

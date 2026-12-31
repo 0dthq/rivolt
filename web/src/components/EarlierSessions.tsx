@@ -22,12 +22,13 @@ function question(p: RatePreview): string {
 
 export function EarlierSessions({ slug, price, asked, onClose }: { slug: string; price: number; asked: boolean; onClose: () => void }) {
   const qc = useQueryClient();
-  const preview = useQuery({ queryKey: ["rate-preview", slug, price], queryFn: () => backend.previewNetworkRate(slug) });
-  const reread = () => Promise.all([["ledger"], ["charges"], ["drives"], ["rate-preview"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+  // Read again only for this network: each read counts against the server's limit.
+  const preview = useQuery({ queryKey: ["rate-preview", slug, price], queryFn: () => backend.previewNetworkRate(slug), refetchOnMount: "always" });
+  const reread = () => Promise.all([["ledger"], ["charges"], ["drives"], ["rate-preview", slug]].map((queryKey) => qc.invalidateQueries({ queryKey })));
   const [opened, setOpened] = useState(false);
   const [earlier, setEarlier] = useState(false);
   const [done, setDone] = useState<{ batch: string; priced: number } | null>(null);
-  const [undone, setUndone] = useState<{ left: number } | null>(null);
+  const [undone, setUndone] = useState<{ undone: number; left: number } | null>(null);
   const close = () => {
     setOpened(false);
     setEarlier(false);
@@ -47,7 +48,7 @@ export function EarlierSessions({ slug, price, asked, onClose }: { slug: string;
     onSuccess: async (r) => {
       await reread();
       setDone(null);
-      setUndone({ left: r.left });
+      setUndone(r);
     },
   });
   const p = preview.data;
@@ -88,7 +89,17 @@ export function EarlierSessions({ slug, price, asked, onClose }: { slug: string;
             <button type="button" disabled={apply.isPending || (main === 0 && !earlier)} onClick={() => apply.mutate(p)} className={green}>
               {apply.isPending ? "Updating…" : "Update them"}
             </button>
-            <button type="button" disabled={apply.isPending} onClick={close} className={quiet}>Keep as they are</button>
+            <button
+              type="button"
+              disabled={apply.isPending}
+              onClick={() => {
+                apply.reset();
+                close();
+              }}
+              className={quiet}
+            >
+              Keep as they are
+            </button>
           </div>
         </div>
       ) : (
@@ -108,7 +119,8 @@ export function EarlierSessions({ slug, price, asked, onClose }: { slug: string;
       )}
       {undone && !done && (
         <p role="status" className="mt-1 text-neutral-400">
-          Put back as they were.{undone.left > 0 && ` ${sessions(undone.left)} you've changed since ${undone.left === 1 ? "was" : "were"} left as ${undone.left === 1 ? "it is" : "they are"}.`}
+          {undone.undone > 0 ? "Put back as they were." : "Nothing was put back."}
+          {undone.left > 0 && ` ${sessions(undone.left)} changed since ${undone.left === 1 ? "was" : "were"} left as ${undone.left === 1 ? "it is" : "they are"}.`}
         </p>
       )}
       {failed && <p role="alert" className="mt-1 text-rose-300">{failed}</p>}

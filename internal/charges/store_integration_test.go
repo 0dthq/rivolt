@@ -1302,6 +1302,7 @@ func TestApplyNetworkRate(t *testing.T) {
 		{ext: "est-evgo", source: "observed_estimate", network: "EVgo", cost: 31.8, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "est-tesla", source: "observed_estimate", network: "Tesla Supercharger", cost: 31.2, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-evgo", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
+		{ext: "home-rate", source: "home_rate", evidence: evgo, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-tesla", evidence: tesla, cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-none", cost: nil, peak: 150, endedAgo: 47 * time.Hour},
 		{ext: "unpriced-ac", evidence: evgo, cost: nil, peak: 11, endedAgo: 47 * time.Hour},
@@ -1455,6 +1456,29 @@ func TestApplyNetworkRate(t *testing.T) {
 	}
 	if g := read(uid, "unpriced-evgo"); g.cost.Float64 != 9 || g.src != "user" {
 		t.Errorf("unpriced-evgo = %+v, want the person's 9", g)
+	}
+
+	// Neither is one they have confirmed since, nor one Rivian has billed since.
+	for since, set := range map[string]string{
+		"confirmed": "network_state = 'confirmed'",
+		"billed":    "receipt_txn_id = 'txn-since'",
+	} {
+		b, n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.7, charges.RateChoice{Earlier: true})
+		if err != nil || n != 1 {
+			t.Fatalf("%s: apply = %d, %v, want 1", since, n, err)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET `+set+` WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
+		if undone, left, err := store.UndoNetworkRate(ctx, b); err != nil || undone != 0 || left != 1 {
+			t.Errorf("undo of a session %s since = %d/%d, %v, want 0/1", since, undone, left, err)
+		}
+		if g := read(uid, "est-evgo"); g.cost.Float64 != 35 {
+			t.Errorf("%s: est-evgo = %+v, want it left at 35", since, g)
+		}
+		if _, err := pool.ExecContext(ctx, `UPDATE charges SET network_state=NULL, receipt_txn_id=NULL, price_per_kwh=0.5, cost=25 WHERE user_id=$1 AND external_id='est-evgo'`, uid); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A user's own price on an estimated session ends the estimate and its report.

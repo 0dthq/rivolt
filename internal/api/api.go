@@ -1850,7 +1850,9 @@ func New(d Deps) http.Handler {
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
-			r.With(aggLimiter.Middleware).Get("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+			// Its own budget: Settings reads it once per priced network, which must not use up Activity's.
+			ratePreviewLimiter := ls.user("rate-preview", 60)
+			r.With(ratePreviewLimiter.Middleware).Get("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
 			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
