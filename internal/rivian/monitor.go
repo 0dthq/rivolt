@@ -1881,7 +1881,8 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// other subscription-only fields stay zero here and get filled
 	// in once the first push arrives.
 	m.takeoverWait(ctx, "seed", "", active, vehicleID)
-	m.seedStart(ctx, vehicleID, active)
+	stopSeed := m.seedStart(ctx, vehicleID, active)
+	defer stopSeed()
 
 	// Periodic REST refresh: Rivian's subscription only pushes fields
 	// that *change*, and it doesn't replay static fields (odometer,
@@ -2132,6 +2133,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 			}
 		}
 	}
+	stopSeed() // before the release: a retried seed must not write after it
 	m.releaseActive(ctx, vehicleID)
 }
 
@@ -5033,36 +5035,47 @@ func (m *StateMonitor) takeoverActive(ctx context.Context, vehicleID string) boo
 	return false
 }
 
-// seedRetries, seedRetryStep and seedIdleDelay shape how a seed our own limiter refused is asked again: a few times, each after the wait the
-// limiter named plus a random part that grows by a step, so the vehicles of a roll do not all come back together. Idle vehicles wait longer,
-// which leaves the refilling budget to driving and charging ones first.
-const seedRetries = 5
-
-var (
-	seedRetryStep = newTunable(time.Second)
-	seedIdleDelay = newTunable(3 * time.Second)
+// seedRetries, seedRetryStep and seedIdleDelay shape how a seed our own limiter refused is asked again: a few times, each no sooner than
+// the limiter named plus a random part that grows by a step, so the vehicles of a roll do not all come back together. Idle vehicles wait
+// longer, which leaves the refilling budget to driving and charging ones first.
+const (
+	seedRetries   = 5
+	seedRetryStep = time.Second
+	seedIdleDelay = 3 * time.Second
 )
 
 func seedWait(try int, named time.Duration, active bool) time.Duration {
-	d := min(max(named, 0)+rand.N(time.Duration(try)*seedRetryStep.Load()), infoRetryMaxWait)
+	named = max(named, 0)
+	d := max(named, min(named+rand.N(time.Duration(try)*seedRetryStep), infoRetryMaxWait))
 	if !active {
-		d += seedIdleDelay.Load()
+		d += seedIdleDelay
 	}
 	return d
 }
 
-// seedStart is the REST seed of a start. A roll starts every vehicle at once and our own limiter turns some of them away for a few hundred
-// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them. A refused call never reaches
-// Rivian and nothing else is retried, so a takeover still costs Rivian at most one seed per vehicle. A pushed frame ends it.
-func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active bool) {
-	err := m.seedCache(ctx, vehicleID)
+// refusedBeforeSending is our own limiter turning a call away before anything of it reached Rivian: only that is asked again.
+func refusedBeforeSending(err error) (*ErrRateLimited, bool) {
 	var rl *ErrRateLimited
-	if !errors.As(err, &rl) {
+	ok := errors.As(err, &rl) && !rl.Sent
+	return rl, ok
+}
+
+// seedStart is the REST seed of a start. A roll starts every vehicle at once and our own limiter turns some of them away for a few hundred
+// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them. A takeover still costs Rivian
+// at most one seed per vehicle, and a pushed frame ends the retries. The returned func stops them and waits: run calls it before it
+// releases the vehicle, so a late read writes nothing after the release.
+func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active bool) (stop func()) {
+	err := m.seedCache(ctx, vehicleID)
+	rl, again := refusedBeforeSending(err)
+	if !again {
 		m.warnSeed(ctx, vehicleID, err)
-		return
+		return func() {}
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
-		for i := 1; i <= seedRetries && errors.As(err, &rl); i++ {
+		defer close(done)
+		for i := 1; i <= seedRetries && again; i++ {
 			t := time.NewTimer(seedWait(i, rl.RetryAfter, active))
 			select {
 			case <-ctx.Done():
@@ -5074,9 +5087,14 @@ func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active b
 				return
 			}
 			err = m.seedCache(ctx, vehicleID)
+			rl, again = refusedBeforeSending(err)
 		}
 		m.warnSeed(ctx, vehicleID, err)
 	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 func (m *StateMonitor) warnSeed(ctx context.Context, vehicleID string, err error) {

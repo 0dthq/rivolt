@@ -3,101 +3,217 @@ package rivian
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+// The tests run in fake time (synctest): a loaded machine adds none.
+
+func refused() error { return &ErrRateLimited{RetryAfter: 200 * time.Millisecond} }
 
 // A roll starts every vehicle at once, and our own limiter turns some seeds away for a few hundred milliseconds. The seed is asked
 // again, so the new pod does not run on whatever the subscription happens to push.
 func TestSeedRefusedByOurOwnLimiterIsAskedAgain(t *testing.T) {
-	fastSeedRetries(t)
-	m := NewStateMonitor(nil, nil)
-	var calls atomic.Int32
-	m.restFn = func(context.Context, string) (*State, error) {
-		if calls.Add(1) < 3 {
-			return nil, &ErrRateLimited{RetryAfter: time.Millisecond}
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			if calls.Add(1) < 3 {
+				return nil, refused()
+			}
+			return &State{VehicleID: "veh", OdometerKm: 42}, nil
 		}
-		return &State{VehicleID: "veh", OdometerKm: 42}, nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	m.seedStart(ctx, "veh", true)
-
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+		stop := m.seedStart(t.Context(), "veh", true)
+		defer stop()
+		time.Sleep(time.Minute)
 		m.mu.RLock()
 		st := m.cache["veh"]
 		m.mu.RUnlock()
-		if st != nil && st.OdometerKm == 42 {
-			return
+		if st == nil || st.OdometerKm != 42 || calls.Load() != 3 {
+			t.Fatalf("state %+v after %d calls", st, calls.Load())
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no state after %d REST calls", calls.Load())
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-func fastSeedRetries(t *testing.T) {
-	step, idle := seedRetryStep.Load(), seedIdleDelay.Load()
-	seedRetryStep.p.Store(new(time.Millisecond))
-	seedIdleDelay.p.Store(new(time.Millisecond))
-	t.Cleanup(func() { seedRetryStep.p.Store(&step); seedIdleDelay.p.Store(&idle) })
+	})
 }
 
 func TestSeedRetryStopsAtAPushedFrame(t *testing.T) {
-	fastSeedRetries(t)
-	m := NewStateMonitor(nil, nil)
-	var calls atomic.Int32
-	m.restFn = func(context.Context, string) (*State, error) {
-		calls.Add(1)
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			calls.Add(1)
+			return nil, refused()
+		}
+		stop := m.seedStart(t.Context(), "veh", true)
+		defer stop()
 		m.mu.Lock()
 		m.noteVehicleStateFrameLocked("veh")
 		m.mu.Unlock()
-		return nil, &ErrRateLimited{RetryAfter: time.Millisecond}
-	}
-	m.seedStart(t.Context(), "veh", true)
-	time.Sleep(50 * time.Millisecond)
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("%d REST calls after a frame had arrived, want 1", n)
-	}
+		time.Sleep(time.Minute)
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d REST calls after a frame had arrived, want 1", n)
+		}
+	})
 }
 
 // Anything but our own limiter may have reached Rivian, so it is not asked again.
 func TestSeedOtherErrorsAreNotRetried(t *testing.T) {
-	fastSeedRetries(t)
-	m := NewStateMonitor(nil, nil)
-	var calls atomic.Int32
-	m.restFn = func(context.Context, string) (*State, error) {
-		calls.Add(1)
-		return nil, errors.New("rivian: INTERNAL_SERVER_ERROR")
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			calls.Add(1)
+			return nil, errors.New("rivian: INTERNAL_SERVER_ERROR")
+		}
+		stop := m.seedStart(t.Context(), "veh", true)
+		defer stop()
+		time.Sleep(time.Minute)
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d REST calls, want 1", n)
+		}
+	})
+}
+
+func TestSeedRetriesAreFew(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			calls.Add(1)
+			return nil, refused()
+		}
+		stop := m.seedStart(t.Context(), "veh", false)
+		defer stop()
+		time.Sleep(time.Hour)
+		if n := calls.Load(); n != 1+seedRetries {
+			t.Fatalf("%d REST calls, want %d", n, 1+seedRetries)
+		}
+	})
+}
+
+// Driving and charging vehicles come back first.
+func TestSeedRetryOfAnIdleVehicleComesLater(t *testing.T) {
+	second := func(t *testing.T, active bool) (after time.Duration) {
+		synctest.Test(t, func(t *testing.T) {
+			m := NewStateMonitor(nil, nil)
+			start := time.Now()
+			var calls atomic.Int32
+			m.restFn = func(context.Context, string) (*State, error) {
+				if calls.Add(1) == 1 {
+					return nil, refused()
+				}
+				after = time.Since(start)
+				return &State{VehicleID: "veh"}, nil
+			}
+			stop := m.seedStart(t.Context(), "veh", active)
+			defer stop()
+			time.Sleep(time.Minute)
+		})
+		return after
 	}
-	m.seedStart(t.Context(), "veh", true)
-	time.Sleep(50 * time.Millisecond)
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("%d REST calls, want 1", n)
+	active, idle := second(t, true), second(t, false)
+	if active < 200*time.Millisecond || active > 200*time.Millisecond+seedRetryStep {
+		t.Errorf("active retried after %v", active)
+	}
+	if idle < seedIdleDelay {
+		t.Errorf("idle retried after %v, want at least %v", idle, seedIdleDelay)
 	}
 }
 
-func TestSeedRetriesAreFewAndIdleVehiclesWaitLonger(t *testing.T) {
-	fastSeedRetries(t)
-	m := NewStateMonitor(nil, nil)
-	var calls atomic.Int32
-	m.restFn = func(context.Context, string) (*State, error) {
-		calls.Add(1)
-		return nil, &ErrRateLimited{RetryAfter: time.Millisecond}
+// The limiter's own wait is never cut short.
+func TestSeedWaitKeepsTheNamedWait(t *testing.T) {
+	if d := seedWait(1, time.Minute, true); d < time.Minute {
+		t.Fatalf("waits %v, the limiter named a minute", d)
 	}
-	m.seedStart(t.Context(), "veh", true)
-	time.Sleep(200 * time.Millisecond)
-	if n := calls.Load(); n != 1+seedRetries {
-		t.Fatalf("%d REST calls, want %d", n, 1+seedRetries)
-	}
-	seedIdleDelay.p.Store(new(time.Hour))
-	for try := 1; try <= seedRetries; try++ {
-		if idle, active := seedWait(try, 0, false), seedWait(try, 0, true); idle < time.Hour || active >= time.Hour {
-			t.Fatalf("try %d: idle waits %v, active %v", try, idle, active)
+}
+
+func TestSeedReleaseDuringTheWaitEndsTheRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			calls.Add(1)
+			return nil, refused()
 		}
+		stop := m.seedStart(t.Context(), "veh", true)
+		start := time.Now()
+		stop()
+		if time.Since(start) != 0 {
+			t.Error("stop waited for the next try")
+		}
+		time.Sleep(time.Minute)
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d REST calls after the release, want 1", n)
+		}
+	})
+}
+
+// A retried read that answers after the vehicle was let go writes nothing.
+func TestSeedReadAnsweringAfterTheReleaseWritesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewStateMonitor(nil, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		answer := make(chan struct{})
+		var calls atomic.Int32
+		m.restFn = func(context.Context, string) (*State, error) {
+			if calls.Add(1) == 1 {
+				return nil, refused()
+			}
+			<-answer
+			return &State{VehicleID: "veh", Gear: "D", At: time.Now()}, nil
+		}
+		stop := m.seedStart(ctx, "veh", true)
+		time.Sleep(time.Minute) // the retry is now waiting for Rivian
+		cancel()
+		m.forgetVehicle("veh")
+		close(answer)
+		stop()
+		m.mu.RLock()
+		st := m.cache["veh"]
+		m.mu.RUnlock()
+		if st != nil || m.SessionKind("veh") != "" || !m.SeedReadAt("veh").IsZero() {
+			t.Fatalf("after the release: state %+v, session %q, seed time %v", st, m.SessionKind("veh"), m.SeedReadAt("veh"))
+		}
+	})
+}
+
+type refuseNth struct{ n, at int32 }
+
+func (l *refuseNth) Allow(context.Context, string) (bool, time.Duration) {
+	return atomic.AddInt32(&l.n, 1) != l.at, time.Millisecond
+}
+
+// Rivian rejects the session, we refresh the pair and our limiter refuses the resend: Rivian was already asked, so no retry.
+func TestSeedIsNotRetriedOnceARequestHasGoneOut(t *testing.T) {
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(b), "CreateCSRFToken") {
+			_, _ = io.WriteString(w, `{"data":{"createCsrfToken":{"csrfToken":"fresh-c","appSessionToken":"fresh-a"}}}`)
+			return
+		}
+		reads.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"errors":[{"message":"session expired"}]}`)
+	}))
+	defer server.Close()
+	c := NewLive().WithRateLimit(&refuseNth{at: 3}) // the read, the csrf refresh, then the resend
+	c.endpoint = server.URL + "/gateway"
+	c.userSessionToken, c.appSessionToken, c.csrfToken = "u", "stale-a", "stale-c"
+
+	_, err := c.State(context.Background(), "veh")
+	var rl *ErrRateLimited
+	if !errors.As(err, &rl) || !rl.Sent || reads.Load() != 1 {
+		t.Fatalf("err %v, %d reads: want a refusal marked sent after one read", err, reads.Load())
+	}
+	if _, again := refusedBeforeSending(err); again {
+		t.Fatal("would be asked again")
 	}
 }
 
@@ -107,7 +223,7 @@ func TestSeedReadTimeIsThisOwnerships(t *testing.T) {
 	if !m.SeedReadAt("veh").IsZero() {
 		t.Fatal("a seed time before any seed")
 	}
-	m.seedStart(t.Context(), "veh", true)
+	m.seedStart(t.Context(), "veh", true)()
 	if m.SeedReadAt("veh").IsZero() {
 		t.Fatal("no seed time after the seed")
 	}
