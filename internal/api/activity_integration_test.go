@@ -353,6 +353,18 @@ func TestFullHistoryKeepsOldRows(t *testing.T) {
 	if out := get("2021-04-01T00:00:00Z", "2021-05-01T00:00:00Z"); len(out.Drives) != 40 || out.OlderLeftOut {
 		t.Errorf("April 2021: %d drives (cut %v), want 40", len(out.Drives), out.OlderLeftOut)
 	}
+	// May: 40 days out and back. Each pair is one row, so all 40 fit a cap of 50; a cut before the pairs are joined would not.
+	if _, err := pool.ExecContext(ctx, `
+		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, start_soc_pct, end_soc_pct, start_lat, start_lon, end_lat, end_lon, source)
+		SELECT user_id, vehicle_id, 'may-' || g || '-' || leg, started_at + interval '30 days' + g * interval '12 hours' + leg * interval '30 minutes',
+			ended_at + interval '30 days' + g * interval '12 hours' + leg * interval '30 minutes', 5, 60, 50,
+			CASE WHEN leg = 0 THEN 30.0 ELSE 30.1 END, -97.0, CASE WHEN leg = 0 THEN 30.1 ELSE 30.0 END, -97.0, source
+		FROM drives, generate_series(1, 40) g, generate_series(0, 1) leg WHERE user_id = $1 AND external_id = 'old-d'`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if out := get("2021-05-01T00:00:00Z", "2021-06-01T00:00:00Z"); len(out.Drives) != 40 || out.OlderLeftOut {
+		t.Errorf("May 2021: %d rows (cut %v), want 40 round trips", len(out.Drives), out.OlderLeftOut)
+	}
 	// 5,100 more drives: a full-history build's chart has them all.
 	if _, err := pool.ExecContext(ctx, `
 		INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source)
@@ -365,7 +377,7 @@ func TestFullHistoryKeepsOldRows(t *testing.T) {
 	w := httptest.NewRecorder()
 	handleChartPoints(ds, cs, 200)(w, req)
 	var chart struct{ Drives []drives.ChartDrive }
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &chart) != nil || len(chart.Drives) != 5140 {
-		t.Errorf("chart of all time: %d with %d drives, want 5140", w.Code, len(chart.Drives))
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &chart) != nil || len(chart.Drives) != 5220 {
+		t.Errorf("chart of all time: %d with %d drives, want 5220", w.Code, len(chart.Drives))
 	}
 }
