@@ -998,7 +998,7 @@ private struct IdleChart: View {
         }
         .chartXAxis {
             AxisMarks(values: Period.axisDays(of: bars.map(\.day), calendar: calendar)) { value in
-                AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                AxisValueLabel(anchor: ChartsSection.axisAnchor(value.as(Date.self), of: bars.map(\.day)), collisionResolution: .disabled) {
                     if let d = value.as(Date.self) { TruckAxisText(ChartsSection.dayLabel(d, calendar: calendar)) }
                 }
             }

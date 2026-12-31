@@ -183,7 +183,7 @@ struct SocDailyChart: View {
         // The same day labels as Miles per day: the 1st, 11th, 21st and the last day.
         .chartXAxis {
             AxisMarks(values: month.axisDays(calendar: calendar)) { value in
-                AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                AxisValueLabel(anchor: ChartsSection.axisAnchor(value.as(Date.self), of: month.allDays(calendar: calendar)), collisionResolution: .disabled) {
                     if let d = value.as(Date.self) { AxisText(ChartsSection.dayLabel(d, calendar: calendar)) }
                 }
             }

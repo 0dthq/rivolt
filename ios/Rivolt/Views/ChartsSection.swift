@@ -84,7 +84,7 @@ struct ChartsSection: View {
                 }
                 .chartXAxis {
                     AxisMarks(values: month.axisDays(calendar: calendar)) { value in
-                        AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                        AxisValueLabel(anchor: Self.axisAnchor(value.as(Date.self), of: month.allDays(calendar: calendar)), collisionResolution: .disabled) {
                             if let d = value.as(Date.self) { ChartAxisText(Self.dayLabel(d, calendar: calendar)) }
                         }
                     }
@@ -129,6 +129,13 @@ struct ChartsSection: View {
     }
 
     /// "Oct 1", the day charts' day labels in the reader's language (the web's `dayName`).
+    /// A date near an end of the plot starts or ends at its tick, so it does not run past the plot into the card's border; the others, and
+    /// every date of a week, sit under their day.
+    static func axisAnchor(_ day: Date?, of all: [Date]) -> UnitPoint {
+        guard all.count > 8, let day, let i = all.firstIndex(of: day) else { return .top }
+        return i < 2 ? .topLeading : i >= all.count - 3 ? .topTrailing : .top
+    }
+
     static func dayLabel(_ day: Date, calendar: Calendar) -> String { SocDaily.dayLabel(day, calendar: calendar) }
 }
 

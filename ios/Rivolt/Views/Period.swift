@@ -200,7 +200,8 @@ struct Period: Equatable, Hashable {
         if all.count <= 8 { return all }
         if all.count > 32 { return (0..<4).map { all[$0 * (all.count - 1) / 3] } }
         var out = all.indices.filter { [1, 11, 21].contains(calendar.component(.day, from: all[$0])) }
-        if out.last.map({ all.count - 1 - $0 >= 4 }) ?? true { out.append(all.count - 1) }
+        // The last label ends at the plot's right end (`ChartsSection.axisAnchor`), so it needs a fifth of the span to its left.
+        if out.last.map({ all.count - 1 - $0 >= max(3, (all.count + 4) / 5) }) ?? true { out.append(all.count - 1) }
         return out.map { all[$0] }
     }
 

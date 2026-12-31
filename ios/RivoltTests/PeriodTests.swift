@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Rivolt
 
@@ -103,6 +104,13 @@ final class PeriodTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(gaps(p).min() ?? 99, 3, "\(length) days to \(last)")
             }
         }
+    }
+
+    func testTheDatesAtThePlotsEndsStayInsideIt() {
+        let oct = Period(containing: now, calendar: cal), days = oct.allDays(calendar: cal)
+        XCTAssertEqual(oct.axisDays(calendar: cal).map { ChartsSection.axisAnchor($0, of: days) }, [.topLeading, .top, .top, .topTrailing])
+        let week = Period(kind: .week, containing: now, calendar: cal)
+        XCTAssertEqual(Set(week.axisDays(calendar: cal).map { ChartsSection.axisAnchor($0, of: week.allDays(calendar: cal)) }), [.top])
     }
 
     func testTheChoiceIsRememberedAsKindAndOffsetSoTodayStaysToday() throws {
