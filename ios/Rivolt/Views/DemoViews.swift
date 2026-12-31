@@ -12,7 +12,7 @@ extension EnvironmentValues {
     }
 }
 
-/// The "Demo" pill in every top bar while the demo truck is open: it says what this is and is the way out ("Sign in").
+/// The "Demo" pill in every top bar while the demo truck is open: it says what this is and is the way out (`FirstScreen.start`).
 struct DemoPill: View {
     @State private var showAbout = false
 
@@ -47,7 +47,7 @@ struct DemoAboutSheet: View {
                 dismiss()
                 state.leaveDemo()
             } label: {
-                Text(state.demoResumesAccount ? "Back to my account" : "Sign in").frame(maxWidth: .infinity)
+                Text(state.demoResumesAccount ? "Back to my account" : FirstScreen.start).frame(maxWidth: .infinity)
             }
             .buttonStyle(ThemeButtonStyle())
             Button("Keep looking around") { dismiss() }
@@ -61,17 +61,17 @@ struct DemoAboutSheet: View {
     }
 }
 
-/// The sign-in screen's way into the demo: the button and what it is.
+/// The first screen's way into the demo, its main button: the button and what it is.
 struct DemoEntryButton: View {
     var disabled = false
     let action: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.unit) {
-            Button("Try the demo truck", action: action)
-                .buttonStyle(ThemeSecondaryButtonStyle())
+            Button(action: action) { Text(FirstScreen.demo).frame(maxWidth: .infinity) }
+                .buttonStyle(ThemeButtonStyle())
                 .disabled(disabled)
-            Text("A sample truck with made-up data. No account needed.").themeText(.caption)
+            Text(FirstScreen.demoCaption).themeText(.caption)
         }
     }
 }

@@ -1,12 +1,21 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Sign-in screen. Rivolt signs in through the server's own web sign-in (the
+/// The first screen's words. A new person sees what Rivolt is and can look around before being asked for an account.
+enum FirstScreen {
+    static let title = "Your Rivian's drives, charges and costs"
+    static let demo = "Try the demo truck"
+    static let demoCaption = "A sample truck with made-up data. No account needed."
+    static let start = "Create account or sign in"
+    static let startCaption = "Opens your browser. The account is the same one as on the web."
+}
+
+/// The first screen: the truck, the demo, then the way to an account. Rivolt signs in through the server's own web sign-in (the
 /// app never asks for a password); the server is rivolt.dev unless the user
 /// chooses another under "Other server", which is checked before it's used.
 ///
-/// Looks like the web's sign-in page (new look): one card on the page, the
-/// Rivolt mark, "Sign in", then the action and the small print.
+/// One card on the page, as the web's sign-in page: the Rivolt mark, the drawn
+/// truck, the two actions and the small print.
 struct LoginView: View {
     @Environment(AppState.self) private var state
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -21,8 +30,9 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 5 * Theme.unit) {
                 header
                 VStack(alignment: .leading, spacing: 3 * Theme.unit) {
-                    signInButton
                     demoButton
+                    signInButton
+                    Text(FirstScreen.startCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
                     if let reason = unavailable?.errorDescription {
                         Text(reason).themeText(.subline, color: Theme.estimate)
                     }
@@ -53,14 +63,13 @@ struct LoginView: View {
                 Text("Rivolt").font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
             }
             // No "BETA" pill on the heading (the web login has none either).
-            Text("Sign in").font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
+            CarSketch(model: "R1S").frame(maxWidth: .infinity)
+            Text(FirstScreen.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let notice = state.signInNotice {
                 Text(notice).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Your Rivian companion. Signing in opens your browser, with the account you use on the web.")
-                .themeText(.value, color: Theme.textBody)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -69,12 +78,12 @@ struct LoginView: View {
             Task { await signIn() }
         } label: {
             ZStack {
-                Text("Sign in").opacity(isWorking ? 0 : 1)
-                if isWorking { ProgressView().tint(.white) }
+                Text(FirstScreen.start).opacity(isWorking ? 0 : 1)
+                if isWorking { ProgressView() }
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(ThemeButtonStyle())
+        .buttonStyle(ThemeSecondaryButtonStyle())
         // Disabled (the Theme's disabled look) when the server can't do app sign-in: no invitation to a tap that can't work.
         .disabled(isWorking || unavailable != nil)
     }
