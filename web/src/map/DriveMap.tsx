@@ -267,7 +267,7 @@ export function DriveMap({
           taken.push(pillBox(p, at.anchor, at.offset, sz), dot(ll));
           specs.push({ id: `stop-${i}`, text: st.label, lngLat: ll, dot: "#f59e0b", ...at });
         });
-        covered = taken.flatMap((b) => Array.from({ length: Math.ceil((b.x1 - b.x0) / 12) + 1 }, (_, i) => {
+        if (laid.length > 0) covered = taken.flatMap((b) => Array.from({ length: Math.ceil((b.x1 - b.x0) / 12) + 1 }, (_, i) => {
           const q = map.unproject([Math.min(b.x1, b.x0 + i * 12), (b.y0 + b.y1) / 2]);
           return [q.lat, q.lng] as LatLng;
         }));

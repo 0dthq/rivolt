@@ -6,7 +6,7 @@ vi.mock("./ways", async (actual) => ({ ...(await actual<typeof import("./ways")>
 
 // One screen pixel per 1e-5 degree, latitude down the screen as on a map.
 function fakeMap() {
-  const sources = new Map<string, any>();
+  const sources = new Map<string, { data: unknown }>();
   const layers = new Set<string>();
   const map = {
     project: ([lon, lat]: [number, number]) => ({ x: lon * 1e5, y: -lat * 1e5 }),
@@ -34,7 +34,7 @@ describe("layWayRoute", () => {
     // Each to the right of its own travel: eastbound below the road, westbound above it.
     expect(mid(out)[1]).toBeCloseTo(3.25, 1);
     expect(mid(home)[1]).toBeCloseTo(-3.25, 1);
-    const turns = sources.get("rivolt-way-arrows").data.features.map((f: any) => Math.round(Math.abs(f.properties.rotate)));
+    const turns = (sources.get("rivolt-way-arrows")!.data as { features: { properties: { rotate: number } }[] }).features.map((f) => Math.round(Math.abs(f.properties.rotate)));
     expect(turns.filter((t: number) => t === 0).length).toBeGreaterThan(1);
     expect(turns.filter((t: number) => t === 180).length).toBeGreaterThan(1);
     expect(layers).toContain("rivolt-track-main");
@@ -44,7 +44,7 @@ describe("layWayRoute", () => {
   it("keeps a dropout's stretch out of the solid line and draws it faded", () => {
     const { map, sources } = fakeMap();
     layWayRoute(map, [{ ...there, gaps: [{ from: road[8], to: road[12] }] }, back], [], "dark");
-    const fills = sources.get("rivolt-way-fills").data.features;
+    const fills = (sources.get("rivolt-way-fills")!.data as { features: { geometry: { coordinates: unknown[] } }[] }).features;
     expect(fills).toHaveLength(1);
     expect(fills[0].geometry.coordinates.length).toBeGreaterThan(1);
   });
