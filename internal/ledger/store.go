@@ -235,9 +235,9 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 		since = &t
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT network_state, energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, '')
+		SELECT COALESCE(network_state, 'estimated'), energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, '')
 		FROM charges
-		WHERE user_id = $1 AND network_state IN ('estimated', 'needs_confirmation')
+		WHERE user_id = $1 AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
 		  AND ($2::timestamptz IS NULL OR started_at >= $2::timestamptz)`,
 		userID, since)
 	if err != nil {

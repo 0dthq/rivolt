@@ -475,7 +475,7 @@ func handleUnconfirmChargeNetwork(store networkUnconfirmer, settingsStore *setti
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		if n == 0 && !isOpenNetworkState(c.NetworkState) {
+		if n == 0 && !isOpenNetworkState(dcfcrates.ShownState(c.NetworkState, c.CostSource)) {
 			http.Error(w, "no confirmed network estimate to undo", http.StatusConflict)
 			return
 		}
@@ -581,8 +581,7 @@ func decorateCharge(c charges.Charge, cfg settings.ChargingConfig, home rivian.H
 	// ledger's classification.
 	c.EstimateMonth, c.EstimateURL = charges.CleanEstimate(c.EstimateMonth, c.EstimateURL)
 	resp := chargeResponse{Charge: c, NetworkEvidenceOut: json.RawMessage("null"), PlaceAuto: rivian.PlaceOf(c.Lat, c.Lon, home)}
-	if c.NetworkState != "" {
-		st := c.NetworkState
+	if st := dcfcrates.ShownState(c.NetworkState, c.CostSource); st != "" {
 		resp.NetworkStateOut = &st
 		resp.NetworkConfidenceOut = c.NetworkConfidence
 		if len(c.NetworkEvidence) > 0 {

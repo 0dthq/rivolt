@@ -1062,13 +1062,14 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		SET network_state = 'confirmed',
 		    own_charger_set_network = FALSE,
 		    -- Noted for UnconfirmNetwork: that a named charger had put the network there.
-		    network_evidence = CASE WHEN own_charger_set_network
-		        THEN COALESCE(network_evidence, '{}'::jsonb) || '{"named_charger_network": true}'::jsonb
-		        ELSE network_evidence END,
+		    -- And that there was no state, to be put back as none.
+		    network_evidence = NULLIF(COALESCE(network_evidence, '{}'::jsonb)
+		        || CASE WHEN own_charger_set_network THEN '{"named_charger_network": true}'::jsonb ELSE '{}'::jsonb END
+		        || CASE WHEN network_state IS NULL THEN '{"stateless": true}'::jsonb ELSE '{}'::jsonb END, '{}'::jsonb),
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source IN ('network_estimate', 'observed_estimate')
-		  AND network_state IN ('estimated', 'needs_confirmation')
+		  AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
 	`, s.userID, externalID)
 	if err != nil {
 		return 0, err
@@ -1083,9 +1084,12 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE charges
-		SET network_state = CASE WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
+		SET network_state = CASE
+		        -- Confirmed from no state, alone or with the others ("bulk" holds the state it had): none again.
+		        WHEN network_evidence ? 'stateless' OR (network_evidence ? 'bulk' AND network_evidence->'bulk'->>'state' IS NULL) THEN NULL
+		        WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
 		    own_charger_set_network = COALESCE((network_evidence->>'named_charger_network')::boolean, FALSE),
-		    network_evidence = NULLIF(network_evidence - 'named_charger_network' - 'bulk', '{}'::jsonb),
+		    network_evidence = NULLIF(network_evidence - 'named_charger_network' - 'bulk' - 'stateless', '{}'::jsonb),
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source IN ('network_estimate', 'observed_estimate')

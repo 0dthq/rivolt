@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
-import { currentMonth, ledgerMonthFixture, ledgerSummaryFixture } from "../src/lib/ledger";
+import { currentMonth, ledgerMonthFixture, ledgerMonthFromReceipts, ledgerSummaryFixture, type Receipt } from "../src/lib/ledger";
 import { e2eNow } from "./clock";
 
 // Money: a charge's price is confirmed or changed in its row, without opening the charge page.
@@ -67,7 +67,11 @@ async function setup(page: Page) {
     const [, id] = new URL(r.request().url()).pathname.match(/charges\/([^/]+)\/pricing$/)!;
     const body = r.request().postDataJSON();
     writes.push({ method: r.request().method(), path: `/api/charges/${id}/pricing`, body });
-    Object.assign(rows.find((x) => x.ID === id)!, { PricePerKWh: body.price_per_kwh, Cost: body.cost, CostSource: "user", network_state: null });
+    // A known network is priced by the server at the person's rate there, and counts as confirmed.
+    const change = body.network_slug
+      ? { PricePerKWh: 0.48, Cost: 24, CostSource: "user", network: "Electrify America", network_state: "confirmed" }
+      : { PricePerKWh: body.price_per_kwh, Cost: body.cost, CostSource: "user", network_state: null };
+    Object.assign(rows.find((x) => x.ID === id)!, change);
     return r.fulfill({ json: {} });
   });
   await page.route(/\/api\/charges\/charge-\d+$/, (r) => r.fulfill({ json: rows.find((x) => r.request().url().endsWith(x.ID)) }));
@@ -304,4 +308,61 @@ test("a refused confirm all says nothing was confirmed", async ({ page }) => {
   await bar.getByRole("button", { name: "Confirm all 3" }).click();
   await expect(bar.getByRole("alert")).toContainText("nothing was confirmed");
   await expect(row(page, "charge-1").getByRole("button", { name: "Confirm" })).toBeVisible();
+});
+
+// One stop, two sessions a minute apart: one Money row.
+async function twoPartStop(page: Page, first: Record<string, unknown>, second: Record<string, unknown>) {
+  const s = await setup(page);
+  s.rows.splice(0, s.rows.length, charge(1, 1, first), charge(2, 0.979, second));
+  const base = ledgerMonthFixture(currentMonth(new Date(e2eNow())), new Date(e2eNow())).receipts.find((r) => r.kind === "dcfc")!;
+  await page.route("**/api/ledger/monthly**", (r) => {
+    const sessions = s.rows.map((c) => ({
+      ...base.sessions[0], charge_id: c.ID, started_at: c.StartedAt, ended_at: c.EndedAt, kwh: 50, cost: c.Cost, price_per_kwh: c.PricePerKWh,
+      cost_source: c.CostSource, network: (c.network as string) || null, network_state: c.network_state ?? null, flags: [],
+    }));
+    const receipt = {
+      ...base, receipt_id: "rcpt_charge-1", started_at: s.rows[0].StartedAt, ended_at: s.rows[1].EndedAt, session_count: 2, sessions, flags: [],
+      cost: s.rows.reduce((a, c) => a + (c.Cost as number), 0), cost_source: "mixed", rate: null, kwh: 100, network: null,
+      network_state: null, needs_rate: false,
+    };
+    return r.fulfill({ json: ledgerMonthFromReceipts(currentMonth(new Date(e2eNow())), [receipt as unknown as Receipt], { now: new Date(e2eNow()) }) });
+  });
+  return s;
+}
+const open = (net: string) => ({ ...estimate(net, 0.4), network_state: "estimated" });
+const moneyRow = (page: Page) => page.locator("li", { has: page.locator("[data-testid=price-actions]") }).first();
+
+test("a stop of two sessions: one Confirm settles both, one Undo takes both back", async ({ page }) => {
+  const { rows, writes } = await twoPartStop(page, open("Tesla Supercharger"), open("Tesla Supercharger"));
+  await page.goto("/money");
+  const panel = page.getByTestId("price-actions");
+  await panel.first().waitFor();
+  await expect(panel).toHaveCount(1);
+  await panel.getByRole("button", { name: "Confirm" }).click();
+  await expect(panel).toContainText("Confirmed");
+  expect(rows.map((r) => r.network_state)).toEqual(["confirmed", "confirmed"]);
+  await expect(moneyRow(page)).not.toContainText(/\best\./);
+  await panel.getByRole("button", { name: "Undo" }).click();
+  await expect(panel.getByRole("button", { name: "Confirm" })).toBeVisible();
+  expect(rows.map((r) => r.network_state)).toEqual(["estimated", "estimated"]);
+  expect(writes.map((w) => w.path)).toEqual(["/api/charges/confirm-all", "/api/charges/charge-1/pricing/unconfirm", "/api/charges/charge-2/pricing/unconfirm"]);
+});
+
+test("a stop with one session left: Modify opens that one", async ({ page }) => {
+  await twoPartStop(page, { ...open("Tesla Supercharger"), network_state: "confirmed" }, open("Tesla Supercharger"));
+  await page.goto("/money");
+  await expect(page.getByTestId("price-actions").getByRole("link", { name: "Modify" })).toHaveAttribute("href", /\/charges\/charge-2#pricing$/);
+});
+
+test("a network picked on one session is offered for the other", async ({ page }) => {
+  const { writes } = await twoPartStop(page, open("Tesla Supercharger"), open("Tesla Supercharger"));
+  await page.goto("/charges/charge-1");
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.locator("select").first().selectOption("Electrify America");
+  await page.getByRole("button", { name: "Use this network" }).click();
+  const offer = page.getByTestId("stop-network");
+  await expect(offer).toContainText("This stop has another session. Use Electrify America for it too?");
+  await offer.getByRole("button", { name: "Use Electrify America" }).click();
+  await expect(page.getByTestId("stop-network")).toContainText("Electrify America is used for the whole stop.");
+  expect(writes.filter((w) => w.path.endsWith("/pricing")).map((w) => w.path)).toEqual(["/api/charges/charge-1/pricing", "/api/charges/charge-2/pricing"]);
 });

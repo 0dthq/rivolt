@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/rivian"
 )
 
@@ -679,10 +680,10 @@ func networkOf(c Charge) *string {
 }
 
 func networkStateOf(c Charge) *string {
-	if c.NetworkState == "" {
+	st := dcfcrates.ShownState(c.NetworkState, c.CostSource)
+	if st == "" {
 		return nil
 	}
-	st := c.NetworkState
 	return &st
 }
 

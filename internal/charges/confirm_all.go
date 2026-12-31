@@ -36,7 +36,7 @@ func (s *Store) ConfirmAll(ctx context.Context, shown []Shown) (batch string, re
 			    updated_at = NOW()
 			WHERE user_id = $1 AND external_id = $2
 			  AND cost_source IN ('network_estimate', 'observed_estimate')
-			  AND network_state IN ('estimated', 'needs_confirmation')
+			  AND (network_state IN ('estimated', 'needs_confirmation') OR (network_state IS NULL AND cost_source = 'network_estimate'))
 			  AND ABS(price_per_kwh::numeric - $4::numeric) < 0.000001`, s.userID, c.ID, batch, c.PricePerKWh)
 		if err != nil {
 			return "", nil, err

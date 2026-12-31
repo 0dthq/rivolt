@@ -419,7 +419,8 @@ export function grammarFor(r: Priceable): CostGrammar {
   if (r.cost_source === "user" && r.cost === 0) return "free";
   if (r.cost_source === "observed_estimate") return "estimated";
   if (r.cost_source === "network_estimate") return isConfirmedNetwork(r) ? "recorded" : "estimated";
-  if (r.cost_source === "mixed" && r.sessions?.some((x) => x.cost_source === "network_estimate" || x.cost_source === "observed_estimate")) {
+  // A mixed row is an estimate while part of it is: a typical price, or a network price not yet confirmed.
+  if (r.cost_source === "mixed" && r.sessions?.some((x) => x.cost_source === "observed_estimate" || (x.cost_source === "network_estimate" && x.network_state !== "confirmed"))) {
     return "estimated";
   }
   if (isSuspect(r)) return "suspect";

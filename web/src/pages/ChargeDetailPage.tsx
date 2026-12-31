@@ -4,6 +4,7 @@ import { ChargerTypeInfo } from "../components/ChargerTypeInfo";
 import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated";
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
+import { button, green } from "../components/PriceActions";
 import { chargesAllQuery } from "../lib/activityLists";
 import { billedWhere } from "../lib/billedWhere";
 import { useDesignPreview } from "../lib/config";
@@ -192,7 +193,9 @@ export default function ChargeDetailPage() {
   const updatePricing = useMutation({
     mutationFn: (body: Parameters<typeof backend.updateChargePricing>[1]) =>
       backend.updateChargePricing(id!, body),
-    onSuccess: () => {
+    onSuccess: (_, body) => {
+      const name = body.network ?? ownNetsQ.data?.find((n) => n.slug === body.network_slug)?.name;
+      setPicked((body.network_slug || body.network) && name ? { chargeID: id!, body, name } : null);
       // Charges are the input to the per-drive cost calculation, so
       // invalidate drives too — the next read will repaint with the
       // corrected rate flowing through.
@@ -203,6 +206,8 @@ export default function ChargeDetailPage() {
     },
   });
 
+  // A network picked here, offered for the other sessions of the same stop.
+  const [picked, setPicked] = useState<{ chargeID: string; body: Parameters<typeof backend.updateChargePricing>[1]; name: string } | null>(null);
   const confirmPricing = useMutation({
     mutationFn: () => backend.confirmChargePricing(id!),
     onSuccess: () => {
@@ -691,6 +696,14 @@ export default function ChargeDetailPage() {
         </Card>
       ) : null}
 
+      {!demo && picked && picked.chargeID === charge.ID && groupReceipt && (
+        <StopNetworkOffer
+          name={picked.name}
+          body={picked.body}
+          others={groupReceipt.sessions.filter((x) => x.charge_id !== charge.ID && stopNeeds(x))}
+        />
+      )}
+
       {/* The public demo is read-only: no pricing edits, no delete. */}
       {!demo && !chargeNoPrice(charge) && (
         <PricingCard
@@ -827,6 +840,47 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
   return "—";
 }
 
+// A session of the stop that still wants a network: not billed, not priced by the person, not confirmed.
+const stopNeeds = (x: Receipt["sessions"][number]): boolean =>
+  x.cost_source !== "rivian" && x.cost_source !== "user" && x.network_state !== "confirmed" && (x.kwh ?? 0) > 0;
+
+function StopNetworkOffer({ name, body, others }: { name: string; body: Parameters<typeof backend.updateChargePricing>[1]; others: Receipt["sessions"] }) {
+  const qc = useQueryClient();
+  const [declined, setDeclined] = useState(false);
+  const use = useMutation({
+    mutationFn: async () => {
+      for (const x of others) {
+        // By slug the server prices it; by name the total is this session's own energy at the same rate.
+        const rate = body.price_per_kwh ?? 0;
+        await backend.updateChargePricing(x.charge_id, body.network_slug ? body : { ...body, cost: rate * (x.kwh ?? 0) });
+      }
+    },
+    onSettled: () => Promise.all([["charges"], ["drives"], ["ledger"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
+  const n = others.length;
+  if (declined) return null;
+  if (use.isSuccess) {
+    return <p role="status" data-testid="stop-network" className="text-xs text-emerald-300">{name} is used for the whole stop.</p>;
+  }
+  if (n === 0) return null;
+  return (
+    <div data-testid="stop-network" className="rounded-lg border border-emerald-700/50 bg-neutral-900/60 p-3">
+      <p className="text-sm text-neutral-100">
+        This stop has {n === 1 ? "another session" : `${n} other sessions`}. Use {name} for {n === 1 ? "it" : "them"} too?
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" disabled={use.isPending} onClick={() => use.mutate()} className={green}>
+          {use.isPending ? "Saving…" : `Use ${name}`}
+        </button>
+        <button type="button" disabled={use.isPending} onClick={() => setDeclined(true)} className={`${button} border-neutral-700 text-neutral-300 hover:bg-neutral-800`}>
+          Not now
+        </button>
+      </div>
+      {use.isError && <p role="alert" className="mt-1 text-xs text-rose-400">{saveErrorText(use.error)}</p>}
+    </div>
+  );
+}
+
 // chargeCostHint annotates the headline cost with the per-kWh rate
 // it implies, plus a flag noting whether this is a real billed
 // number or a home-rate estimate. Falls back to undefined so the
@@ -839,7 +893,9 @@ export function chargeCostHint(c: import("../lib/api").Charge, readOnly = false,
   // The price editor is not shown in the read-only demo.
   // An open charge can't be priced yet (the server answers 409), so it doesn't point at the form below.
   if (c.cost_source_effective === "unknown") return readOnly ? "price unknown" : open ? "price it once the charge ends" : "price unknown · add it below";
-  if (c.cost_source_effective === "network_estimate") return "estimated from a charging-network rate";
+  if (c.cost_source_effective === "network_estimate") {
+    return c.network_state === "confirmed" ? "your charging-network rate, confirmed" : "estimated from a charging-network rate";
+  }
   if ((c.cost_source_effective ?? c.cost_source) === "observed_estimate") {
     // Never an undated tracker figure: without a real month the caption doesn't name the tracker either.
     const month = monthLabelShort(c.estimate_month);

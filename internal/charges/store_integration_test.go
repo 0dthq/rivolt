@@ -1641,3 +1641,46 @@ func TestConfirmAll(t *testing.T) {
 		t.Fatalf("confirmed again: %q %v", state, err)
 	}
 }
+
+// A charge priced at the person's own network rate without the network check has no state. It is confirmed like any other
+// estimate, and both ways of undoing put the empty state back.
+func TestConfirm_EmptyState(t *testing.T) {
+	factory, uidA, _ := setupEnv(t)
+	store := factory.For(uidA)
+	ctx := context.Background()
+	c := sampleCharge("bare", "rv-A", time.Now().UTC().Add(-48*time.Hour).Truncate(time.Second), "charging_complete")
+	c.Cost, c.PricePerKWh, c.Currency, c.CostSource, c.Network = 20, 0.4, "USD", "network_estimate", "EVgo"
+	if err := store.Upsert(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	row := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE external_id = 'bare'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	was := row()
+
+	if n, err := store.ConfirmNetwork(ctx, "bare"); err != nil || n != 1 {
+		t.Fatalf("confirm = %d, %v, want 1", n, err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "bare", 0.85); err != nil || n != 1 || row() != was {
+		t.Fatalf("undo = %d, %v; row %s, want %s", n, err, row(), was)
+	}
+
+	shown := []charges.Shown{{ID: "bare", PricePerKWh: 0.4}}
+	batch, refused, err := store.ConfirmAll(ctx, shown)
+	if err != nil || batch == "" || len(refused) != 0 {
+		t.Fatalf("confirm all: batch %q refused %v err %v", batch, refused, err)
+	}
+	if undone, left, err := store.UndoConfirmAll(ctx, batch); err != nil || undone != 1 || left != 0 || row() != was {
+		t.Fatalf("undo all = %d/%d, %v; row %s, want %s", undone, left, err, row(), was)
+	}
+	// Confirmed with the others and taken back on its own: the empty state again.
+	if _, _, err := store.ConfirmAll(ctx, shown); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "bare", 0.85); err != nil || n != 1 || row() != was {
+		t.Fatalf("single undo after confirm all = %d, %v; row %s, want %s", n, err, row(), was)
+	}
+}

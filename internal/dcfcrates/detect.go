@@ -218,3 +218,12 @@ func mustNetwork(slug string) Network {
 	}
 	return n
 }
+
+// ShownState is the verify state a stored charge is reported in: a charge priced at the person's own network rate without
+// the network check has none stored, and is an estimate they can confirm like any other.
+func ShownState(state, costSource string) string {
+	if state == "" && costSource == "network_estimate" {
+		return "estimated"
+	}
+	return state
+}
