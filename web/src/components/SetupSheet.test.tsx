@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SetupGate, SetupSheet } from "./SetupSheet";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import { subscribeThisDevice } from "../lib/push";
+import * as config from "../lib/config";
 
 vi.mock("../lib/push", async (orig) => ({ ...(await orig<typeof import("../lib/push")>()), pushSupported: () => true, subscribeThisDevice: vi.fn(async () => "on" as const) }));
 
@@ -164,6 +165,15 @@ describe("SetupSheet", () => {
     renderSheet();
     await waitFor(() => expect(screen.getByText(/Home is set/)).toBeInTheDocument());
   }
+
+  it("marks the app link as coming from setup", async () => {
+    const spy = vi.spyOn(config, "useIosAppUrl");
+    await toPriceStep({ home_price_per_kwh: 0, home_currency: "USD", home_price_source: "" }, PLACE, { body: STATE });
+    fireEvent.click(await screen.findByRole("button", { name: /^(Next|Not now)/ }));
+    await screen.findByRole("button", { name: "Turn on notifications" });
+    expect(spy).toHaveBeenCalledWith("setup");
+    spy.mockRestore();
+  });
 
   it("Turn on notifications asks for charging-finished only", async () => {
     await toPriceStep({ home_price_per_kwh: 0, home_currency: "USD", home_price_source: "" }, PLACE, { body: STATE });

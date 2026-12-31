@@ -112,6 +112,8 @@ type State struct {
 	LiftgateClosed bool `json:"liftgate_closed"`
 	TailgateClosed bool `json:"tailgate_closed"`
 	TonneauClosed  bool `json:"tonneau_closed"`
+	// ClosuresUnreported: the closure fields above the truck never reported (see ClosureSet).
+	ClosuresUnreported ClosureSet `json:"closures_unreported,omitempty"`
 	// Climate / power.
 	CabinTempC                 float64 `json:"cabin_temp_c"`
 	OutsideTempC               float64 `json:"outside_temp_c"`

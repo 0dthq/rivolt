@@ -84,7 +84,11 @@ type StateMonitor struct {
 	// (our clock, like the action log's), which the sleep gate only
 	// sees on its next tick. Written by putCacheLocked; guarded by mu.
 	wokeAt map[string]time.Time
-	active map[string]context.CancelFunc
+	// closuresLogAt: when each vehicle's unreported closures are due to be logged; the zero time once logged. Guarded by mu.
+	closuresLogAt map[string]time.Time
+	// closuresLogger writes that line: the registry's logger without the account id. nil = logger.
+	closuresLogger *slog.Logger
+	active         map[string]context.CancelFunc
 	// activeCtx[vehicleID] is the context of the run goroutine that
 	// active[vehicleID] cancels, so a goroutine exiting after a quick
 	// release → re-acquire removes only its own entry, not its
@@ -1719,6 +1723,10 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	delete(m.wsSeen, vehicleID)
 	delete(m.firstVSFrame, vehicleID)
 	delete(m.wokeAt, vehicleID)
+	// Not logged yet: a truck taken back gets the whole wait again. Logged stays logged.
+	if !m.closuresLogAt[vehicleID].IsZero() {
+		delete(m.closuresLogAt, vehicleID)
+	}
 	m.mu.Unlock()
 	m.forgetAccess(vehicleID)
 	m.sessMu.Lock()
@@ -3042,18 +3050,23 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 				d4, o4 := known(4)
 				if o1 && o2 && o3 && o4 {
 					next.DoorsClosed = d1 && d2 && d3 && d4
+					next.ClosuresUnreported &^= closureDoors
 				}
 				if v, o := known(closInstFrunk); o {
 					next.FrunkClosed = v
+					next.ClosuresUnreported &^= closureFrunk
 				}
 				if v, o := known(closInstLiftgate); o {
 					next.LiftgateClosed = v
+					next.ClosuresUnreported &^= closureLiftgate
 				}
 				if v, o := known(closInstTailgate); o {
 					next.TailgateClosed = v
+					next.ClosuresUnreported &^= closureTailgate
 				}
 				if v, o := known(closInstTonneau); o {
 					next.TonneauClosed = v
+					next.ClosuresUnreported &^= closureTonneau
 				}
 				// Windows ride on the closures topic as instances 12-15
 				// (mapping confirmed live on the R1S — see the closInst*
@@ -3101,6 +3114,7 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 					next := *base
 					next.At = m.clock()
 					next.Locked = allLocked
+					next.ClosuresUnreported &^= closureLocked
 					m.putCacheLocked(vehicleID, &next)
 				}
 				m.mu.Unlock()
@@ -3916,23 +3930,8 @@ func mergeState(prev, next *State) *State {
 		}
 	}
 
-	// Booleans: the aggregate helpers (aggregateLocked, aggregateClosed)
-	// default to true when every input is empty, so we can't
-	// distinguish "really locked" from "nothing reported yet". Only
-	// overwrite when the push actually carried door/lock fields —
-	// detected by non-empty PowerState or ChargerStatus which co-
-	// occur in real frames. This is a heuristic; the right fix is to
-	// mark individual raw lock/close values in State and aggregate at
-	// read time, but the heuristic holds for the frames Rivian
-	// actually sends.
-	if next.PowerState != "" || next.ChargerStatus != "" || next.Gear != "" {
-		out.Locked = next.Locked
-		out.DoorsClosed = next.DoorsClosed
-		out.FrunkClosed = next.FrunkClosed
-		out.LiftgateClosed = next.LiftgateClosed
-		out.TailgateClosed = next.TailgateClosed
-		out.TonneauClosed = next.TonneauClosed
-	}
+	// Booleans: each frame names the closures it says nothing about, so only the reported ones are taken.
+	mergeClosures(&out, next)
 	dropIdleChargerPower(&out)
 	if out.TimeToEndSource == timeToEndEstimate && !chargingNow(out.ChargerState) {
 		out.TimeToEndMins, out.TimeToEndSource = 0, ""
@@ -4492,6 +4491,7 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 		m.wokeAt[vehicleID] = m.clock()
 	}
 	m.cache[vehicleID] = next
+	m.logUnreportedClosuresLocked(vehicleID, next)
 }
 
 // foldPeerGearAndPower fills the blank gear and power state of a freshly seeded state from the previous owner's published snapshot, when

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import Logo from "../components/Logo";
 import { getConfig } from "../lib/config";
+import { campaignLink } from "../lib/appLink";
 import { track } from "../lib/track";
 import HeroTrip from "./landing/HeroTrip";
 import Terrain from "./landing/Terrain";
@@ -305,7 +306,7 @@ export default function LandingPage() {
                 <div>
                   <h3>iPhone app</h3>
                   <p>Your truck, drives and charges in your pocket: widgets with your charging cost and push alerts.</p>
-                  <a className="lp-appstore" href={APP_STORE_URL} rel="noopener">
+                  <a className="lp-appstore" href={campaignLink(APP_STORE_URL, getConfig().features.iosAppPt, "site")} rel="noopener">
                     <img src={appStoreBadge} alt="Download on the App Store" height={48} />
                   </a>
                 </div>

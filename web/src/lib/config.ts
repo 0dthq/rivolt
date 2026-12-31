@@ -18,6 +18,7 @@
 // match call returns; a one-tick delay on first render is invisible.
 import { useEffect, useState } from "react";
 import { inDemo } from "./demo";
+import { campaignLink, type CampaignPlace } from "./appLink";
 export type RuntimeConfig = {
   tiles: {
     // url is the same-origin URL of the served .pmtiles bundle.
@@ -105,6 +106,8 @@ export type RuntimeConfig = {
     // iosAppUrl: the iPhone app's direct Apple link (features.ios_app_url); empty until the app is listed, and every app-promotion
     // surface stays hidden while it is.
     iosAppUrl: string;
+    // iosAppPt: App Store Connect's provider token (features.ios_app_pt); empty leaves App Store links unmarked.
+    iosAppPt?: string;
   };
   grafana: {
     // baseUrl is the operator's Grafana origin (e.g.
@@ -171,7 +174,7 @@ async function loadConfig(): Promise<RuntimeConfig> {
       valhalla?: { path?: string };
       tiles?: { url?: string; chargers_url?: string; glyphs_url?: string; dem_url?: string; dem_minzoom?: number; dem_maxzoom?: number; radar_url?: string; radar_frame_url?: string; radar_minzoom?: number; radar_maxzoom?: number; radar_demo_url?: string; radar_demo_frame_url?: string; radar_demo_minzoom?: number; radar_demo_maxzoom?: number };
       ai?: { enabled?: boolean };
-      features?: { trip_planner_enabled?: boolean; landing_enabled?: boolean; demo_enabled?: boolean; signup_enabled?: boolean; events_enabled?: boolean; demo_only?: boolean; admin_only?: boolean; history_import?: boolean; trip_share?: boolean; app_url?: string; ios_app_url?: string; rivian_actions?: boolean; design_preview?: unknown; terms_version?: unknown };
+      features?: { trip_planner_enabled?: boolean; landing_enabled?: boolean; demo_enabled?: boolean; signup_enabled?: boolean; events_enabled?: boolean; demo_only?: boolean; admin_only?: boolean; history_import?: boolean; trip_share?: boolean; app_url?: string; ios_app_url?: string; ios_app_pt?: string; rivian_actions?: boolean; design_preview?: unknown; terms_version?: unknown };
       grafana?: { base_url?: string };
       booking?: { affiliate_id?: string };
       gps?: { missing_pct?: number; stale_sec?: number; jump_count?: number };
@@ -208,6 +211,7 @@ async function loadConfig(): Promise<RuntimeConfig> {
         tripShare: j?.features?.trip_share === true,
         appUrl: (j?.features?.app_url ?? "").replace(/\/+$/, ""),
         iosAppUrl: j?.features?.ios_app_url ?? "",
+        iosAppPt: j?.features?.ios_app_pt ?? "",
       },
       grafana: { baseUrl: j?.grafana?.base_url ?? "" },
       booking: { affiliateId: j?.booking?.affiliate_id ?? "" },
@@ -346,17 +350,19 @@ export function useSignupEnabled(): boolean | null {
 }
 
 // useIosAppUrl: the iPhone app's Apple link once /api/config has loaded, or "" (not listed yet, the demo, or still loading).
-export function useIosAppUrl(): string {
+export function useIosAppUrl(place?: CampaignPlace): string {
   const [url, setUrl] = useState("");
   useEffect(() => {
     let cancelled = false;
     ensureConfig().then((c) => {
-      if (!cancelled) setUrl(inDemo() ? "" : c.features.iosAppUrl);
+      if (cancelled || inDemo()) return;
+      const url = c.features.iosAppUrl;
+      setUrl(place ? campaignLink(url, c.features.iosAppPt, place) : url);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [place]);
   return url;
 }
 
