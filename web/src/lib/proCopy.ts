@@ -12,13 +12,8 @@ export function windowWords(months?: number | null): string {
   return typeof months === "number" && months > 0 ? `the last ${months} months` : "only recent months";
 }
 
-// The Pro sheet's list: the history line names the window of this account's own free tier.
-export function proIncluded(months?: number | null): string[] {
-  return [`Unlimited history and trends (free tier: ${windowWords(months)})`, ...PRO.included];
-}
-
-// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free or names a
-// free tier these accounts do not have. A grandfathered free account keeps PRO.included. Twin of the iPhone's ProCopy.includedProOnly.
+// The Pro sheet: one list for every account, as on the iPhone (ProCopy.includedProOnly). Recording is part of Pro and no line names
+// a free tier. What an account still on the old free phase keeps is said on its Plan card and at each limit, not here.
 export const PRO_ONLY = {
   subtitle: "Keep recording your truck, with full history and trip planning, from $3.99 a month.",
   included: [
@@ -37,17 +32,6 @@ export const PRO_ONLY = {
 
 export const PRO = {
   title: "Rivolt Pro",
-  subtitle: "Full history, multi-day trips and more widgets, from $3.99 a month.",
-  included: [
-    "Range near a temperature",
-    "Multi-day trip plans with hotel and campground overnights",
-    "Rain or snow likely at your stops on arrival (contiguous US, NOAA RRFS forecast radar; free: a note when stops are wet)",
-    "Re-plan from where the truck is, and plan-vs-actual after the trip",
-    "Unlimited saved trips (free: 3)",
-    "Every vehicle shown (free: 1)",
-    "iPhone: every widget except the small one",
-    "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the small widget, the full export, deletion",
-  ],
   // Nothing is pre-selected.
   options: {
     year: { label: "Yearly", price: "$34.99", unit: "a year", extra: "about $2.92 a month", renews: "yearly" },
@@ -71,9 +55,9 @@ export function money(cents: number, currency: string): string {
     return `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
   }
 }
-// model: the server runs the Pro-only model (it sends plan_phase). The card cannot tell the two groups apart, so the line is true for both:
-// an account that has the free tier goes back to it, any other one gets the 7-day grace and then recording pauses (the Terms, "If Pro ends").
-const AFTER_REFUND = "If your account has the free tier, it goes back to it; otherwise recording continues for 7 days, then pauses.";
+// model: the server runs the Pro-only model (it sends plan_phase). The card cannot tell which account can still record without this
+// subscription (Pro at no charge, or the old free phase); any other one gets the 7-day grace and then recording pauses (the Terms, "If Pro ends").
+const AFTER_REFUND = "Unless your account can still record without it, recording continues for 7 days, then pauses.";
 export const REFUND = {
   action: "Refund and cancel",
   offer: (amount: string, until: string, model = false) =>
@@ -125,7 +109,7 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
     case "off":
       return null;
     case "free":
-      return { title: "Free", line: `Recording, alerts, ${windowWords(state.months)} and the full export, always.`, action: "See Pro" };
+      return { title: "Free", line: `Recording, alerts, ${windowWords(state.months)} and the full export.`, action: "See Pro" };
     case "pro":
       // A failed payment comes first: it is the one that needs the person to do something (web only: Apple handles its own).
       if (state.graceEnds && state.source === "stripe")
