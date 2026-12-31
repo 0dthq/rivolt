@@ -1,1 +1,1 @@
-- iPhone: new here? The sign-in page in the app can now create an account with your email.
+- iPhone: the sign-in page in the app has a new look, and you can create an account there with your email.
