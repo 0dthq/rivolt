@@ -297,7 +297,8 @@ h1,h2{font-size:16px;font-weight:600;margin:0 0 .75rem}h2{margin:1.5rem 0 .25rem
 .choice{width:100%;font:inherit;display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;margin-top:.5rem;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--box);color:var(--ink);font-weight:500;text-decoration:none}
 .apple{background:#fff;color:#000;border-color:#a1a1a1}.main{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}
 p{margin:0 0 .75rem;overflow-wrap:anywhere}.note{color:var(--soft);margin:.75rem 0 0}h2+.note{margin:0 0 .75rem}.note a{color:var(--link);text-underline-offset:2px}</style>`
-	appPageBrand = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
+	appPageBrandWide = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
+	appPageBrand     = `<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>`
 )
 
 // appConsentPage asks before handing the app a session. html/template
@@ -403,19 +404,23 @@ func deviceLabel(s string) string {
 type appProviderChoice struct {
 	Name string
 	Href string
-	// Apple's button is white with its logo, as on the web (ProviderButton.tsx).
-	Apple bool
+	// Kind is "apple", "google" or "github" for the provider's own mark and button rules, else "".
+	Kind string
 }
 
 // appChoose is what the app's sign-in page shows.
 type appChoose struct {
+	// Providers are the sign-ins that also create the account; Apple first.
 	Providers []appProviderChoice
-	// CreateHref opens the sign-up form for a new person; "" while sign-ups are closed, the form isn't served here or there is no Email sign-in.
-	CreateHref string
-	// Also names the providers above whose sign-in creates the account ("Apple, GitHub or Google"): all but Email, which only signs in.
-	Also string
+	// EmailHref is the one email button: the page that both signs in and creates accounts, or only the sign-in form while no account can be
+	// made by email. "" without Email sign-in.
+	EmailHref string
+	// New: an account can be created here.
+	New bool
 	// Trial is the free-trial line, "" where new accounts get none.
 	Trial string
+	// Truck: variant with the example Now card (throwaway switch until the owner picks).
+	Truck bool
 	// Font is the address of the build's Geist file on this server, "" without one: then the system font.
 	Font string
 }
@@ -434,37 +439,49 @@ func appPageFont(web fs.FS) string {
 	return ""
 }
 
+// appProviderOrder: Apple first (its rules), then the most used. Others follow by name.
+var appProviderOrder = map[string]int{"apple": 1, "google": 2, "github": 3}
+
 func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
-	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps)), Font: appPageFont(d.WebFS)}
-	var also []string
-	email := false
+	c := appChoose{Font: appPageFont(d.WebFS), New: !signupgate.Disabled()}
 	for _, p := range ps {
-		c.Providers = append(c.Providers, appProviderChoice{
-			Name:  p.DisplayName,
-			Href:  p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
-			Apple: p.Name == "apple",
-		})
+		href := p.StartURL + "?return=" + url.QueryEscape(appFinishPath)
 		if p.Name == "hydra" {
-			email = true
-		} else {
-			also = append(also, p.DisplayName)
+			c.EmailHref = href
+			// The same condition as the /api/signup routes.
+			if c.New && d.SignupRequests != nil {
+				c.EmailHref = appEmailPage
+			}
+			continue
 		}
+		kind := ""
+		if appProviderOrder[p.Name] > 0 {
+			kind = p.Name
+		}
+		c.Providers = append(c.Providers, appProviderChoice{Name: p.DisplayName, Href: href, Kind: kind})
 	}
-	// The same condition as the /api/signup routes, and only with Email sign-in: without it an account made by email has no way back in.
-	if email && d.SignupRequests != nil && !signupgate.Disabled() {
-		c.CreateHref = "/signup?from=" + signupsource.FromApp
-		if n := len(also); n > 1 {
-			also = []string{strings.Join(also[:n-1], ", ") + " or " + also[n-1]}
+	rank := func(p appProviderChoice) int {
+		if n := appProviderOrder[p.Kind]; n > 0 {
+			return n
 		}
-		c.Also = strings.Join(also, "")
+		return len(appProviderOrder) + 1
+	}
+	sort.SliceStable(c.Providers, func(i, j int) bool { return rank(c.Providers[i]) < rank(c.Providers[j]) })
+	if c.New {
 		c.Trial = appTrialLine(d.Entitlements.ModelPolicy(), time.Now())
 	}
 	return c
 }
 
+// appEmailPage signs in and creates accounts by email.
+const appEmailPage = "/signup?from=" + signupsource.FromApp
+
 // only is the one provider's address where there is nothing to choose: no other provider and no account to create.
 func (c appChoose) only() string {
-	if len(c.Providers) == 1 && c.CreateHref == "" {
+	switch {
+	case len(c.Providers) == 0 && c.EmailHref != appEmailPage:
+		return c.EmailHref
+	case len(c.Providers) == 1 && c.EmailHref == "":
 		return c.Providers[0].Href
 	}
 	return ""
@@ -478,23 +495,3 @@ func appTrialLine(p entitlements.Policy, now time.Time) string {
 	}
 	return fmt.Sprintf("%d days free, no card.", days)
 }
-
-// appChooseProvider is the first page of the app's sign-in sheet on a server
-// with more than one sign-in provider (rivolt.dev) or with open sign-ups:
-// existing accounts pick theirs, a new person can create one by email.
-// html/template escapes the names and links.
-var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sign in to Rivolt</title>
-<meta name="color-scheme" content="light dark">
-` + appPageStyle + `
-</head><body><main>
-` + appPageBrand + `
-<h1>Sign in to Rivolt</h1>
-{{range .Providers}}<a class="choice{{if .Apple}} apple{{end}}" href="{{.Href}}">{{if .Apple}}<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>{{end}}Continue with {{.Name}}</a>
-{{end}}{{if .CreateHref}}<h2>New here?</h2>
-{{if .Also}}<p class="note">Continuing with {{.Also}} creates your account. Or use your email:</p>{{end}}
-<a class="choice main" href="{{.CreateHref}}">Create an account with email</a>
-{{if .Trial}}<p class="note">{{.Trial}}</p>{{end}}{{end}}
-<p class="note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
-</main></body></html>`))

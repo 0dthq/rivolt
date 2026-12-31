@@ -1,8 +1,10 @@
 package api
 
 import (
+	"html"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -28,35 +30,49 @@ func choosePage(t *testing.T, d Deps) string {
 	return b.String()
 }
 
-// The iPhone app's sign-in page is where a new person arrives too. While sign-ups are open it offers an account by email (the Email button
-// is a sign-in form with no way to create one) and links the Terms and Privacy pages.
-func TestAppChoosePageOffersAnAccountByEmail(t *testing.T) {
-	const create = `href="/signup?from=app">Create an account with email</a>`
-	open := Deps{SignupRequests: &signuprequests.Store{}}
-
-	page := choosePage(t, open)
-	for _, want := range []string{create, "New here?", "Continuing with Apple or Google creates your account.", `href="/terms"`, `href="/privacy"`, "Continue with Apple", "Continue with Email",
-		"/api/auth/oidc/apple/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("sign-ups open: page lacks %q", want)
+// The iPhone app's sign-in page has one set of buttons for old and new accounts: every provider once, Apple first, and one email button. While
+// accounts can be made by email that button opens the page that does both; else the sign-in form.
+func TestAppChoosePageOneSetOfButtons(t *testing.T) {
+	const finish = "?return=%2Fapi%2Fauth%2Fapp%2Ffinish"
+	providers := []oidc.ProviderListing{
+		{Name: "github", DisplayName: "GitHub", StartURL: "/s/github"}, {Name: "google", DisplayName: "Google", StartURL: "/s/google"},
+		{Name: "hydra", DisplayName: "Email", StartURL: "/s/hydra"}, {Name: "apple", DisplayName: "Apple", StartURL: "/s/apple"},
+		{Name: "home", DisplayName: "Home", StartURL: "/s/home"},
+	}
+	button := regexp.MustCompile(`<a class="b[^"]*" href="([^"]*)">`)
+	for _, c := range []struct {
+		name, disabled string
+		d              Deps
+		email, heading string
+	}{
+		{"sign-ups open", "", Deps{SignupRequests: &signuprequests.Store{}}, "/signup?from=app", "Sign in or create your account"},
+		{"sign-ups closed", "true", Deps{SignupRequests: &signuprequests.Store{}}, "/s/hydra" + finish, "Sign in to Rivolt"},
+		{"no sign-up by email", "", Deps{}, "/s/hydra" + finish, "Sign in or create your account"},
+	} {
+		t.Setenv("RIVOLT_SIGNUP_DISABLED", c.disabled)
+		var b strings.Builder
+		if err := appChooseProvider.Execute(&b, appChooseData(c.d, providers)); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if strings.Contains(page, "30 days free") {
-		t.Error("a server without the trial promises 30 free days")
-	}
-
-	t.Setenv("RIVOLT_SIGNUP_DISABLED", "true")
-	page = choosePage(t, open)
-	if strings.Contains(page, "/signup") || strings.Contains(page, "New here?") {
-		t.Error("sign-ups closed: the page still offers an account")
-	}
-	if !strings.Contains(page, `href="/terms"`) || !strings.Contains(page, "Continue with Email") {
-		t.Error("sign-ups closed: the sign-in itself or the Terms link is gone")
-	}
-
-	t.Setenv("RIVOLT_SIGNUP_DISABLED", "")
-	if page = choosePage(t, Deps{}); strings.Contains(page, "/signup") {
-		t.Error("a server without the sign-up form links to it")
+		var got []string
+		for _, m := range button.FindAllStringSubmatch(b.String(), -1) {
+			got = append(got, html.UnescapeString(m[1]))
+		}
+		want := []string{"/s/apple" + finish, "/s/google" + finish, "/s/github" + finish, "/s/home" + finish, c.email}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: buttons %q, want %q", c.name, got, want)
+		}
+		for _, w := range []string{"<h1>" + c.heading + "</h1>", `href="/terms"`, `href="/privacy"`, "Continue with email"} {
+			if !strings.Contains(b.String(), w) {
+				t.Errorf("%s: page lacks %q", c.name, w)
+			}
+		}
+		if strings.Contains(b.String(), "New here?") != (c.disabled == "") {
+			t.Errorf("%s: New here? shown wrongly", c.name)
+		}
+		if strings.Contains(b.String(), "30 days free") {
+			t.Errorf("%s: a server without the trial promises 30 free days", c.name)
+		}
 	}
 }
 
@@ -102,7 +118,7 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 	if got := appChooseData(open, chooseProviders[1:2]).only(); got != "/api/auth/oidc/google/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish" {
 		t.Errorf("only Google, sign-ups open: %q, want straight to Google", got)
 	}
-	if got := appChooseData(open, chooseProviders[:2]).CreateHref; got != "" {
+	if got := appChooseData(open, chooseProviders[:2]).EmailHref; got != "" {
 		t.Errorf("no Email sign-in: offers an account by email (%q) that could not sign in again", got)
 	}
 	if got := appChooseData(Deps{}, chooseProviders).only(); got != "" {
@@ -111,7 +127,7 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 }
 
 // pageAsksOutside finds a script or anything that would be fetched from another server.
-var pageAsksOutside = regexp.MustCompile(`(?i)<script|<link|<img|@import|\son\w+=|(?:href|src)="(?:https?:)?//|url\(['"]?(?:https?:)?//`)
+var pageAsksOutside = regexp.MustCompile(`(?i)<script|<link|<img[^>]*src="[^d]|@import|\son\w+=|(?:href|src)="(?:https?:)?//|url\(['"]?(?:https?:)?//`)
 
 // The page is the first one a new person sees: it carries the logo, and the site's font from this server's own build. It must not run a
 // script or ask another server for anything; a build without the web app gets the system font.
