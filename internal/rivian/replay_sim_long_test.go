@@ -72,3 +72,14 @@ func TestOnlyASampleAltitudeIsStored(t *testing.T) {
 		t.Errorf("a truck's own altitude was stored: %v", *got)
 	}
 }
+
+// The sample a recorded frame writes carries that altitude.
+func TestRecordedSampleCarriesTheSimAltitude(t *testing.T) {
+	m, log := newCatchupMonitor(&scriptedSource{})
+	m.quietHooks.Store(true)
+	m.recordFrame(context.Background(), "demo-1", nil, &State{VehicleID: "demo-1", At: time.Now(), Gear: "D", AltitudeM: 250, SampleAltitude: true}, false)
+	m.flushCatchup("demo-1")
+	if len(log.batches) != 1 || len(log.batches[0]) != 1 || log.batches[0][0].AltitudeM == nil || *log.batches[0][0].AltitudeM != 250 {
+		t.Fatalf("recorded samples: %+v", log.batches)
+	}
+}

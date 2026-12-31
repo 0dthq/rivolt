@@ -1,7 +1,7 @@
 package rivian
 
 // Simulated drive and charge on a replay install (preview): an operator asks for one, and the sample truck plays it through the real
-// recorder instead of its scheduled frames for about half an hour, then rejoins the normal timeline.
+// recorder instead of its scheduled frames for up to about three quarters of an hour, then rejoins the normal timeline.
 //
 // The request lives in the flags table (row replay_sim, one JSON document) because the click lands on the admin pod and the frames are
 // produced by whichever pod holds the recorder lease. A run is just {kind, start}: the frames are rebuilt from the sample corpus each time
