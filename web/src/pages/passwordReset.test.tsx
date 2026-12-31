@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import PasswordResetPage from "./PasswordResetPage";
 
@@ -15,6 +15,7 @@ function mount(path: string, opts: { check?: Stub; reset?: Stub; request?: Stub 
   });
   render(
     <MemoryRouter initialEntries={[path]}>
+      <Link to="/reset-password#T2">the mailed link</Link>
       <Routes>
         <Route path="/reset-password" element={<PasswordResetPage />} />
       </Routes>
@@ -62,6 +63,16 @@ describe("/reset-password", () => {
     sent = mount("/reset-password#T1");
     await setPassword();
     expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe("/login");
+  });
+
+  it("follows the mailed link in the tab that asked for it", async () => {
+    const sent = mount("/reset-password");
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "me@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
+    await screen.findByRole("heading", { name: "Check your inbox" });
+    fireEvent.click(screen.getByText("the mailed link"));
+    await screen.findByRole("heading", { name: "Set a new password" });
+    expect(sent("/api/auth/password-reset/check")).toEqual([{ token: "T2" }]);
   });
 
   it("offers a new link when this one was used or has expired, also when that shows only on saving", async () => {

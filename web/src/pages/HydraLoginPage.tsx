@@ -176,11 +176,11 @@ export default function HydraLoginPage() {
             <AppPassword label="Password" autoComplete="current-password" value={password} error={formError}
               onChange={(v) => { setPassword(v); setFormError(null); }} />
             <AppButton busy={submitting} busyText="Signing in…">Sign in</AppButton>
-            {meta.passwordReset && (
-              <p className="as-note"><a href="/reset-password?from=app" className="as-link">Forgot password?</a></p>
-            )}
             {passkeyOffered && (
               <button type="button" data-passkey-signin className="as-b" onClick={onPasskey} disabled={submitting}>Use a passkey</button>
+            )}
+            {meta.passwordReset && (
+              <p className="as-note"><a href="/reset-password?from=app" className="as-link">Forgot password?</a></p>
             )}
           </form>
         )}

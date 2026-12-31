@@ -22,10 +22,15 @@ function why(err: unknown): string {
   return err.status >= 500 ? RETRY : apiMessage(err);
 }
 
+// The mailed link opened in the tab that asked for it changes only the part after the #: that starts the page anew.
 export default function PasswordResetPage() {
+  const { hash } = useLocation();
+  return <Reset key={hash} token={hash.slice(1)} />;
+}
+
+function Reset({ token }: { token: string }) {
   useSystemTheme(true);
-  const { hash, search } = useLocation();
-  const token = hash.slice(1);
+  const { search } = useLocation();
   const app = new URLSearchParams(search).get("from") === "app";
   const [step, setStep] = useState<Step>(token ? "checking" : "email");
   const [email, setEmail] = useState(readSigninEmail);
