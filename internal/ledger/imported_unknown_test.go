@@ -18,6 +18,7 @@ func TestAnImportWithoutFiguresIsNotAFailedPlugIn(t *testing.T) {
 	}{
 		"csv, no figures":    {source: "csv_import"},
 		"rivnly, no figures": {source: "rivnly_import"},
+		"import, start only": {source: "csv_import", start: 40},
 		"live, no figures":   {source: "live", nothing: true},
 		"import, level":      {source: "csv_import", start: 40, end: 40, nothing: true},
 	} {
