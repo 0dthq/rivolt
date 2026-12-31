@@ -161,11 +161,8 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
   const [badUrls, setBadUrls] = useState<string[]>([]);
   // Driving or charging the panel takes the whole width and there is no picture (it is not even requested); parked, asleep or offline the
   // picture stays, since it shows the open doors, frunk and tailgate. Until the first state arrives nothing is requested either.
-  const showPicture = !state.isLoading && !(s && (isCharging(s) || isDriving(s)));
+  const showPicture = !liveV2 && !state.isLoading && !(s && (isCharging(s) || isDriving(s)));
   const heroUrl = showPicture ? pickLiveImage(vehicle.images, s, light, vehicle.image_url, badUrls) : "";
-
-  // Parked, the picture stays: it shows the open doors, frunk and tailgate.
-  const picture = heroUrl ? <img src={heroUrl} onError={() => setBadUrls((f) => [...f, heroUrl])} alt={name} loading="lazy" className="mx-auto max-h-44 w-full max-w-sm object-contain" /> : null;
 
   // Design "live_v2": every mode has its own view of the details Now leaves out.
   if (liveV2 && s) {
@@ -189,7 +186,7 @@ function LiveVehicleCard({ vehicle }: { vehicle: Vehicle }) {
             Reconnecting to your vehicle. These are the last known values.
           </p>
         )}
-        {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} picture={picture && s && isPluggedIn(s) ? <PlugPicture kw={s.charger_power_kw} className="mx-auto w-full max-w-sm">{picture}</PlugPicture> : picture} />}
+        {driving ? <LiveDrivingView vehicle={vehicle} state={s} /> : <LiveStillView vehicle={vehicle} state={s} charging={isCharging(s) ? <ChargingDetail vehicle={vehicle} state={s} /> : null} />}
         <p data-testid="live-footer" className="text-[11px] text-neutral-500">
           {[vehicle.model, vehicle.trim_name, vehicle.model_year || null, vehicle.pack_kwh ? `${vehicle.pack_kwh} kWh pack` : null, vehicle.vin ? `VIN ${vehicle.vin.slice(-6)}` : null, `Updated ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`].filter(Boolean).join(" · ")}
         </p>
@@ -571,7 +568,7 @@ export function isCharging(s: Pick<VehicleState, "charger_status" | "charger_sta
 // isPluggedIn interprets Rivian's charger_status field. The
 // connected-charging and connected-not-charging states are the only
 // ones that mean there's a physical cable in the port.
-function isPluggedIn(s: Pick<VehicleState, "charger_status">): boolean {
+export function isPluggedIn(s: Pick<VehicleState, "charger_status">): boolean {
   const st = (s.charger_status || "").toLowerCase();
   return st.startsWith("chrgr_sts_connected");
 }
@@ -675,7 +672,7 @@ function ChargingDetail({
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, cs === "charging_ready" || cs === "charging_complete");
 
   return (
-    <div data-testid="live-session-card" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+    <div data-testid="live-session-card" className={liveV2 ? undefined : "rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3"}>
       <div className="mb-2 flex items-center justify-between">
         <div className="text-[11px] uppercase tracking-wide text-emerald-300">
           Charging session
@@ -737,7 +734,7 @@ function ChargingDetail({
             </div>
           )}
           {stats.map((x) => (
-            <Figure key={x.k} stat={x} all={allEst} />
+            <Figure key={x.k} stat={x} all={allEst} stacked={liveV2} />
           ))}
           {priceText && !haveCost ? <Field label="Cost so far" value={priceText} /> : null}
         </div>
@@ -770,7 +767,7 @@ function ChargingDetail({
           Live-session fetch failed: {String(sess.error)}
         </p>
       ) : null}
-      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} /> : null}
+      {liveV2 && isActiveState ? <LiveChargeGraph vehicleId={vehicle.id} packShown={!!state.pack_temp_avg_c} /> : null}
     </div>
   );
 }
@@ -1056,7 +1053,7 @@ function formatPrice(price: string, currency: string): string {
 const LIVE_ORDER = ["Rate", "Range added", "Added", "Elapsed", "Remaining", "Cost so far"];
 
 // One figure: a worked-out one reads "estimated" to a screen reader, and carries a small "est." only in a mixed group (all estimated: the heading says it once).
-function Figure({ stat: x, all }: { stat: Stat; all: boolean }) {
+function Figure({ stat: x, all, stacked }: { stat: Stat; all: boolean; stacked: boolean }) {
   const label = x.k === "Added" ? "Energy" : x.k;
   return (
     <div data-testid={`live-${label.toLowerCase().replace(/ /g, "-")}`}>
@@ -1065,7 +1062,7 @@ function Figure({ stat: x, all }: { stat: Stat; all: boolean }) {
         {x.est && <span className="sr-only">estimated </span>}
         {x.v}
         {x.est && !all && x.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-[11px] text-neutral-500">est.</span>}
-        {x.note && <span className="ml-1.5 text-[11px] text-neutral-500">{x.note}</span>}
+        {x.note && <span className={stacked ? "block text-[11px] text-neutral-500" : "ml-1.5 text-[11px] text-neutral-500"}>{x.note}</span>}
       </div>
     </div>
   );

@@ -1,1 +1,1 @@
-- Live now has its own page in every mode: the map and the drive figures while driving, the charge in detail while charging, and doors, windows, tires and the truck itself while parked.
+- Live now has its own page in every mode: the map and the drive figures while driving, the charge in detail while charging, and, while parked, your truck drawn with its tire pressures and anything open.

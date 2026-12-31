@@ -21,7 +21,7 @@ function show(over: Partial<VehicleState>) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={null} picture={null} />
+        <LiveStillView vehicle={vehicle} state={{ ...silent, ...over } as VehicleState} charging={null} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -36,29 +36,39 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the Live page while parked", () => {
-  it("has no row and no card for what the truck does not report", () => {
+  it("has no row, picture or card for what the truck does not report", () => {
     show({});
-    for (const id of ["live-closures-card", "live-tires", "live-charging-card", "live-truck-card", "live-problems"]) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ["live-truck-view", "live-tires", "live-charging-card", "live-truck-card", "live-problems"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(document.body.textContent).not.toContain("—");
   });
 
-  it("shows what is open first, then each reported thing", () => {
+  it("marks what is open on the truck and names it, with the tires under the wheels", () => {
     show({ closures_unreported: [], frunk_closed: false, locked: false, window_front_left_closed: "open", twelve_volt_battery_health: "NORMAL_OPERATION", odometer_km: 16_093.44, tire_pressure_fl_bar: 2.9 });
     expect(screen.getByTestId("live-problems").textContent).toBe("Open: frunk, a window · Unlocked");
-    expect(screen.getByTestId("live-closures-card").textContent).toContain("FrunkOpen");
-    expect(screen.getByTestId("live-closures-card").textContent).toContain("Window, front leftOpen");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Front left windowFrunk");
+    expect(screen.getByTestId("live-open-front-window")).toBeTruthy();
+    expect(screen.getByTestId("live-open-frunk")).toBeTruthy();
+    expect(screen.queryByTestId("live-open-front-door")).toBeNull();
+    expect(screen.getByTestId("live-closures").textContent).toBe("Open: frunk, a window · Unlocked");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
     expect(screen.getByTestId("live-truck-card").textContent).toContain("12V batteryNormal");
-    expect(screen.getByTestId("live-tires").textContent).toContain("42 psi");
+    expect(screen.getByTestId("live-tires").textContent).toBe("Front tires, psiL 42");
   });
 
   it("names the open door and says one line when everything is shut", () => {
     show({ closures_unreported: [], locked: true, doors_closed: false, closures_open: 1 << 12 });
-    expect(screen.getByTestId("live-problems").textContent).toBe("Open: rear left door");
-    expect(screen.getByTestId("live-closures-card").textContent).toContain("Rear left doorOpen");
+    expect(screen.getByTestId("live-open-names").textContent).toBe("Rear left door");
     cleanup();
     show({ closures_unreported: [], locked: true, closures_complete: true, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
     expect(screen.getByTestId("live-closures").textContent).toBe("All closed and locked");
+    expect(screen.queryByTestId("live-open-names")).toBeNull();
     expect(screen.queryByTestId("live-problems")).toBeNull();
+  });
+
+  it("says only what was reported when something was not, and gives the plug as a plain row", () => {
+    show({ closures_unreported: ["tailgate", "tonneau"], locked: true, charger_status: "chrgr_sts_not_connected", power_state: "ready" });
+    expect(screen.getByTestId("live-closures").textContent).toBe("Doors, frunk, liftgate closed · Locked");
+    expect(screen.getByTestId("live-charging-card").textContent).toContain("PlugNot connected");
+    expect(screen.getByTestId("live-truck-card").textContent).toContain("PowerAwake");
   });
 });
