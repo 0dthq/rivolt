@@ -24,6 +24,7 @@ func TestArrivalOf(t *testing.T) {
 		"too little driven": arrivalOf(60, 200, f(20), 4, 1),
 		"no destination":    arrivalOf(60, 200, nil, 40, 16),
 		"no battery":        arrivalOf(0, 200, f(20), 40, 16),
+		"below empty":       arrivalOf(60, 200, f(250), 40, 16),
 	} {
 		if a != nil {
 			t.Errorf("%s: %+v, want none", name, a)

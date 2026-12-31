@@ -44,7 +44,8 @@ type liveArrival struct {
 }
 
 // arrivalOf is the mean of what this drive has used per mile and the truck's own range figure; with no range figure, the drive's own use
-// alone. nil without the distance left, before 10 miles and 3 points of battery, or without a battery reading.
+// alone. nil without the distance left, before 10 miles and 3 points of battery, without a battery reading, or when the whole estimate is
+// below empty (a 0 would read as a sure arrival on nothing). With a charging stop ahead the caller does not ask.
 func arrivalOf(socNow, rangeMi float64, milesLeft *float64, driveMi, socUsed float64) *liveArrival {
 	if milesLeft == nil || socNow <= 0 || driveMi < 10 || socUsed < 3 {
 		return nil
@@ -61,14 +62,18 @@ func arrivalOf(socNow, rangeMi float64, milesLeft *float64, driveMi, socUsed flo
 			off = 10
 		}
 	}
+	if pct+off < 0 {
+		return nil
+	}
 	at := func(v float64) int { return int(math.Min(100, math.Max(0, math.Round(v)))) }
 	return &liveArrival{LowPct: at(pct - off), HighPct: at(pct + off)}
 }
 
 // liveDestinationFor is the monitor's trip for the vehicle with the arrival estimate from its own drive and state.
 func liveDestinationFor(mon *rivian.StateMonitor, vehicleID string) liveDestinationWire {
-	wire := liveDestinationOf(mon.NavDestination(vehicleID))
-	if wire.Trip == nil {
+	t, ok := mon.NavDestination(vehicleID)
+	wire := liveDestinationOf(t, ok)
+	if wire.Trip == nil || t.ChargeAhead {
 		return wire
 	}
 	d := mon.ActiveDrive(vehicleID)

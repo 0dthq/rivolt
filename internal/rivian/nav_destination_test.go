@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,7 +86,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 	if res != NavResultOK || f == nil || f.Info == nil {
 		t.Fatalf("result %q frame %v", res, f)
 	}
-	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}}
+	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}, StopCharges: []bool{false, false}}
 	if !reflect.DeepEqual(*f.Info, want) {
 		t.Errorf("info %+v, want %+v", *f.Info, want)
 	}
@@ -94,7 +95,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 func TestDecodeNavInfoChargeStopDestination(t *testing.T) {
 	route := fxCat(fxStops(fxChargeStop("Fast Charger", 33, -99))...)
 	f, res := decodeNavFrame(rvmNavTripInfo, fxB64(fxTripInfo(route)), navNow)
-	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 {
+	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 || !slices.Equal(f.Info.StopCharges, []bool{true}) {
 		t.Fatalf("result %q info %+v", res, f)
 	}
 }

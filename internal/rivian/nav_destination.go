@@ -1,6 +1,7 @@
 package rivian
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"math"
@@ -62,6 +63,8 @@ type NavInfo struct {
 	LegMetres []float64 // distance of each leg
 	Route     string    // encoded polyline, as sent
 	StopNames []string  // one per stop, "" when a stop has none we can use
+	// StopCharges says which stops are charging stops, one per stop.
+	StopCharges []bool
 }
 
 // NavStop is the stop the truck reaches next, when that is not the destination itself.
@@ -97,6 +100,8 @@ type NavTrip struct {
 	HasDist  bool
 	Route    string
 	NextStop *NavStop
+	// ChargeAhead: a charging stop is still to come before the destination, so the battery on arrival cannot be told from the battery now.
+	ChargeAhead bool
 }
 
 func pbNumber(wire int, val []byte) (float64, bool) {
@@ -363,9 +368,9 @@ func decodeNavInfo(raw []byte) (*NavInfo, error) {
 		return nil, navRangeError(NavRangeCoordZero)
 	}
 	info.Lat, info.Lon = lat, lon
-	info.StopNames = make([]string, len(stops))
+	info.StopNames, info.StopCharges = make([]string, len(stops)), make([]bool, len(stops))
 	for i, stop := range stops {
-		info.StopNames[i] = stop.name()
+		info.StopNames[i], info.StopCharges[i] = stop.name(), stop.isCharge
 	}
 	return info, nil
 }
@@ -461,7 +466,7 @@ func (s *navStore) apply(vehicleID string, f *NavFrame) {
 			e.prog = nil // a progress frame of the old trip must not time the new one
 			s.cleared(NavClearNewTrip)
 		}
-		if e.info.Stops != f.Info.Stops || !slices.Equal(e.info.StopNames, f.Info.StopNames) {
+		if e.info.Stops != f.Info.Stops || !slices.Equal(e.info.StopNames, f.Info.StopNames) || !slices.Equal(e.info.StopCharges, f.Info.StopCharges) {
 			e.stopsChanged = true
 		}
 		e.info, e.infoAt = f.Info, s.now()
@@ -502,6 +507,13 @@ func (s *navStore) get(vehicleID string) (NavTrip, bool) {
 	trip := NavTrip{Name: e.info.Name, Lat: e.info.Lat, Lon: e.info.Lon, ETA: e.prog.ETA, MetresLeft: left, HasDist: e.prog.HasLegDist, Route: e.info.Route}
 	if i := e.prog.NextStop; !e.stopsChanged && i < e.info.Stops-1 && i < len(e.info.StopNames) && e.info.StopNames[i] != "" {
 		trip.NextStop = &NavStop{Name: e.info.StopNames[i], Metres: e.prog.LegMetres, HasDist: e.prog.HasLegDist}
+	}
+	from := e.prog.NextStop
+	if e.stopsChanged {
+		from = 0 // the progress is about the old list of stops: any charging stop may still be ahead
+	}
+	for i := from; i < len(e.info.StopCharges)-1; i++ {
+		trip.ChargeAhead = trip.ChargeAhead || e.info.StopCharges[i]
 	}
 	return trip, true
 }
@@ -553,6 +565,11 @@ func (s *navStore) clearAll(reason string) {
 // SetNavClockForTest and ApplyNavFrameForTest let the API tests drive the trip store through the mounted route: a trip is fed in, the clock
 // moves, and the endpoint's answer is read. Nothing in the server calls them.
 func (m *StateMonitor) SetNavClockForTest(now func() time.Time) { m.nav.now = now }
+
+// ApplyStateForTest folds one vehicleState push, as the subscription would, so an API test has a state and an open drive to read.
+func (m *StateMonitor) ApplyStateForTest(ctx context.Context, vehicleID string, st *State) {
+	m.applyVehicleStatePush(ctx, vehicleID, st)
+}
 
 // ApplyNavFrameForTest folds one frame into the trip store, as a decoded drive-dynamics frame would.
 func (m *StateMonitor) ApplyNavFrameForTest(vehicleID string, f *NavFrame) { m.nav.apply(vehicleID, f) }
