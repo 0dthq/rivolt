@@ -265,7 +265,7 @@ function PriceStep({ onNext }: { onNext: () => void }) {
 // Step 3. The finished charge and its cost; the other kinds stay in Settings. Where the browser cannot push, it says so.
 function NotifyStep({ onNext }: { onNext: () => void }) {
   const status = useQuery({ queryKey: ["push-status"], queryFn: () => backend.pushStatus(), retry: 0, staleTime: 60_000 });
-  const appUrl = useIosAppUrl();
+  const appUrl = useIosAppUrl("site");
   const [state, setState] = useState<"idle" | "busy" | "on" | "blocked" | "error">("idle");
   if (!pushSupported() || (status.isSuccess && !status.data.enabled)) {
     return (
