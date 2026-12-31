@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"sort"
@@ -377,6 +378,8 @@ func deviceLabel(s string) string {
 type appProviderChoice struct {
 	Name string
 	Href string
+	// Apple's button is white with its logo, as on the web (ProviderButton.tsx).
+	Apple bool
 }
 
 // appChoose is what the app's sign-in page shows.
@@ -388,16 +391,33 @@ type appChoose struct {
 	Also string
 	// Trial is the free-trial line, "" where new accounts get none.
 	Trial string
+	// Font is the address of the build's Geist file on this server, "" without one: then the system font.
+	Font string
+}
+
+// appChooseFont finds this build's Geist file (Vite puts a hash in the name).
+func appChooseFont(web fs.FS) string {
+	if web == nil {
+		return ""
+	}
+	entries, _ := fs.ReadDir(web, "assets") // no web build: no entries
+	for _, e := range entries {
+		if n := e.Name(); strings.HasPrefix(n, "geist-latin-wght-normal-") && strings.HasSuffix(n, ".woff2") {
+			return "/assets/" + n
+		}
+	}
+	return ""
 }
 
 func appChooseData(d Deps, ps []oidc.ProviderListing) appChoose {
-	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps))}
+	c := appChoose{Providers: make([]appProviderChoice, 0, len(ps)), Font: appChooseFont(d.WebFS)}
 	var also []string
 	email := false
 	for _, p := range ps {
 		c.Providers = append(c.Providers, appProviderChoice{
-			Name: p.DisplayName,
-			Href: p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
+			Name:  p.DisplayName,
+			Href:  p.StartURL + "?return=" + url.QueryEscape(appFinishPath),
+			Apple: p.Name == "apple",
 		})
 		if p.Name == "hydra" {
 			email = true
@@ -436,22 +456,32 @@ func appTrialLine(p entitlements.Policy, now time.Time) string {
 
 // appChooseProvider is the first page of the app's sign-in sheet on a server
 // with more than one sign-in provider (rivolt.dev) or with open sign-ups:
-// existing accounts pick theirs, a new person can create one by email. Colours as on the consent
-// page. html/template escapes the names and links.
+// existing accounts pick theirs, a new person can create one by email. It looks
+// like the sign-up page after it (SignupPage.tsx, colours from index.css), but
+// carries everything itself: no script, nothing from another server.
+// html/template escapes the names and links.
 var appChooseProvider = template.Must(template.New("choose").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sign in to Rivolt</title>
 <meta name="color-scheme" content="light dark">
-<style>:root{color-scheme:light dark}
-body{font:17px -apple-system,system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;background:#fff;color:#111}
-a{color:inherit}.choice{display:block;padding:.9rem 1rem;margin:.6rem 0;border:1px solid #ccc;border-radius:.6rem;text-decoration:none}
-h2{font-size:1.2rem;margin:2rem 0 .3rem}.note{color:#666;font-size:15px}
-@media (prefers-color-scheme:dark){body{background:#111;color:#f2f2f2}.choice{border-color:#666}.note{color:#b0b0b0}}</style>
-</head><body><h1>Sign in to Rivolt</h1>
-{{range .Providers}}<a class="choice" href="{{.Href}}">Continue with {{.Name}}</a>{{end}}
-{{if .CreateHref}}<h2>New here?</h2>
+<style>{{if .Font}}@font-face{font-family:Geist;src:url('{{.Font}}') format('woff2');font-weight:100 900;font-display:swap}{{end}}
+:root{color-scheme:light dark;--bg:#fafafa;--line:#e5e5e5;--box:#f5f5f5;--ink:#171717;--soft:#404040;--link:#007a55;--mark:#007a55;--glow:none;--sheen:none;--edge:0 1px 2px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(13.5% .009 262);--line:oklch(24.5% .013 262);--box:oklch(17.5% .011 262);--ink:#f5f5f5;--soft:#a1a1a1;--link:#00bc7d;--mark:#00d492;--glow:radial-gradient(120% 60% at 50% -10%,oklch(40% .05 250/.18),transparent 70%);--sheen:linear-gradient(180deg,oklch(100% 0 0/.03),transparent 45%);--edge:inset 0 1px 0 0 oklch(100% 0 0/.07)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:2.5rem 1rem;background:var(--glow) var(--bg);color:var(--ink);font:14px/1.45 Geist,-apple-system,system-ui,sans-serif}
+main{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--line);border-radius:.75rem;background:var(--sheen);box-shadow:var(--edge)}
+.brand{display:flex;align-items:center;gap:.5rem;margin-bottom:1.5rem;font-size:18px;font-weight:600;letter-spacing:-.025em}.logo{color:var(--mark)}
+h1,h2{font-size:16px;font-weight:600;margin:0 0 .75rem}h2{margin:1.5rem 0 .25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+.choice{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;margin-top:.5rem;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--box);color:var(--ink);font-weight:500;text-decoration:none}
+.apple{background:#fff;color:#000;border-color:#a1a1a1}.create{background:oklch(52% .135 163.2);border-color:transparent;color:#fff;font-weight:600}
+.note{color:var(--soft);margin:.75rem 0 0}h2+.note{margin:0 0 .75rem}.note a{color:var(--link);text-underline-offset:2px}</style>
+</head><body><main>
+<div class="brand"><svg class="logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".9"/><path d="M36 10 L18 36 H30 L26 54 L46 26 H34 Z" fill="currentColor"/></svg>Rivolt</div>
+<h1>Sign in to Rivolt</h1>
+{{range .Providers}}<a class="choice{{if .Apple}} apple{{end}}" href="{{.Href}}">{{if .Apple}}<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>{{end}}Continue with {{.Name}}</a>
+{{end}}{{if .CreateHref}}<h2>New here?</h2>
 {{if .Also}}<p class="note">Continuing with {{.Also}} creates your account. Or use your email:</p>{{end}}
-<a class="choice" href="{{.CreateHref}}">Create an account with email</a>
+<a class="choice create" href="{{.CreateHref}}">Create an account with email</a>
 {{if .Trial}}<p class="note">{{.Trial}}</p>{{end}}{{end}}
 <p class="note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
-</body></html>`))
+</main></body></html>`))

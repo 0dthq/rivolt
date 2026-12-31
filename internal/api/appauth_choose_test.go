@@ -1,8 +1,11 @@
 package api
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/apohor/rivolt/internal/entitlements"
@@ -104,5 +107,34 @@ func TestAppChooseSkipsThePageOnlyWithNothingToChoose(t *testing.T) {
 	}
 	if got := appChooseData(Deps{}, chooseProviders).only(); got != "" {
 		t.Errorf("three providers: skipped to %q", got)
+	}
+}
+
+// The page is the first one a new person sees: it carries the logo, and the site's font from this server's own build. It must not run a
+// script or ask another server for anything; a build without the web app gets the system font.
+func TestAppChoosePageLooksLikeTheSite(t *testing.T) {
+	const font = "assets/geist-latin-wght-normal-Ab_1-x9Z.woff2"
+	built := choosePage(t, Deps{SignupRequests: &signuprequests.Store{}, WebFS: fstest.MapFS{
+		font: {}, "assets/geist-mono-latin-wght-normal-XN7g48iV.woff2": {}, "assets/index-AAAA.js": {},
+	}})
+	if !strings.Contains(built, "url('/"+font+"')") {
+		t.Errorf("the page doesn't use the build's Geist file")
+	}
+	bare := choosePage(t, Deps{})
+	if strings.Contains(bare, "@font-face") {
+		t.Error("no web build: the page still asks for a font file")
+	}
+	outside := regexp.MustCompile(`(?i)<script|<link|<img|@import|\son\w+=|(?:href|src)="(?:https?:)?//|url\(['"]?(?:https?:)?//`)
+	for name, page := range map[string]string{"built": built, "bare": bare} {
+		if !strings.Contains(page, `<svg class="logo"`) || !strings.Contains(page, "system-ui") {
+			t.Errorf("%s: no logo or no system font to fall back to", name)
+		}
+		if m := outside.FindString(page); m != "" {
+			t.Errorf("%s: the page has %q", name, m)
+		}
+	}
+	// The build names the file after this source; renamed, the page would quietly lose the font.
+	if _, err := os.Stat("../../web/src/assets/fonts/geist-latin-wght-normal.woff2"); err != nil {
+		t.Error(err)
 	}
 }
