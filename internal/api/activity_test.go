@@ -193,7 +193,7 @@ func TestActivityThroughTheRouter(t *testing.T) {
 	}
 	for name, u := range map[string]string{
 		"bad time":    "?since=nope",
-		"too wide":    "?since=2024-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
+		"too wide":    "?since=1900-01-01T00:00:00Z&until=2026-01-01T00:00:00Z",
 		"bad vehicle": "?vehicle_id=a%20b",
 		"bad radius":  "?round_trip_radius_m=0",
 		"huge radius": "?round_trip_radius_m=99999",
@@ -204,6 +204,22 @@ func TestActivityThroughTheRouter(t *testing.T) {
 	} {
 		if w := get("https://rivolt.dev/api/activity"+u, true); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", name, w.Code)
+		}
+	}
+}
+
+// The iPhone's "All time" asks from 1 January 2020 to tomorrow. Activity and the charge split answer it; chart-points still
+// refuses it, because shipped apps freeze drawing that many days.
+func TestPeriodRoutesTakeAllTime(t *testing.T) {
+	r := New(Deps{})
+	uid := uuid.New()
+	for route, want := range map[string]int{"/api/activity": http.StatusOK, "/api/charge-split": http.StatusOK, "/api/chart-points": http.StatusBadRequest} {
+		req := httptest.NewRequest(http.MethodGet, "https://rivolt.dev"+route+"?since=2020-01-01T06:00:00Z&until=2027-01-01T06:00:00Z", nil)
+		req = req.WithContext(auth.WithUser(req.Context(), uid))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("%s: %d %s, want %d", route, w.Code, w.Body.String(), want)
 		}
 	}
 }

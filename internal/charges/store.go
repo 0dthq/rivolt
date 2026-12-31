@@ -1799,3 +1799,16 @@ func (s *Store) SetLocationOverride(ctx context.Context, externalID string, reco
 	}
 	return nil
 }
+
+// CountWindow is how many listed charges (a minute or more) started in [from, to): one truck's, or every truck's for an empty id.
+func (s *Store) CountWindow(ctx context.Context, rivianVehicleID string, from, to time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM charges c
+		JOIN vehicles v ON v.id = c.vehicle_id
+		WHERE c.user_id = $1
+		  AND c.ended_at - c.started_at >= interval '1 minute'
+		  AND ($2::text = '' OR v.rivian_vehicle_id = $2::text)
+		  AND c.started_at >= $3 AND c.started_at < $4`, s.userID, rivianVehicleID, from, to).Scan(&n)
+	return n, err
+}
