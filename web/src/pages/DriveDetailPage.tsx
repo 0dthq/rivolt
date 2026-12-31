@@ -404,10 +404,10 @@ export default function DriveDetailPage() {
         const [from, to] = [new Date(legs![i].StartedAt).getTime(), new Date(legs![i].EndedAt).getTime()];
         const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() >= from && new Date(p.At).getTime() <= to))).map((p) => ({ lat: p.Lat, lon: p.Lon, at: p.At }));
         if (!track.length) return null;
-        // With the leg's recorded ends, as a single drive's: a first fix that came late still counts from home.
+        // Pinned at the leg's recorded end, at both ends (it is an outing from there and back): a first fix that came late still counts from home.
         const l = legs![i];
         const pin = (lat: number, lon: number, at: (typeof track)[number]) => (lat || lon ? { lat, lon } : at);
-        const turn = loopSplit([pin(l.StartLat, l.StartLon, track[0]), ...track, pin(l.EndLat, l.EndLon, track[track.length - 1])])?.turn;
+        const turn = loopSplit([pin(l.EndLat, l.EndLon, track[0]), ...track, pin(l.EndLat, l.EndLon, track[track.length - 1])])?.turn;
         return turn == null ? null : Math.floor(new Date(track[Math.max(0, Math.min(track.length - 1, turn - 1))].at).getTime() / 1000);
       }),
     [lanes, legs, driveSamples],
