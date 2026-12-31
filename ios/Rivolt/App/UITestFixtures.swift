@@ -33,10 +33,20 @@ enum UITestLaunch {
         return raw.split(separator: ":").map { URL(fileURLWithPath: String($0), isDirectory: true) }
     }
 
+    /// Xcode has the app copy every log line, XCTest's own among them, to a terminal that xcodebuild reads. When xcodebuild reads slowly or not at all,
+    /// the write blocks the main thread and every UI query hangs. Here a line that does not fit is dropped instead.
+    private static func neverWaitForTheLogReader() {
+        for fd in [STDOUT_FILENO, STDERR_FILENO] {
+            let flags = fcntl(fd, F_GETFL)
+            if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
+        }
+    }
+
     /// The app's state for a UI-test launch: signed in, every call answered from the fixtures.
     @MainActor
     static func makeState() -> AppState? {
         guard let dirs = directories else { return nil }
+        neverWaitForTheLogReader()
         FixtureURLProtocol.directories = dirs
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FixtureURLProtocol.self]
