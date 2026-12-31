@@ -73,7 +73,7 @@ enum TripReceiptLogic {
 
     /// No place, date or name: the file name says the kind and nothing else (DA R9).
     static let fileName = "rivolt-trip-plan.png"
-    static let footer = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Not affiliated with Rivian."]
+    static let footer = ["Planned with Rivolt · rivolt.dev/app", "An estimate; real conditions change it.", "Not affiliated with Rivian."]
 
     /// Whole minutes: "1 h 27 min", "18 min".
     static func hmin(_ seconds: Double) -> String {

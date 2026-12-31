@@ -7,7 +7,7 @@ import Foundation
 enum TripCardLogic {
     /// No place, date or name: the file name says the kind and nothing else.
     static let fileName = "rivolt-trip.png"
-    static let footer = ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
+    static let footer = ["Recorded with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."]
 
     /// What the image reveals, in plain words, for the parts that are really on it.
     static func says(_ p: ShareParts) -> String {
