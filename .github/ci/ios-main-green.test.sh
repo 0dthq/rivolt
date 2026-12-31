@@ -267,6 +267,17 @@ start "main has not decided: ask again" 2 "not decided" "$(run 43 "$g" push in_p
 start "main's run is not listed: ask again" 2 "No run on main" "$(pr 30 "$q" failure)"
 git checkout -q -B gt "$g"; mkdir -p ios/store; echo text >ios/store/listing.md; gt=$(save "an App Store text landed after the merge")
 on=gt T=$gt start "a store text after the merge, main ran the suite itself: no" 3 "Not needed" "$(run 2 "$g" push completed failure)" "$(pr 30 "$q" failure)"
+text_only() { # name, commit, want, paths...
+  local name=$1 c=$2 want=$3 got; shift 3
+  printf '%s\n' "$@" | MAIN_REF=main bash "$here/ios-main-green.sh" --text-only "$c" >/dev/null 2>&1; got=$?
+  [ "$got" = "$want" ] || { echo "FAIL --text-only $name: exit $got, want $want"; fail=1; }
+}
+text_only "a store text alone" "$gt" 0 ios/store/listing.md
+text_only "a store text and code" "$gt" 1 ios/store/listing.md ios/a
+text_only "another file of the store folder" "$gt" 1 ios/store/shot.png
+text_only "no changed file at all" "$gt" 1 ""
+text_only "a text the app reads" "$m_read" 1 ios/store/listing.md
+text_only "a commit that is not there" 0000000000000000000000000000000000000000 1 ios/store/listing.md
 git checkout -q g
 E=$u start "a PR that is not merged: no" 3 "Not needed" "$skipped" "$(pr 30 "$u" failure)"
 

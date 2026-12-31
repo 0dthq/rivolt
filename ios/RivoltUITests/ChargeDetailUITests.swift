@@ -68,9 +68,7 @@ final class ChargeDetailUITests: XCTestCase {
     /// A swipe up that starts on the charge curve scrolls the page, like a swipe anywhere else: the chart's own touch once held the page still.
     func testASwipeThatStartsOnTheCurveScrollsThePage() {
         let app = launch(["-uitest-charge-curve"])
-        let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        app.buttons["Activity"].firstMatch.tapTab()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()

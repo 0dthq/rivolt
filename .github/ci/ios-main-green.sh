@@ -4,6 +4,7 @@
 #   .github/ci/ios-main-green.sh SHA                 exit 0: yes
 #   .github/ci/ios-main-green.sh --twin SHA          may main's own run for SHA be skipped? (ios.yml, gate) exit 0: yes
 #   .github/ci/ios-main-green.sh --start SHA HEAD    the PR run for HEAD ended: must main's run start after all? (ios-main-after-pr.yml) exit 0: yes, 3: no, 2: ask again
+#   .github/ci/ios-main-green.sh --text-only SHA     are the changed paths on stdin all App Store text at SHA? (ios.yml, gate, for a PR) exit 0: yes
 #
 # One full run is enough. Either of these passes:
 #   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml, scripts/ios-ci.sh and the UI split
@@ -34,7 +35,7 @@
 set -euo pipefail
 
 mode=release
-case "${1:-}" in --twin|--start) mode=${1#--}; shift ;; esac
+case "${1:-}" in --twin|--start|--text-only) mode=${1#--}; shift ;; esac
 sha=${1:?usage: ios-main-green.sh [--twin|--start] SHA [HEAD]}
 ended=${2:-}
 [ "$mode" != start ] || [ -n "$ended" ] || { echo "--start needs the PR run's head" >&2; exit 1; }
@@ -61,6 +62,13 @@ app_tree() {
   texts_read "$1" || list=$(awk -F'\t' -v t="^$texts\$" '$2 !~ t' <<<"$list")
   git hash-object --stdin <<<"$list"
 }
+if [ "$mode" = text-only ]; then
+  n=0
+  while IFS= read -r f; do [[ $f =~ ^$texts$ ]] || exit 1; n=$((n + 1)); done
+  [ "$n" -gt 0 ] && git rev-parse -q --verify "$sha^{commit}" >/dev/null && ! texts_read "$sha" || exit 1
+  echo "Only App Store text changed: no iPhone job builds or tests with it."
+  exit 0
+fi
 want=$(app_tree "$sha")
 
 # The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
