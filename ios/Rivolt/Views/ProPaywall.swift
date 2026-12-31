@@ -243,10 +243,9 @@ enum ProCopy {
     /// The Settings plan card, one state at a time (the web's `planCardCopy`).
     static func card(_ state: PlanState, window: FreeWindow = .unknown, now: Date = .now) -> (title: String, line: String)? {
         switch state {
-        case .off:
+        // No card for the old free phase: it would call recording free right above "Recording your truck" as part of Pro.
+        case .off, .free:
             return nil
-        case .free:
-            return ("Free tier", "Recording, alerts, \(window.history) and the full export, always.")
         case .pro(let source, let end):
             let renews = PlanLogic.date(end).map { ", renews \($0)" } ?? ""
             switch source {
