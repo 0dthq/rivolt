@@ -20,7 +20,8 @@ func TestTireStatusClassIsBounded(t *testing.T) {
 	for in, want := range map[string]string{
 		"Warning_Soft": "low", " WARNING_HARD ": "low", "warning puncture": "low", "Warning-Soft": "low",
 		"Normal": "not_low", "NORMAL": "not_low", "": "missing", "  ": "missing",
-		"low": "other", "ok": "other", "unspecified": "other", "unknown": "other", "undefined": "other", "<script>": "other",
+		"ok": "not_low", "OK": "not_low",
+		"low": "other", "unspecified": "other", "unknown": "other", "undefined": "other", "<script>": "other",
 	} {
 		if got := tireStatusClass(in); got != want {
 			t.Errorf("tireStatusClass(%q) = %q, want %q", in, got, want)
@@ -116,7 +117,7 @@ func TestTheTireWordTableIsPinned(t *testing.T) {
 	}
 	// Everything else makes no claim: the enum's UNSPECIFIED, the "unknown" prod sends for no status, and the words an earlier
 	// version guessed (which are not in the app).
-	for _, w := range []string{"", "unspecified", "unknown", "squishy", "low", "very_low", "critical", "critically_low", "low_pressure", "ok", "lowish", "warning"} {
+	for _, w := range []string{"", "unspecified", "unknown", "squishy", "low", "very_low", "critical", "critically_low", "low_pressure", "lowish", "warning"} {
 		if TireStatusLow(w) || TireStatusNotLow(w) {
 			t.Errorf("%q makes a claim but is not in the table", w)
 		}
@@ -127,7 +128,7 @@ func TestTheTireWordTableIsPinned(t *testing.T) {
 			t.Errorf("%q is not read as warning_soft", w)
 		}
 	}
-	for _, w := range []string{"TIRE_PRESSURE_STATUS_NORMAL"} {
+	for _, w := range []string{"TIRE_PRESSURE_STATUS_NORMAL", "OK"} {
 		if !TireStatusNotLow(w) {
 			t.Errorf("%q is not read as normal", w)
 		}
