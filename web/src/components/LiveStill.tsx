@@ -115,7 +115,7 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
       ["Port", s.charge_port_state && formatOpenClosed(s.charge_port_state)],
       ["Remote charging", formatBoolish(s.remote_charging_available)],
     ] as [string, string][]
-  ).flatMap(([k, v]) => (v && v !== "—" ? [`${k} ${v.toLowerCase()}`] : []));
+  ).flatMap(([k, v]) => (v && v !== "—" ? [`${k}: ${v.toLowerCase()}`] : []));
   const temp = (c: number | null | undefined) => (c ? formatTemperature(c, temperatureUnit, 0) : null);
   const cells = cellsText(s, temperatureUnit);
   const warning = chargerWarning(charging != null ? "charging" : "parked", s);
@@ -125,7 +125,7 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
   const allShut = closureLine(s) === "All closed and locked";
   const wrong = problems(s);
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
       {(warning || wrong.length > 0) && (
         <div data-testid="live-problems" className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-950/20 px-4 py-3 lg:col-span-2">
           {warning && <ChargerWarning warning={warning} />}
@@ -136,70 +136,83 @@ export function LiveStillView({ vehicle, state: s, charging, picture }: { vehicl
           ))}
         </div>
       )}
-      <div className="space-y-3">
+      {/* On a phone the two columns become one, in the order that matters: a charge then its battery and limits; parked, doors and tires first. */}
+      <div className="contents lg:block lg:space-y-3">
         {charging != null && (
-          <Card>
-            {charging}
-            {session.data && <EnergySplit session={session.data} />}
-          </Card>
+          <div className="order-1">
+            <Card>
+              {charging}
+              {session.data && <EnergySplit session={session.data} />}
+            </Card>
+          </div>
         )}
-        <Facts title="Doors and security" rows={closures} testid="live-closures-card">
-          {allShut || (charging == null && picture) ? (
-            <div className="mb-3">
-              {allShut && <ClosureNote state={s} />}
-              {charging == null && picture}
-            </div>
-          ) : undefined}
-        </Facts>
+        <div className={`${charging != null ? "order-4" : "order-1"} empty:hidden`}>
+          <Facts title="Doors and security" rows={closures} testid="live-closures-card">
+            {allShut || (charging == null && picture) ? (
+              <div className="mb-3">
+                {allShut && <ClosureNote state={s} />}
+                {charging == null && picture}
+              </div>
+            ) : undefined}
+          </Facts>
+        </div>
+        <div className={`${charging != null ? "order-5" : "order-2"} empty:hidden`}>
+          <Tires state={s} />
+        </div>
       </div>
-      <div className="space-y-3">
-        <Facts
-          title="Battery and cabin"
-          rows={[
-            { k: "Battery temperature", v: temp(s.pack_temp_avg_c) },
-            { k: "Cells", v: cells && cells.replace(/^cells /, "") },
-            { k: "Cabin", v: temp(s.cabin_temp_c) },
-            { k: "Outside", v: fieldHidden(vehicle, "outside_temp") ? null : temp(s.outside_temp_c) },
-            { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
-            { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
-            { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
-          ]}
-        />
-        <Tires state={s} />
-        <Facts
-          title="Charging"
-          testid="live-charging-card"
-          rows={[
-            { k: "Charge limit", v: s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
-            { k: "Charger", v: s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state) },
-            { k: fieldLabel(vehicle, "charge_time_remaining", "Time to full"), v: s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins) },
-            {
-              k: "Trip target",
-              v: s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && (s.trip_target_mins_remaining > 0 ? `${pct(s.trip_target_soc_pct, 0)} · ${formatChargeDuration(s.trip_target_mins_remaining)}` : pct(s.trip_target_soc_pct, 0)),
-            },
-          ]}
-        >
-          {quiet.length > 0 ? <p data-testid="live-plug" className="mb-3 text-xs text-neutral-500">{quiet.join(" · ")}</p> : undefined}
-        </Facts>
-        <Facts
-          title="Truck"
-          testid="live-truck-card"
-          rows={[
-            { k: "Odometer", v: miles(s.odometer_km) },
-            { k: "12V battery", v: formatTwelveVolt(s.twelve_volt_battery_health) },
-            { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
+      <div className="contents lg:block lg:space-y-3">
+        <div className={`${charging != null ? "order-2" : "order-3"} empty:hidden`}>
+          <Facts
+            title="Battery and cabin"
+            rows={[
+              { k: "Battery temperature", v: temp(s.pack_temp_avg_c) },
+              { k: "Cells", v: cells && cells.replace(/^cells /, "") },
+              { k: "Cabin", v: temp(s.cabin_temp_c) },
+              { k: "Outside", v: fieldHidden(vehicle, "outside_temp") ? null : temp(s.outside_temp_c) },
+              { k: "Preconditioning", v: formatPrecondition(s.cabin_preconditioning_status) },
+              { k: "Pet Comfort", v: isOn(s.pet_mode_status) && "On" },
+              { k: "Cabin hold", v: isOn(s.cabin_hold_status) && "On" },
+            ]}
+          />
+        </div>
+        <div className={`${charging != null ? "order-3" : "order-4"} empty:hidden`}>
+          <Facts
+            title="Charging"
+            testid="live-charging-card"
+            rows={[
+              { k: "Charge limit", v: s.charge_target_pct > 0 && pct(s.charge_target_pct, 0) },
+              { k: "Charger", v: charging == null && (s.charger_power_kw > 0 ? num(s.charger_power_kw, 1, "kW") : s.charger_state && formatChargerState(s.charger_state)) },
+              { k: fieldLabel(vehicle, "charge_time_remaining", "Time to full"), v: charging == null && s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins) },
+              {
+                k: "Trip target",
+                v: s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && (s.trip_target_mins_remaining > 0 ? `${pct(s.trip_target_soc_pct, 0)} · ${formatChargeDuration(s.trip_target_mins_remaining)}` : pct(s.trip_target_soc_pct, 0)),
+              },
+            ]}
+          >
+            {quiet.length > 0 ? <p data-testid="live-plug" className="mb-3 text-xs text-neutral-500">{quiet.join(" · ")}</p> : undefined}
+          </Facts>
+        </div>
+        <div className="order-6 empty:hidden">
+          <Facts
+            title="Truck"
+            testid="live-truck-card"
+            rows={[
+                { k: "12V battery", v: formatTwelveVolt(s.twelve_volt_battery_health) },
+              { k: "Wiper fluid", v: s.wiper_fluid_state && formatTitle(s.wiper_fluid_state) },
+              { k: "Odometer", v: miles(s.odometer_km) },
             { k: "Software", v: s.ota_current_version },
-            { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
-            { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
-            { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
-            { k: "Power", v: s.power_state && formatPower(s.power_state) },
-            { k: "Gear", v: s.gear && formatGear(s.gear) },
-            { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
-            { k: "Heading", v: s.heading_deg > 0 && formatHeading(s.heading_deg) },
-            { k: "Altitude", v: s.altitude_m !== 0 && s.altitude_m != null && num(s.altitude_m * 3.2808399, 0, "ft") },
-            { k: "Driver", v: s.active_driver_name?.trim() },
-          ]}
-        />
+              { k: "Update", v: otaAvailable !== "no" && otaAvailable !== "up-to-date" && otaAvailable },
+              { k: "Update status", v: step ? otaStepLine(step) : s.ota_status && formatTitle(s.ota_status) },
+              { k: "Installing", v: !step && s.ota_install_progress > 0 && pct(s.ota_install_progress, 0) },
+              { k: "Power", v: s.power_state && formatPower(s.power_state) },
+              { k: "Gear", v: s.gear && formatGear(s.gear) },
+              { k: "Drive mode", v: s.drive_mode && formatDriveMode(s.drive_mode) },
+              { k: "Heading", v: s.heading_deg > 0 && formatHeading(s.heading_deg) },
+              { k: "Altitude", v: s.altitude_m !== 0 && s.altitude_m != null && num(s.altitude_m * 3.2808399, 0, "ft") },
+              { k: "Driver", v: s.active_driver_name?.trim() },
+            ]}
+          />
+        </div>
       </div>
     </div>
   );
