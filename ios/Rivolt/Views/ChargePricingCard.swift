@@ -49,8 +49,11 @@ struct ChargePricingCard: View {
     @State private var editing = false
 
     var body: some View {
-        ChargePricingContent(charge: charge, model: model, isDemo: state.isDemo, onEdit: { editing = true }, onConfirm: confirm)
-            .task(id: charge.id) { await model.load(source: state.client, id: charge.id) }
+        ChargePricingContent(charge: charge, model: model, isDemo: state.isDemo, onEdit: { editing = true }, onConfirm: confirm, onUseForStop: useForStop)
+            .task(id: charge.id) {
+                model.describe(startedAt: charge.startedAt, vehicleID: charge.vehicleId)
+                await model.load(source: state.client, id: charge.id)
+            }
             .sheet(isPresented: $editing) {
                 ChargePricingEditor(charge: charge, model: model, onChanged: changed)
                     .followsAppearance()
@@ -59,6 +62,11 @@ struct ChargePricingCard: View {
 
     private func confirm() {
         Task { await model.confirm(source: state.client, id: charge.id, onChanged: changed) }
+    }
+
+    private func useForStop() {
+        // This charge's own price did not change: only the other screens read again.
+        Task { await model.useForStop(source: state.client) { _ in state.chargePricingChanged() } }
     }
 
     private func changed(_ row: ChargePriceRow?) {
@@ -74,6 +82,7 @@ struct ChargePricingContent: View {
     var isDemo = false
     let onEdit: () -> Void
     let onConfirm: () -> Void
+    var onUseForStop: () -> Void = {}
 
     private var summary: ChargePricing.Summary { ChargePricing.summary(charge) }
 
@@ -96,6 +105,7 @@ struct ChargePricingContent: View {
                 if let advice = s.advice { Text(advice).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
                 if let r = model.row, let state = r.networkState, !state.isEmpty { networkPanel(r, state: state) }
                 status
+                if let offer = model.stopOffer, !isDemo { stopPanel(offer) }
                 if isDemo {
                     Text("The demo truck's prices can't be changed.").themeText(.subline, color: Theme.textTertiary)
                 } else {
@@ -178,6 +188,36 @@ struct ChargePricingContent: View {
         Button(action: onEdit) { Text("Change").frame(maxWidth: .infinity, minHeight: 44) }
             .buttonStyle(ThemeSecondaryButtonStyle())
             .disabled(model.isSaving)
+    }
+
+    // MARK: The rest of the stop
+
+    @ViewBuilder
+    private func stopPanel(_ o: ChargePricingModel.StopOffer) -> some View {
+        if o.step == .done {
+            Label { Text("\(o.name) is used for the whole stop.") } icon: { AppIconView(.done, size: 20) }
+                .themeText(.subline, color: Theme.textBody)
+                .accessibilityIdentifier("stop-network-done")
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("This stop has \(o.others.count == 1 ? "another session" : "\(o.others.count) other sessions"). Use \(o.name) for \(o.others.count == 1 ? "it" : "them") too?")
+                    .themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                Button(action: onUseForStop) { Text(o.step == .saving ? "Saving…" : "Use \(o.name)").frame(maxWidth: .infinity, minHeight: 44) }
+                    .buttonStyle(ThemeButtonStyle())
+                    .disabled(o.step == .saving)
+                Button(action: model.declineStop) { Text("Not now").frame(maxWidth: .infinity, minHeight: 44) }
+                    .buttonStyle(ThemeSecondaryButtonStyle())
+                    .disabled(o.step == .saving)
+                if case .failed(let e) = o.step {
+                    Label { Text(e.message) } icon: { AppIconView(.warning, size: 18, relativeTo: .subheadline) }.themeText(.subline, color: Theme.estimate)
+                }
+            }
+            .padding(3 * Theme.unit)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))
+            .accessibilityIdentifier("stop-network")
+        }
     }
 
     // MARK: Status

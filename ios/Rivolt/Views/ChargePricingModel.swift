@@ -7,6 +7,12 @@ protocol ChargePricingSource: Sendable {
     func setChargePricing(id: String, patch: ChargePricingPatch) async throws
     func confirmChargePricing(id: String) async throws -> ChargePriceRow
     func chargingNetworks() async throws -> [ChargingNetwork]
+    func monthReceipts(month: String, timeZone: String, vehicleID: String?) async throws -> [LedgerReceipt]
+}
+
+extension ChargePricingSource {
+    /// A source with no statement has no stop to offer.
+    func monthReceipts(month: String, timeZone: String, vehicleID: String?) async throws -> [LedgerReceipt] { [] }
 }
 
 /// One charge's price on the phone: read when the charge's screen opens, changed by Save, Free, Clear, a network or Confirm. The price
@@ -67,6 +73,20 @@ final class ChargePricingModel {
     private(set) var networks: [ChargingNetwork] = []
     private(set) var saveState = SaveState.idle
 
+    /// A network just picked, offered for the other sessions of the same stop (one Money row).
+    struct StopOffer: Equatable {
+        enum Step: Equatable { case ask, saving, done, failed(SaveError) }
+        let name: String
+        let patch: ChargePricingPatch
+        let others: [LedgerSession]
+        var step = Step.ask
+    }
+    private(set) var stopOffer: StopOffer?
+    private var stop: (startedAt: Date, vehicleID: String)?
+
+    /// Which charge this is, so its stop can be found in that month's statement.
+    func describe(startedAt: Date, vehicleID: String) { stop = (startedAt, vehicleID) }
+
     init(row: ChargePriceRow? = nil, networks: [ChargingNetwork] = [], save: SaveState = .idle) {
         self.row = row
         self.networks = networks
@@ -100,6 +120,7 @@ final class ChargePricingModel {
             return false
         }
         await finish(source: source, id: id, onChanged: onChanged) { try await source.chargePriceRow(id: id) }
+        await offerForStop(patch, source: source, id: id)
         return true
     }
 
@@ -118,6 +139,45 @@ final class ChargePricingModel {
         await finish(source: source, id: id, onChanged: onChanged) { answer }
         return true
     }
+
+    private func offerForStop(_ patch: ChargePricingPatch, source: some ChargePricingSource, id: String) async {
+        stopOffer = nil
+        guard let stop, patch.networkSlug != nil || patch.network != nil,
+              let name = patch.network ?? networks.first(where: { $0.slug == patch.networkSlug })?.name else { return }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM"
+        let receipts = try? await source.monthReceipts(month: f.string(from: stop.startedAt), timeZone: TimeZone.current.identifier, vehicleID: stop.vehicleID)
+        guard let receipt = receipts?.first(where: { $0.sessions.contains { $0.chargeId == id } }) else { return }
+        // Not billed, not priced by the person, not confirmed.
+        let others = receipt.sessions.filter {
+            $0.chargeId != id && $0.costSource != "rivian" && $0.costSource != "user" && $0.networkState != "confirmed" && ($0.kwh ?? 0) > 0
+        }
+        if !others.isEmpty { stopOffer = StopOffer(name: name, patch: patch, others: others) }
+    }
+
+    /// The same network for the rest of the stop.
+    func useForStop(source: some ChargePricingSource, onChanged: (ChargePriceRow?) -> Void = { _ in }) async {
+        guard var offer = stopOffer, offer.step != .saving else { return }
+        offer.step = .saving
+        stopOffer = offer
+        do {
+            for other in offer.others {
+                var patch = offer.patch
+                // By slug the server prices it; by name the total is that session's own energy at the same rate.
+                if patch.networkSlug == nil { patch.cost = (patch.pricePerKwh ?? 0) * (other.kwh ?? 0) }
+                try await source.setChargePricing(id: other.chargeId, patch: patch)
+            }
+            offer.step = .done
+        } catch {
+            offer.step = .failed(Self.error(error, confirming: false))
+        }
+        stopOffer = offer
+        onChanged(nil)
+    }
+
+    func declineStop() { stopOffer = nil }
 
     private func finish(source: some ChargePricingSource, id: String, onChanged: (ChargePriceRow?) -> Void, read: () async throws -> ChargePriceRow) async {
         if let fresh = try? await read() {

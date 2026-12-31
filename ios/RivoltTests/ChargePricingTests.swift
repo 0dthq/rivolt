@@ -179,6 +179,29 @@ final class ChargePricingModelTests: XCTestCase {
         }
         func confirmChargePricing(id: String) async throws -> ChargePriceRow { confirms.append(id); return try confirmAnswer.get() }
         func chargingNetworks() async throws -> [ChargingNetwork] { try networks.get() }
+        var receipts: [LedgerReceipt] = []
+        func monthReceipts(month: String, timeZone: String, vehicleID: String?) async throws -> [LedgerReceipt] { receipts }
+    }
+
+    /// A network picked on one session of a two-session stop is offered for the other, and used on a yes.
+    func testAPickedNetworkIsOfferedForTheRestOfTheStop() async throws {
+        let session = { (id: String) in
+            #"{"charge_id":"\#(id)","started_at":"2026-12-01T10:00:00Z","kwh":20,"cost":8,"cost_source":"network_estimate","network_state":"estimated","flags":[]}"#
+        }
+        let json = """
+        {"receipt_id":"rcpt_c1","kind":"dcfc","place":"away","started_at":"2026-12-01T10:00:00Z","local_date":"2026-12-01","spans_days":1,"kwh":40,
+        "cost":16,"cost_source":"network_estimate","flags":[],"session_count":2,"unpriced_sessions":0,"sessions":[\(session("c1")),\(session("c2"))]}
+        """
+        let fake = Fake()
+        fake.receipts = [try JSON.decoder().decode(LedgerReceipt.self, from: Data(json.utf8))]
+        let m = ChargePricingModel()
+        m.describe(startedAt: .now, vehicleID: "v")
+        await m.apply(ChargePricingPatch(currency: "USD", pricePerKwh: 0.5, network: "EVgo"), source: fake, id: "c1")
+        XCTAssertEqual(m.stopOffer?.others.map(\.chargeId), ["c2"])
+        await m.useForStop(source: fake)
+        XCTAssertEqual(m.stopOffer?.step, .done)
+        XCTAssertEqual(fake.patches.map(\.0), ["c1", "c2"])
+        XCTAssertEqual(fake.patches.last?.1.cost, 10)
     }
 
     func testASaveSendsTheChangeThenReadsTheChargeBack() async {

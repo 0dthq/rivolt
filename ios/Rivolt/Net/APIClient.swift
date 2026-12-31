@@ -1296,6 +1296,10 @@ extension APIClient: ChartsSource {}
 extension APIClient: ChargeSamplesSource {}
 extension APIClient: ParkedSeriesSource {}
 extension APIClient: ChargeRowSource {}
-extension APIClient: ChargePricingSource {}
+extension APIClient: ChargePricingSource {
+    func monthReceipts(month: String, timeZone: String, vehicleID: String?) async throws -> [LedgerReceipt] {
+        try await ledgerMonth(month: month, timeZone: timeZone, vehicleID: vehicleID).receipts ?? []
+    }
+}
 extension APIClient: ChargingRatesSource {}
 extension APIClient: ChargingSettingsSource {}
