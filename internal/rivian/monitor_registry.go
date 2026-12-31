@@ -463,6 +463,7 @@ func (r *MonitorRegistry) Start(ctx context.Context, uid uuid.UUID) *StateMonito
 		}
 		mon = NewSourceMonitor(src, vehicles, r.logger.With("user_id", uid.String()))
 	}
+	mon.closuresLogger = r.logger
 	mon.SetStagger(r.stagger)
 	mon.SetTakeoverLimiter(r.takeoverLimiter)
 	mon.SetFence(registryFence{r}, r.fenced)

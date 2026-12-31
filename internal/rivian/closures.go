@@ -142,6 +142,10 @@ func (m *StateMonitor) logUnreportedClosuresLocked(vehicleID string, st *State) 
 		m.closuresLogAt[vehicleID] = m.clock().Add(closuresSettle)
 	case !due.IsZero() && !m.clock().Before(due):
 		m.closuresLogAt[vehicleID] = time.Time{}
-		m.logger.Info("closures never reported", "model", v.Model, "fields", strings.Join(st.ClosuresUnreported.names(), ","))
+		logger := m.logger
+		if m.closuresLogger != nil {
+			logger = m.closuresLogger
+		}
+		logger.Info("closures never reported", "model", v.Model, "fields", strings.Join(st.ClosuresUnreported.names(), ","))
 	}
 }

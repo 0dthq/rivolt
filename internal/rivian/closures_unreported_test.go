@@ -2,11 +2,14 @@ package rivian
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func wsState(t *testing.T, fields string) *State {
@@ -106,5 +109,70 @@ func TestUnreportedClosuresAreLoggedOncePerTruck(t *testing.T) {
 	}
 	if strings.Contains(got, "secret-truck") {
 		t.Errorf("the line names the truck:\n%s", got)
+	}
+}
+
+// A frame that carries only a door applies it, with or without a gear or power state beside it: an open frunk must not stay open (and send a
+// left-open push) because the frame that closed it said nothing else.
+func TestBareClosureFrameApplies(t *testing.T) {
+	open := wsState(t, `"gearStatus":{"value":"park"},"closureFrunkClosed":{"value":"open"}`)
+	if got := mergeState(open, wsState(t, `"closureFrunkClosed":{"value":"closed"}`)); !got.FrunkClosed {
+		t.Error("the frunk stayed open after the frame that closed it")
+	}
+	quiet := wsState(t, `"batteryLevel":{"value":50}`)
+	if got := mergeState(quiet, wsState(t, `"closureFrunkClosed":{"value":"open"}`)); got.FrunkClosed || got.ClosuresUnreported.has(closureFrunk) {
+		t.Errorf("a reported open frunk was dropped: closed=%v unreported=%v", got.FrunkClosed, got.ClosuresUnreported.names())
+	}
+}
+
+// The registry's monitors log with the account id; this one line goes out without it.
+func TestUnreportedClosuresLineCarriesNoAccount(t *testing.T) {
+	var buf bytes.Buffer
+	uid := uuid.New()
+	accounts := NewLiveAccountRegistry(func(uuid.UUID) *LiveClient { return NewLive() })
+	reg := NewMonitorRegistry(nil, accounts, nil, nil, nil, nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reg.SetParent(ctx)
+	c := accounts.For(uid).(*LiveClient)
+	c.mu.Lock()
+	c.userSessionToken = "u"
+	c.mu.Unlock()
+	m := reg.Start(ctx, uid)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	m.mu.Lock()
+	m.now = func() time.Time { return now }
+	m.parallaxDriveDynamics = true
+	m.vehicleInfo["v"] = &Vehicle{Model: "R2"}
+	m.putCacheLocked("v", &State{ClosuresUnreported: allClosures})
+	now = now.Add(11 * time.Minute)
+	m.putCacheLocked("v", &State{ClosuresUnreported: allClosures})
+	m.mu.Unlock()
+	var line string
+	for _, l := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(l, "closures never reported") {
+			line = l
+		}
+	}
+	if line == "" || strings.Contains(line, uid.String()) || strings.Contains(line, "user_id") {
+		t.Errorf("want the line without an account, got %q", line)
+	}
+}
+
+// A truck let go and taken back within the wait gets the whole wait again.
+func TestForgottenTruckWaitsAgain(t *testing.T) {
+	var buf bytes.Buffer
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	m := NewStateMonitor(nil, slog.New(slog.NewTextHandler(&buf, nil)))
+	m.now = func() time.Time { return now }
+	m.parallaxDriveDynamics = true
+	m.vehicleInfo["v"] = &Vehicle{Model: "R1T"}
+	m.Prime("v", &State{ClosuresUnreported: allClosures})
+	now = now.Add(time.Minute)
+	m.forgetVehicle("v")
+	now = now.Add(3 * time.Hour)
+	m.Prime("v", &State{ClosuresUnreported: allClosures})
+	if strings.Contains(buf.String(), "closures never reported") {
+		t.Error("logged on the first state after the truck was taken back")
 	}
 }
