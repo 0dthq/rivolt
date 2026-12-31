@@ -25,8 +25,8 @@ test("signup without OAuth providers says the same", async ({ page }) => {
 });
 
 for (const [auto, heading, text] of [
-  [true, "Check your inbox.", "We sent a sign-up link to"],
-  [false, "Request received.", "We let people in as room frees up."],
+  [true, "Check your inbox", "We sent a sign-up link to"],
+  [false, "Request received", "We let people in as room frees up."],
 ] as const) {
   test(`after sending: ${auto ? "auto_approved" : "pending"}`, async ({ page }) => {
     await stubApi(page, { signedIn: false });
@@ -98,7 +98,7 @@ test("one Sign in line: the page's own until the confirmation brings its own", a
   await expect(lines).toHaveCount(1);
   await page.getByPlaceholder("you@example.com").fill("new@example.com");
   await page.getByRole("button", { name: "Send signup link" }).click();
-  await expect(page.getByText("Check your inbox.")).toBeVisible();
+  await expect(page.getByText("Check your inbox")).toBeVisible();
   await expect(lines).toHaveCount(1);
   await expect(page.locator("[data-signup-have-account]")).toBeVisible();
 });

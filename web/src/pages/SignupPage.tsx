@@ -260,7 +260,7 @@ function WebSignup() {
   return (
     <AppSheet>
       <h1>
-        {tokenMode ? "Set your password" : reqSent ? (reqAuto ? "Check your inbox." : "Request received.") : fullMode ? "We're at capacity" : v2 ? "Create your Rivolt account" : "Create your account"}
+        {tokenMode ? "Set your password" : reqSent ? (reqAuto ? "Check your inbox" : "Request received") : fullMode ? "We're at capacity" : v2 ? "Create your Rivolt account" : "Create your account"}
       </h1>
 
       {fullMode && !tokenMode && !reqSent && (
@@ -270,7 +270,7 @@ function WebSignup() {
         </p>
       )}
       {tokenStatus === "checking" && <AppLoading>Checking your signup link…</AppLoading>}
-      {tokenStatus === "invalid" && <p role="alert" className="as-bad">This signup link is invalid or has expired. Request a new one below.</p>}
+      {tokenStatus === "invalid" && !reqSent && <p role="alert" className="as-bad">This signup link is invalid or has expired. Request a new one below.</p>}
       {tokenMode && <p className="as-lead">This is the last step for your new account.</p>}
 
       {!tokenMode && tokenStatus !== "checking" && !reqSent && (

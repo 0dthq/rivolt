@@ -243,7 +243,7 @@ describe("/signup?from=app", () => {
     fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "new@example.com" } });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
-    await screen.findByText("Check your inbox.");
+    await screen.findByText("Check your inbox");
     expect(posted("/api/signup/request")).toEqual([{ email: "new@example.com" }]);
     expect(loginLinks()).toBe(1);
   });
