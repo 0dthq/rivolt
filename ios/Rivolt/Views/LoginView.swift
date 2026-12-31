@@ -14,12 +14,12 @@ enum FirstScreen {
     static let independent = "Not affiliated with Rivian."
 }
 
-/// The first screen: the truck, the demo, then the way to an account. Rivolt signs in through the server's own web sign-in (the
+/// The first screen: what Rivolt is, the demo, then the way to an account. Rivolt signs in through the server's own web sign-in (the
 /// app never asks for a password); the server is rivolt.dev unless the user
 /// chooses another under "Use your own server", which is checked before it's used.
 ///
-/// One card on the page, as the web's sign-in page: the Rivolt mark, the drawn
-/// truck, the two actions and the small print, with the way to another server last.
+/// One card on the page, as the web's sign-in page: the Rivolt mark, the
+/// two actions and the small print, with the way to another server last.
 struct LoginView: View {
     @Environment(AppState.self) private var state
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -32,28 +32,31 @@ struct LoginView: View {
     @State private var serverError: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 5 * Theme.unit) {
-                header
-                VStack(alignment: .leading, spacing: 3 * Theme.unit) {
-                    demoButton
-                    signInButton
-                    Text(FirstScreen.startCaption(host: state.serverURL.host ?? state.serverURL.absoluteString)).themeText(.caption).fixedSize(horizontal: false, vertical: true)
-                    if let reason = unavailable?.errorDescription {
-                        Text(reason).themeText(.subline, color: Theme.estimate)
+        GeometryReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 5 * Theme.unit) {
+                    header
+                    VStack(alignment: .leading, spacing: 3 * Theme.unit) {
+                        demoButton
+                        signInButton
+                        Text(FirstScreen.startCaption(host: state.serverURL.host ?? state.serverURL.absoluteString)).themeText(.caption).fixedSize(horizontal: false, vertical: true)
+                        if let reason = unavailable?.errorDescription {
+                            Text(reason).themeText(.subline, color: Theme.estimate)
+                        }
+                        if let message {
+                            Text(message).themeText(.subline, color: Theme.textBody)
+                        }
                     }
-                    if let message {
-                        Text(message).themeText(.subline, color: Theme.textBody)
-                    }
+                    footer
+                    otherServerSection
                 }
-                footer
-                otherServerSection
+                .themeCard(padding: 6 * Theme.unit)
+                .padding(.horizontal, 4 * Theme.unit)
+                .padding(.vertical, 10 * Theme.unit)
+                .frame(minHeight: page.size.height) // the card is shorter than the screen: in the middle of it
             }
-            .themeCard(padding: 6 * Theme.unit)
-            .padding(.horizontal, 4 * Theme.unit)
-            .padding(.vertical, 10 * Theme.unit)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
         .themePage()
         .task { await state.refreshSignInStatus() }
     }
@@ -67,7 +70,6 @@ struct LoginView: View {
                 Text("Rivolt").font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
             }
             // No "BETA" pill on the heading (the web login has none either).
-            CarSketch(model: "R1S").frame(maxWidth: .infinity)
             Text(FirstScreen.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
