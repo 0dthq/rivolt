@@ -1614,6 +1614,8 @@ func New(d Deps) http.Handler {
 						Post("/sim/drive", handleAdminSimStart(d.ReplaySim, rivian.SimDrive))
 					r.With(audit(auditSpec{action: "sim.charge", targetType: "replay_sim"})).
 						Post("/sim/charge", handleAdminSimStart(d.ReplaySim, rivian.SimCharge))
+					r.With(audit(auditSpec{action: "sim.tire", targetType: "replay_sim"})).
+						Post("/sim/tire", handleAdminSimTire(d.ReplaySim))
 				}
 				if d.SampleHistory != nil {
 					r.With(audit(auditSpec{action: "sample_history.write", targetType: "replay_sim", bodyUser: "user_id", userTarget: true, keys: []string{"username"}})).

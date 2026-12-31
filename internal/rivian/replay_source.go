@@ -238,6 +238,7 @@ func (f *ReplayFeed) frames(ctx context.Context, from, to time.Time) ([]State, e
 	}
 	if f.sim != nil {
 		out = f.withSim(ctx, from, to, out)
+		putTire(f.sim.get(ctx).Tire, out)
 	}
 	return out, nil
 }
