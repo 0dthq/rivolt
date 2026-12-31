@@ -121,6 +121,7 @@ func hydraLoginGET(d hydraDeps) http.HandlerFunc {
 			RequestedScope: req.RequestedScope,
 			LoginHint:      req.OIDCContext.LoginHint,
 			Passkeys:       d.Passkeys != nil,
+			Fresh:          req.FreshLogin(),
 		})
 	}
 }
@@ -139,6 +140,8 @@ type hydraLoginGetResponse struct {
 	// Passkeys is true when the passkey sign-in routes exist on this server, so the login page offers the button only where it can
 	// work. Absent (false) on every deployment without RIVOLT_WEBAUTHN_RP_ID, such as prod today.
 	Passkeys bool `json:"passkeys,omitempty"`
+	// Fresh: the sign-in confirms an action of an existing account (prompt=login, stepup.go), so the page offers no new account.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // hydraLoginPOST handles POST /api/auth/hydra/login. Body:
@@ -489,6 +492,28 @@ func (l *failLimiter) fail(key string) {
 	if l.onLockout != nil && ((sharedOK && reached) || (!sharedOK && len(ts) == l.max)) {
 		l.onLockout()
 	}
+}
+
+// take counts one use of key and reports whether it is within the limit: checking and counting are one step, so requests at the same moment,
+// on any replica, cannot all pass. A refused use is not counted, so asking again and again does not keep a key blocked.
+func (l *failLimiter) take(key string) bool {
+	within, ok := l.shared.take(key)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if len(l.fails) > 4096 {
+		for k := range l.fails {
+			l.prune(k, now)
+		}
+	}
+	ts := l.prune(key, now)
+	if !ok {
+		within = len(ts) < l.max
+	}
+	if within {
+		l.fails[key] = append(ts, now)
+	}
+	return within
 }
 
 func (l *failLimiter) reset(key string) {

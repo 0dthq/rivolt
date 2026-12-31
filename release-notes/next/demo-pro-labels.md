@@ -1,0 +1,1 @@
+- The website demo no longer marks features with "Pro" labels.

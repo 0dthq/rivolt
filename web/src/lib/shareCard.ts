@@ -144,6 +144,7 @@ export function drawRoute(g: CanvasRenderingContext2D, paths: [number, number][]
   const k = Math.min(w / spanX, h / spanY);
   const ox = x + (w - spanX * k) / 2;
   const oy = y + (h - spanY * k) / 2;
+  g.save(); // the caller draws dashed lines after this: round caps must not reach them
   g.strokeStyle = color;
   g.lineWidth = 7;
   g.lineJoin = "round";
@@ -158,6 +159,7 @@ export function drawRoute(g: CanvasRenderingContext2D, paths: [number, number][]
     });
     g.stroke();
   }
+  g.restore();
 }
 
 // The basemap picture, its route already in it, in its rounded box with the credit in the corner.

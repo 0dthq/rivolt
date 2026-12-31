@@ -38,7 +38,8 @@ func (m *linkMail) send(_ context.Context, to, link string) error {
 
 // Email signup requests under the signup cap are approved at once and mailed
 // a link; over the cap they wait for an admin; an address with an account or
-// over its daily limit gets the same answer and no mail; the cap is checked
+// over its daily limit gets the same answer and no link (the mail to an
+// address with an account: account_exists_mail_test.go); the cap is checked
 // again when an automatic link is used, and an admin's link is exempt.
 func TestSignupRequestAutoApprove(t *testing.T) {
 	ctx, pool := openGateDB(t)
@@ -87,6 +88,17 @@ func TestSignupRequestAutoApprove(t *testing.T) {
 	}
 	if l := mail.links["a@example.com"]; len(l) != 1 || !strings.HasPrefix(l[0], "https://rivolt.test/signup?token=") {
 		t.Fatalf("link mail = %v", mail.links)
+	}
+
+	// Asked for in the iPhone app's sheet: the link carries the fixed word, and only that word.
+	for from, want := range map[string]bool{"app": true, "app&x=1": false} {
+		addr := strings.ReplaceAll(from, "&x=1", "-odd") + "@example.com"
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest("POST", "/api/signup/request", strings.NewReader(`{"email":"`+addr+`","from":"`+from+`"}`)))
+		wg.Wait()
+		if l := mail.links[addr]; rec.Code != 201 || len(l) != 1 || strings.HasSuffix(l[0], "&from=app") != want || strings.Contains(l[0], "x=1") {
+			t.Fatalf("from %q: %d, link mail = %v", from, rec.Code, l)
+		}
 	}
 
 	// An address with an account: same answer, no mail, no row.

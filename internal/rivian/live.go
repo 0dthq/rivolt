@@ -1504,6 +1504,20 @@ func (p *permissiveString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// speedMps is the frame's speed in m/s, 0 when it carries none.
+func (d vehicleStateData) speedMps() float64 {
+	v, _ := d.sentSpeed()
+	return v
+}
+
+// sentSpeed is the speed the frame carries; false when it has no number (no field, {} or a null value).
+func (d vehicleStateData) sentSpeed() (float64, bool) {
+	if s := d.VehicleState.GNSSSpeed; s != nil && s.Value != nil {
+		return *s.Value, true
+	}
+	return 0, false
+}
+
 type vehicleStateData struct {
 	VehicleState struct {
 		GNSSLocation struct {
@@ -1511,7 +1525,7 @@ type vehicleStateData struct {
 			Longitude float64 `json:"longitude"`
 			TimeStamp string  `json:"timeStamp"`
 		} `json:"gnssLocation"`
-		GNSSSpeed                       vsValue[float64]          `json:"gnssSpeed"`
+		GNSSSpeed                       *vsValue[*float64]        `json:"gnssSpeed"` // nil, or a nil value: the frame says nothing about speed
 		GNSSBearing                     vsValue[float64]          `json:"gnssBearing"`
 		GNSSAltitude                    vsValue[float64]          `json:"gnssAltitude"`
 		BatteryLevel                    vsValue[float64]          `json:"batteryLevel"`
@@ -1754,7 +1768,7 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 		Latitude:                vs.GNSSLocation.Latitude,
 		Longitude:               vs.GNSSLocation.Longitude,
 		// gnssSpeed is m/s; convert to kph at the boundary.
-		SpeedKph:   vs.GNSSSpeed.Value * 3.6,
+		SpeedKph:   data.speedMps() * 3.6,
 		HeadingDeg: vs.GNSSBearing.Value,
 		AltitudeM:  vs.GNSSAltitude.Value,
 		Locked: aggregateLocked(

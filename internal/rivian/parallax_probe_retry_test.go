@@ -52,7 +52,7 @@ func waitOpen(t *testing.T, g *parallaxGate, d time.Duration) bool {
 func TestRateLimitedStartProbeIsRetriedAndStartsParallax(t *testing.T) {
 	fastProbeRetry(t)
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, nil, false)
+	m := featuresPod(t, &hits, nil, nil, false)
 	rl := &refuseFirst{n: 3}
 	m.client.WithRateLimit(rl)
 
@@ -88,7 +88,7 @@ func TestRateLimitedStartProbeIsRetriedAndStartsParallax(t *testing.T) {
 func TestProbeRetryStopsOnAnAnswerWithoutParallax(t *testing.T) {
 	fastProbeRetry(t)
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, nil, false)
+	m := featuresPod(t, &hits, nil, nil, false)
 	gate := newParallaxGate()
 	done := make(chan struct{})
 	go func() { m.retryParallaxProbe(context.Background(), "veh-b", gate); close(done) }()
@@ -109,7 +109,7 @@ func TestProbeRetryStopsOnAnAnswerWithoutParallax(t *testing.T) {
 func TestProbeRetryEndsWithItsContext(t *testing.T) {
 	fastProbeRetry(t)
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, nil, false)
+	m := featuresPod(t, &hits, nil, nil, false)
 	rl := &refuseFirst{n: 1 << 30}
 	m.client.WithRateLimit(rl)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -247,7 +247,7 @@ func (c *pendingCounter) OnParallaxProbePending(delta int)         { c.n.Add(int
 func TestParallaxRetryCountsPendingUntilItEnds(t *testing.T) {
 	fastProbeRetry(t)
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, nil, false)
+	m := featuresPod(t, &hits, nil, nil, false)
 	rl := &refuseFirst{n: 3}
 	m.client.WithRateLimit(rl)
 	obs := &pendingCounter{}
@@ -292,7 +292,7 @@ func TestParallaxRetryCountsPendingUntilItEnds(t *testing.T) {
 func TestProbeRetryAnswerSetsTheTrackersParallaxKnowledge(t *testing.T) {
 	fastProbeRetry(t)
 	var hits atomic.Int32
-	m := featuresPod(t, &hits, 0, nil, false)
+	m := featuresPod(t, &hits, nil, nil, false)
 	m.client.access.setParallax("veh-a", false) // as if the start probe had not yet answered for a Parallax truck
 	m.client.access.setParallax("veh-b", true)
 	m.retryParallaxProbe(context.Background(), "veh-a", newParallaxGate())

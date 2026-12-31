@@ -144,6 +144,36 @@ func (s *sharedFails) fail(key string) (reached, ok bool) {
 	return int(card.Val()) == s.max, true
 }
 
+// take adds one use and reads the count in one transaction, then takes a use over the limit out again.
+func (s *sharedFails) take(key string) (within, ok bool) {
+	if !s.usable() {
+		return false, false
+	}
+	ctx, cancel := s.opContext()
+	defer cancel()
+	k := s.redisKey(key)
+	now := s.now()
+	var salt [6]byte
+	_, _ = rand.Read(salt[:])
+	member := strconv.FormatInt(now.UnixNano(), 10) + hex.EncodeToString(salt[:])
+	pipe := s.rdb.TxPipeline()
+	pipe.ZRemRangeByScore(ctx, k, "-inf", "("+strconv.FormatInt(now.Add(-s.window).UnixNano(), 10))
+	pipe.ZAdd(ctx, k, redis.Z{Score: float64(now.UnixNano()), Member: member})
+	pipe.Expire(ctx, k, s.window+time.Minute)
+	card := pipe.ZCard(ctx, k)
+	if _, err := pipe.Exec(ctx); err != nil {
+		s.failed()
+		return false, false
+	}
+	if int(card.Val()) <= s.max {
+		return true, true
+	}
+	if err := s.rdb.ZRem(ctx, k, member).Err(); err != nil {
+		s.failed()
+	}
+	return false, true
+}
+
 // reset forgets key's failures (a right password).
 func (s *sharedFails) reset(key string) {
 	if !s.usable() {

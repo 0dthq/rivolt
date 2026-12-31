@@ -46,6 +46,17 @@ describe("TrendsCard range", () => {
     expect(asked(fetch)[0]).toBe("12");
   });
 
+  it("the public demo puts no Pro mark on the card", async () => {
+    window.history.pushState({}, "", "/demo/truck");
+    try {
+      stubFetchRoutes({ "/api/vehicles/v1/trends": { body: trends } });
+      renderCard();
+      expect((await screen.findByRole("heading", { name: /Trends for your truck/ })).textContent).toBe("Trends for your truck");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("a free account's 402 shows the Pro notice, no range control, and never asks for more than 12", async () => {
     const fetch = stubFetchRoutes({ "/api/vehicles/v1/trends": { status: 402, body: required } });
     renderCard();

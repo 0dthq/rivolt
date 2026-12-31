@@ -299,6 +299,11 @@ export type LiveSession = {
   kilometers_charged_per_hour: number;
   range_added_km: number;
   total_charged_energy_kwh: number;
+  // Where the charger's energy went so far (the truck's own breakdown; absent or 0 without one).
+  pack_kwh?: number;
+  thermal_kwh?: number;
+  outlets_kwh?: number;
+  system_kwh?: number;
   soc_pct: number;
   current_price: string;
   current_currency: string;
@@ -317,6 +322,8 @@ export type LiveSession = {
 import type { ChargingSchedule } from "./chargingSchedule";
 
 export type VehicleState = {
+  // "present" while a trailer connector is in.
+  trailer_state?: string;
   at: string;
   vehicle_id: string;
   battery_level_pct: number;
@@ -341,6 +348,10 @@ export type VehicleState = {
   liftgate_closed: boolean;
   tailgate_closed: boolean;
   tonneau_closed: boolean;
+  // Every door, closure and lock this model has was reported.
+  closures_complete?: boolean;
+  // One bit per door, closure and lock that last said open or unlocked (internal/rivian/closures.go).
+  closures_open?: number;
   // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
   closures_unreported?: string[];
   cabin_temp_c: number;
@@ -852,7 +863,14 @@ export type LiveDrive = {
   energy_used_kwh: number;
   mi_per_kwh: number;
   pack_kwh: number;
+  // Worked out by the server, omitted when unknown: the cost at the home rate, and the drive in equal pieces.
+  estimated_cost?: number;
+  estimated_currency?: string;
+  efficiency?: { mi?: DrivePieces; km?: DrivePieces };
 };
+
+// size is a piece's length in the unit; values the distance per kWh of each, null where there is no reading.
+export type DrivePieces = { size: number; values: (number | null)[] };
 
 export type Sample = {
   VehicleID: string;
@@ -1406,6 +1424,7 @@ export const backend = {
     api.post<{ redirect_to: string }>("/api/auth/hydra/passkey/finish", body),
   signup: (body: {
     signup_token: string;
+    from?: "app"; // the sign-up started in the iPhone app: only labels the count
     display_name?: string;
     password: string;
   }) => api.post<{ ok: boolean; signed_in?: boolean }>("/api/signup", body),
@@ -1436,6 +1455,8 @@ export const backend = {
       login_hint?: string;
       // Whether this install lets the person sign in with a passkey (absent: no).
       passkeys?: boolean;
+      // An existing account signs in again to confirm an action (absent: an ordinary sign-in).
+      fresh?: boolean;
     }>(`/api/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}`),
   // hydraLoginPost authenticates the user against Kratos via
   // Rivolt's backend and asks Hydra to accept the login. The
@@ -1824,7 +1845,7 @@ export const backend = {
   // Pre-account waitlist. Public requestSignup is used by /signup
   // when the visitor has no invite code. Admin endpoints sit under
   // the same role gate as the rest of /api/admin.
-  requestSignup: (body: { email: string; message?: string }) =>
+  requestSignup: (body: { email: string; message?: string; from?: "app" }) =>
     api.post<{ ok: boolean; already_pending?: boolean; auto_approved?: boolean }>("/api/signup/request", body),
   // Magic-link prefill. Returns 410 when the token is invalid /
   // expired / used; the SPA branches on that to show a "request a
@@ -2302,7 +2323,7 @@ export type RestoreProgress = {
 
 // History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
 // have their own two endpoints, the other apps share theirs.
-export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly";
+export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly" | "csv";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
@@ -2352,6 +2373,10 @@ export type ImportChoices = {
   energyUnit?: string;
   packKWh?: number;
   vehicle?: string;
+  // A CSV of the user's own: what its rows are, and which column is which field.
+  kind?: "drives" | "charges";
+  columns?: Record<string, string>;
+  entry?: string;
 };
 export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 

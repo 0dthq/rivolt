@@ -324,3 +324,105 @@ test("a failed undo says so inside the confirmation", async ({ page }) => {
   await card.getByRole("button", { name: "Remove them" }).click();
   await expect(card.getByRole("alertdialog").getByRole("alert")).toContainText("Something went wrong");
 });
+
+// A CSV of the user's own: the first check asks which column is which, the second previews with those picks.
+test("own CSV file · pick the columns · 390px", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await setup(page);
+  const bodies: string[] = [];
+  await page.route("**/api/import/preview", (r) => {
+    const body = r.request().postData() ?? "";
+    bodies.push(body);
+    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv", new_charges: 0, assumptions: { tz: "" } } });
+    return r.fulfill({ status: 422, json: { code: "need_columns", error: "Say which column is which.", columns: ["Left", "Arrived", "How far (km)"], examples: ["2026-03-02T08:14:00", "2026-03-02T08:40:00", "22.8 " + "long note ".repeat(6).slice(0, 55)], fields: [{ name: "start", required: true }, { name: "end", required: true }, { name: "distance", required: true }], suggested: {} } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Other tools (CSV, or a copy as ZIP)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.locator('input[type="file"]').setInputFiles({ name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from("Left,Arrived,How far (km)\n") });
+  const check = card.getByRole("button", { name: "Check file" });
+  await check.click();
+  await expect(check).toBeDisabled();
+  await card.getByLabel("Start time (needed)").selectOption({ label: "Left" });
+  await card.getByLabel("End time (needed)").selectOption({ label: "Arrived" });
+  await card.getByLabel("Distance (needed)").selectOption({ label: "How far (km)" });
+  await expect(card.getByText("e.g. Mar 2, 8:14 AM")).toBeVisible();
+  await expect(card.getByText(/^e\.g\. 22\.8 long note/)).toBeVisible();
+  // A long example is cut, not allowed to widen the picker past the card.
+  const edge = (await card.boundingBox())!;
+  for (const box of await card.locator("[data-csv-columns] select").all()) {
+    const b = (await box.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(edge.x + edge.width);
+  }
+  await expect(card.getByText("Skip what your file doesn’t have.")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Choose another file" })).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS, "import-columns-390.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+  const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(ax.violations.map((v) => v.id)).toEqual([]);
+  await check.click();
+  await expect(card.getByText("12 drives will be added")).toBeVisible();
+  await expect(card.getByText("Times in your file are read as")).toHaveCount(0);
+  expect(bodies[1]).toContain('{"start":0,"end":1,"distance":2}');
+  await ctx.close();
+});
+
+// An answer belongs to the file it was asked about: nothing can be changed while the check runs.
+test("own CSV file · the file cannot change while a check runs", async ({ page }) => {
+  await setup(page);
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/import/preview", async (r) => {
+    await held;
+    await r.fulfill({ json: { ...PREVIEW, source: "csv" } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Other tools (CSV, or a copy as ZIP)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  const input = card.locator('input[type="file"]');
+  await input.setInputFiles({ name: "first.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
+  await card.getByRole("button", { name: "Check file" }).click();
+  for (const name of ["Choose another file", "Back"]) await expect(card.getByRole("button", { name })).toBeDisabled();
+  const dropped = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["a\n"], "second.csv", { type: "text/csv" }));
+    return dt;
+  });
+  await card.getByText("first.csv").dispatchEvent("drop", { dataTransfer: dropped });
+  await expect(card.getByText("first.csv")).toBeVisible();
+  answer();
+  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+});
+
+// A ZIP copy: the file inside is picked first, then its fields.
+test("own ZIP copy · pick the file, then the columns · 390px", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await setup(page);
+  const fields = [{ name: "start", required: true }, { name: "end", required: true }];
+  await page.route("**/api/import/preview", (r) => {
+    const body = r.request().postData() ?? "";
+    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv" } });
+    const picked = body.includes('name="entry"');
+    return r.fulfill({ status: 422, json: { code: "need_columns", error: "x", entries: ["copy/charges.jsonl", "copy/drives.jsonl"], columns: picked ? ["began", "ended"] : [], fields: picked ? fields : [], suggested: picked ? { start: 0, end: 1 } : {} } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Other tools (CSV, or a copy as ZIP)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.locator('input[type="file"]').setInputFiles({ name: "copy.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
+  const check = card.getByRole("button", { name: "Check file" });
+  await check.click();
+  await expect(check).toBeDisabled();
+  await card.getByLabel("File in the ZIP").selectOption("copy/drives.jsonl");
+  await check.click();
+  await expect(card.getByLabel("Start time (needed)")).toHaveValue("0");
+  await expect(card.getByLabel("File in the ZIP")).toHaveValue("1");
+  await page.screenshot({ path: path.join(SHOTS, "import-zip-390.png"), fullPage: true });
+  await check.click();
+  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+  await ctx.close();
+});

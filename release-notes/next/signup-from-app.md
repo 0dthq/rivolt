@@ -1,0 +1,1 @@
+- iPhone: the sign-in page in the app has a new look, and you can create an account there with your email.

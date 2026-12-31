@@ -152,3 +152,18 @@ export function otaStepFromState(s: { ota_step?: string; ota_install_percent?: n
   if (!s) return null;
   return otaStep({ step: s.ota_step, install_progress: s.ota_install_percent, available: { version: s.ota_available_version } });
 }
+
+// The low-tire warnings, one line each: with the pressure when the wheel sent one, without a number when only Rivian's word says so.
+export function tireWarnings(s: TireFields): string[] {
+  const rows: [string, number, string | undefined][] = [
+    ["Front left", s.tire_pressure_fl_bar, s.tire_pressure_status_fl],
+    ["Front right", s.tire_pressure_fr_bar, s.tire_pressure_status_fr],
+    ["Rear left", s.tire_pressure_rl_bar, s.tire_pressure_status_rl],
+    ["Rear right", s.tire_pressure_rr_bar, s.tire_pressure_status_rr],
+  ];
+  return rows.flatMap(([label, bar, status]) => {
+    const sent = Number.isFinite(bar) && bar > 0;
+    if (!rivianSaysLow(status) && !(sent && bar < LOW_TIRE_BAR)) return [];
+    return [`${label} tire low${sent ? `: ${Math.round(bar * PSI_PER_BAR)} psi` : ""}`];
+  });
+}

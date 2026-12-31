@@ -55,10 +55,12 @@ const (
 	// importMaxFieldParts and the field names bound the non-file parts of a form: a body of tiny uniquely named fields would otherwise
 	// build a map of hundreds of thousands of entries while holding a slot.
 	importMaxFieldParts = 16
+	// importMaxFieldBytes cuts a field's value; the longest is the column picks of a user's own CSV.
+	importMaxFieldBytes = 4 << 10
 )
 
 var importFieldNames = map[string]bool{
-	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true,
+	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true, "kind": true, "columns": true, "entry": true,
 }
 
 // importSources maps the form's source name to its formats, tried in order for each file.
@@ -185,13 +187,14 @@ type importRequest struct {
 }
 
 type importFile struct {
-	name string // only the extension is ever used
-	data []byte
+	name  string // only the extension is ever used
+	entry string // the file picked inside a ZIP
+	data  []byte
 }
 
 func (f importFile) ext() string {
-	if e := strings.ToLower(strings.TrimPrefix(filepath.Ext(f.name), ".")); e == "xlsx" {
-		return "xlsx"
+	if e := strings.ToLower(strings.TrimPrefix(filepath.Ext(f.name), ".")); e == "xlsx" || e == "zip" {
+		return e
 	}
 	return "csv"
 }
@@ -228,7 +231,7 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 				importError(w, http.StatusBadRequest, "bad_upload", "The form has a field we do not know.")
 				return nil, false
 			}
-			b, err := io.ReadAll(io.LimitReader(part, 1<<10))
+			b, err := io.ReadAll(io.LimitReader(part, importMaxFieldBytes))
 			if err != nil {
 				a.readFailed(w, err)
 				return nil, false
@@ -257,8 +260,8 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 	}
 	req.source = fields["source"]
 	req.formats = importSources[req.source]
-	if req.formats == nil {
-		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab, ABRP or Rivnly.")
+	if req.formats == nil && req.source != csvSource {
+		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab, ABRP, Rivnly or a CSV file.")
 		return nil, false
 	}
 	req.rivianID = fields["vehicle_id"]
@@ -310,6 +313,9 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 	req.opts.Vehicle = fields["vehicle"]
 	req.wantSHA = fields["sha256"]
 	req.sha = combinedSHA(req.files)
+	if req.source == csvSource && !readCSVChoices(w, req, fields) {
+		return nil, false
+	}
 	return req, true
 }
 
@@ -398,6 +404,14 @@ func openTable(f importFile) (histimport.Table, error) {
 	if f.ext() == "xlsx" {
 		return histimport.OpenXLSX(bytes.NewReader(f.data), int64(len(f.data)))
 	}
+	// Only a user's own file comes as a ZIP; its entry is set by then. Another source gets "not a readable file" for one.
+	if f.ext() == "zip" && f.entry != "" {
+		i, err := strconv.Atoi(f.entry)
+		if err != nil {
+			return nil, err
+		}
+		return histimport.OpenArchiveEntry(f.data, i)
+	}
 	return histimport.OpenCSV(bytes.NewReader(f.data))
 }
 
@@ -406,6 +420,7 @@ func mergeReport(dst *histimport.Report, r histimport.Report) {
 	dst.Accepted += r.Accepted
 	dst.BadRows += r.BadRows
 	dst.Ambiguous += r.Ambiguous
+	dst.LocalTimes = dst.LocalTimes || r.LocalTimes
 	dst.DroppedCoords += r.DroppedCoords
 	for k, v := range r.Skipped {
 		dst.Skipped[k] += v
@@ -846,7 +861,11 @@ func (a *historyImportAPI) preview(w http.ResponseWriter, r *http.Request) {
 	resp["rows"] = p.report.Rows
 	resp["new_drives"], resp["new_charges"] = len(pl.drives), len(pl.charges)
 	resp["skipped"] = pl.skipped
-	resp["assumptions"] = map[string]any{"soc_scale": p.report.SoCScale, "distance_unit": p.report.DistanceUnit, "energy_unit": p.report.EnergyUnit, "tz": req.tz}
+	tz := req.tz
+	if !p.report.LocalTimes {
+		tz = "" // every time said its own zone: the user's choice changed nothing
+	}
+	resp["assumptions"] = map[string]any{"soc_scale": p.report.SoCScale, "distance_unit": p.report.DistanceUnit, "energy_unit": p.report.EnergyUnit, "tz": tz}
 	resp["vehicles"] = p.report.Vehicles
 	resp["warnings"] = warnings
 	resp["sample"] = pl.sample()

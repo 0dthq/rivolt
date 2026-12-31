@@ -83,7 +83,8 @@ func isValidEmail(s string) bool {
 //	{
 //	  "signup_token":  "ABCDEFGHIJKLMNOPQRSTUV234X",
 //	  "display_name":  "Alice",        // optional
-//	  "password":      "S3cur3P@ssword!"
+//	  "password":      "S3cur3P@ssword!",
+//	  "from":          "app"           // optional: only labels the signup count
 //	}
 //
 // Email comes from the signup_requests row the admin approved, so
@@ -108,6 +109,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 			SignupToken string `json:"signup_token"`
 			DisplayName string `json:"display_name"`
 			Password    string `json:"password"`
+			From        string `json:"from"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
@@ -159,7 +161,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 		// Tagged as a signup (internal/signupsource): the account records this browser's device class and source cookie. It is
 		// counted (db.SignupObserver: signup_created, rivolt_signups_total) only once the IdP account exists, below: a refused IdP
 		// create deletes this row and the person retries with the same token.
-		signupCtx := db.DeferSignupReport(signupsource.With(r.Context(), signupsource.FromRequest(r)))
+		signupCtx := db.DeferSignupReport(signupsource.With(r.Context(), signupsource.FromRequest(r, body.From)))
 		userID, err := db.CreateUser(signupCtx, d, email, email, body.DisplayName, "user")
 		if err != nil {
 			if errors.Is(err, db.ErrUserExists) {

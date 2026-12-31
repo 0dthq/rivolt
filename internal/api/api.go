@@ -1356,7 +1356,7 @@ func New(d Deps) http.Handler {
 				handleLiveDestination(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
 			}))
 			r.With(vehicleScoped, vehicleGate).Get("/live-drive/{vehicleID}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.stateForward(uid))(w, r)
+				handleLiveDrive(clientFor(d, uid), monitorFor(d, uid), d.Settings.For(uid), d.stateForward(uid))(w, r)
 			}))
 			if d.AdminDebugProbes { // the same gate as state/{id}/debug above
 				r.Get("/charging-schema", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -2388,7 +2388,11 @@ func newAutoApprove(d Deps) *autoApprove {
 		send: func(ctx context.Context, to, link string) error {
 			return sendApprovalEmail(ctx, d.Email, to, link)
 		},
-		baseURL: d.BaseURL,
-		metrics: d.Metrics,
+		tellExisting: func(ctx context.Context, to, from string) error {
+			return d.Email.Send(ctx, existingAccountMail(ctx, d.Kratos, d.BaseURL, to, from))
+		},
+		existingSent: newFailLimiter(autoMaxPerEmail, autoWindow).withRedis(d.Redis, d.RedisPrefix, "account-exists-mail", d.FailLimiterKey, d.failLimiterFallback()),
+		baseURL:      d.BaseURL,
+		metrics:      d.Metrics,
 	}
 }

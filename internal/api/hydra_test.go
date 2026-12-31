@@ -381,6 +381,12 @@ func TestHydraFreshLoginIsNotRemembered(t *testing.T) {
 		if got, _ := remember.(bool); rr.Code != http.StatusOK || got != want {
 			t.Errorf("%s: %d, remember %v, want %v", requestURL, rr.Code, remember, want)
 		}
+		// The form is told too: confirming an action is no place to offer a new account.
+		rr = httptest.NewRecorder()
+		hydraLoginGET(hydraDeps{Hydra: hyd, Kratos: kr, Logger: discardLogger()}).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c", nil))
+		if fresh := strings.Contains(rr.Body.String(), `"fresh":true`); rr.Code != http.StatusOK || fresh == want {
+			t.Errorf("%s: form %d %s, want fresh %v", requestURL, rr.Code, rr.Body, !want)
+		}
 	}
 }
 

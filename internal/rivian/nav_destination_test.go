@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,7 +86,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 	if res != NavResultOK || f == nil || f.Info == nil {
 		t.Fatalf("result %q frame %v", res, f)
 	}
-	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}}
+	want := NavInfo{Name: "Cafe Nowhere", Lat: 42.5, Lon: -102.25, Stops: 2, LegMetres: []float64{1500, 2500}, Route: "POLYLINE", StopNames: []string{"Via", "Cafe Nowhere"}, StopCharges: []bool{false, false}}
 	if !reflect.DeepEqual(*f.Info, want) {
 		t.Errorf("info %+v, want %+v", *f.Info, want)
 	}
@@ -94,7 +95,7 @@ func TestDecodeNavInfoKeepsAndDrops(t *testing.T) {
 func TestDecodeNavInfoChargeStopDestination(t *testing.T) {
 	route := fxCat(fxStops(fxChargeStop("Fast Charger", 33, -99))...)
 	f, res := decodeNavFrame(rvmNavTripInfo, fxB64(fxTripInfo(route)), navNow)
-	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 {
+	if res != NavResultOK || f.Info.Name != "Fast Charger" || f.Info.Lat != 33 || f.Info.Lon != -99 || !slices.Equal(f.Info.StopCharges, []bool{true}) {
 		t.Fatalf("result %q info %+v", res, f)
 	}
 }
@@ -581,5 +582,37 @@ func TestDecodeNavInfoUnreadableStopName(t *testing.T) {
 		if trip, ok := s.get("v"); !ok || trip.Name != "Home" || trip.NextStop != nil {
 			t.Fatalf("%.8q: ok=%v trip %+v", bad, ok, trip)
 		}
+	}
+}
+
+// A charging stop hides the arrival only while it is ahead. After the stop list is edited, until the next progress frame says where the truck
+// is on it, any charging stop counts.
+func TestNavChargeAhead(t *testing.T) {
+	s := newNavStore(func() time.Time { return navNow })
+	info := func(charges ...bool) {
+		s.apply("v", &NavFrame{Info: &NavInfo{Name: "N", Lat: 40, Lon: -100, Stops: len(charges), LegMetres: make([]float64, len(charges)), StopNames: make([]string, len(charges)), StopCharges: charges}})
+	}
+	ahead := func() bool {
+		trip, ok := s.get("v")
+		if !ok {
+			t.Fatal("no trip")
+		}
+		return trip.ChargeAhead
+	}
+	at := func(next int) {
+		s.apply("v", &NavFrame{Progress: &NavProgress{ETA: navNow.Add(time.Hour), NextStop: next}})
+	}
+	info(true, false)
+	at(0)
+	if !ahead() {
+		t.Error("a charging stop ahead")
+	}
+	at(1)
+	if ahead() {
+		t.Error("a passed charging stop still counted")
+	}
+	info(true, false, false)
+	if !ahead() {
+		t.Error("an edited list: the old progress says nothing about which stops are passed")
 	}
 }
