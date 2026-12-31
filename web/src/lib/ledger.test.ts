@@ -174,6 +174,16 @@ describe("fetchers", () => {
   });
 });
 
+describe("a confirmed typical price", () => {
+  const r = { cost: 12, cost_source: "observed_estimate" as const, rate: 0.6, network: "EVgo", flags: [] as never[], estimate_month: "2026-12" };
+  it("is a recorded, Confirmed row once confirmed, and an estimate before", () => {
+    expect(grammarFor({ ...r, network_state: "estimated" })).toBe("estimated");
+    expect(sourceLabel({ ...r, network_state: "estimated" }, "USD")).toContain("Estimate: typical price");
+    expect(grammarFor({ ...r, network_state: "confirmed" })).toBe("recorded");
+    expect(sourceLabel({ ...r, network_state: "confirmed" }, "USD")).toBe("Confirmed · EVgo · $0.60/kWh");
+  });
+});
+
 describe("confirmed network estimates", () => {
   const base = { cost: 34.65, rate: 0.4, network: "Tesla Supercharger", flags: [] as never[], cost_source: "network_estimate" as const };
   it("reads as an estimate until confirmed, then as a recorded price with a Confirmed label", () => {

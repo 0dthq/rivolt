@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import {
   formatMoney,
   grammarFor,
+  isConfirmedNetwork,
   needsPrice,
   sourceLabel,
   type ChargeKind,
@@ -293,7 +294,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
-  const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
+  const observed = !isConfirmedNetwork(rl) && ((live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate"));
   const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""}` : observed ? "Set your rate" : null;
   const confirmable = !needsRate && !unpriced && !addPrice && g !== "suspect" && confirmPending;
   const action = needsRate || unpriced ? null : addPrice ? "Add price" : g === "suspect" ? "Fix price" : confirmPending ? "Confirm" : null;

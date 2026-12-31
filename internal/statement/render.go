@@ -366,7 +366,7 @@ func Render(in Input) Rendered {
 	if len(unpriced) > 0 {
 		h.WriteString(`<p style="margin:20px 0 4px"><strong>` + e(strings.Join(unpriced, " ")) + `</strong>`)
 		if in.Links.Unpriced != "" {
-			h.WriteString(` <a style="color:`+emailshell.Link+`" href="` + e(in.Links.Unpriced) + `">Price them</a>`)
+			h.WriteString(` <a style="color:` + emailshell.Link + `" href="` + e(in.Links.Unpriced) + `">Price them</a>`)
 		}
 		h.WriteString(`</p>`)
 	}

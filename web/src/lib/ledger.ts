@@ -399,6 +399,11 @@ export function needsPrice(r: Pick<Receipt, "flags" | "sessions">): boolean {
   );
 }
 
+// fromRate: priced from a network's or a typical rate, an estimate until confirmed.
+function fromRate(source: string | null | undefined): boolean {
+  return source === "network_estimate" || source === "observed_estimate";
+}
+
 // isConfirmedNetwork: the owner confirmed (or picked) the auto-detected
 // network, so the price is no longer an estimate they should check.
 export function isConfirmedNetwork(r: {
@@ -407,8 +412,8 @@ export function isConfirmedNetwork(r: {
   sessions?: { cost_source?: string; network_state?: NetworkState | null }[];
 }): boolean {
   if (r.network_state === "confirmed") return true;
-  const est = (r.sessions ?? []).filter((x) => x.cost_source === "network_estimate");
-  return r.cost_source === "network_estimate" && est.length > 0 && est.every((x) => x.network_state === "confirmed");
+  const est = (r.sessions ?? []).filter((x) => fromRate(x.cost_source));
+  return fromRate(r.cost_source) && est.length > 0 && est.every((x) => x.network_state === "confirmed");
 }
 
 export function grammarFor(r: Priceable): CostGrammar {
@@ -417,10 +422,9 @@ export function grammarFor(r: Priceable): CostGrammar {
     return r.flags.includes("estimate_pending") ? "pending" : "unknown";
   }
   if (r.cost_source === "user" && r.cost === 0) return "free";
-  if (r.cost_source === "observed_estimate") return "estimated";
-  if (r.cost_source === "network_estimate") return isConfirmedNetwork(r) ? "recorded" : "estimated";
-  // A mixed row is an estimate while part of it is: a typical price, or a network price not yet confirmed.
-  if (r.cost_source === "mixed" && r.sessions?.some((x) => x.cost_source === "observed_estimate" || (x.cost_source === "network_estimate" && x.network_state !== "confirmed"))) {
+  if (fromRate(r.cost_source)) return isConfirmedNetwork(r) ? "recorded" : "estimated";
+  // A mixed row is an estimate while part of it is: a typical or network price not yet confirmed.
+  if (r.cost_source === "mixed" && r.sessions?.some((x) => fromRate(x.cost_source) && x.network_state !== "confirmed")) {
     return "estimated";
   }
   if (isSuspect(r)) return "suspect";
@@ -452,6 +456,7 @@ export function sourceLabel(
     case "network_estimate":
       return `${hasOpenNetworkState(r) ? "Estimated, confirm" : isConfirmedNetwork(r) ? "Confirmed" : "Estimate"}${r.network ? ` · ${r.network}` : ""}${rate}`;
     case "observed_estimate":
+      if (!hasOpenNetworkState(r) && isConfirmedNetwork(r)) return `Confirmed${r.network ? ` · ${r.network}` : ""}${rate}`;
       // Never an undated tracker figure: without a month it says so.
       return `${monthLabelShort(r.estimate_month) ? `Estimate: typical price seen by DCFC Tracker, ${monthLabelShort(r.estimate_month)}` : "Estimate (typical observed price, date unknown)"}${r.network ? ` · ${r.network}` : ""}${rate}`;
     case "user":

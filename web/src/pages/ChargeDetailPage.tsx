@@ -899,6 +899,7 @@ export function chargeCostHint(c: import("../lib/api").Charge, readOnly = false,
     return c.network_state === "confirmed" ? "your charging-network rate, confirmed" : "estimated from a charging-network rate";
   }
   if ((c.cost_source_effective ?? c.cost_source) === "observed_estimate") {
+    if (c.network_state === "confirmed") return "your charging-network rate, confirmed";
     // Never an undated tracker figure: without a real month the caption doesn't name the tracker either.
     const month = monthLabelShort(c.estimate_month);
     return month ? `estimate · typical price seen by DCFC Tracker, ${month}` : "estimate · typical observed price (date unknown)";
@@ -1827,7 +1828,7 @@ function AutoNetworkPanel({
 
 // A session priced from the tracker's typical price, or waiting on the user's own rate: say so, and where to set it.
 function RateNote({ charge }: { charge: import("../lib/api").Charge }) {
-  const observed = (charge.cost_source_effective ?? charge.cost_source) === "observed_estimate";
+  const observed = (charge.cost_source_effective ?? charge.cost_source) === "observed_estimate" && charge.network_state !== "confirmed";
   const needs = !!charge.needs_rate;
   const month = monthLabelShort(charge.estimate_month);
   const url = safeTrackerUrl(charge.estimate_url);
