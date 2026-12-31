@@ -141,6 +141,35 @@ enum WayLanes {
         return q
     }
 
+    /// A turn narrower than the two lanes leaves the inner one running into it and back over itself, a short stick. It turns where its
+    /// two halves are still a line's width apart instead. Lanes lie right of their travel, so a road really driven in and out has its
+    /// halves apart already. One pass: a long raw trace has many turns.
+    private static func untail(_ p: [CGPoint], width: CGFloat = map.line, least: CGFloat = 6, most: CGFloat = 32) -> [CGPoint] {
+        guard p.count > 2 else { return p }
+        let s = lengths(p), total = s[s.count - 1]
+        func at(_ d: CGFloat) -> CGPoint {
+            var k = 1, high = p.count - 1
+            while k < high { let mid = (k + high) / 2; if s[mid] < d { k = mid + 1 } else { high = mid } }
+            let t = s[k] > s[k - 1] ? (d - s[k - 1]) / (s[k] - s[k - 1]) : 0
+            return CGPoint(x: p[k - 1].x + (p[k].x - p[k - 1].x) * t, y: p[k - 1].y + (p[k].y - p[k - 1].y) * t)
+        }
+        func thin(_ m: CGFloat, _ d: CGFloat) -> Bool { m - d >= 0 && m + d <= total && dist(at(m - d), at(m + d)) < width }
+        var out: [CGPoint] = []
+        var next = 0
+        var done: CGFloat = 0 // the first point not yet copied, and how far along the last cut reaches
+        for k in 1..<(p.count - 1) {
+            if s[k] <= done || !thin(s[k], least) { continue }
+            var d = least
+            while d < most, thin(s[k], d + 1) { d += 1 }
+            if d >= most || s[k] - d < done { continue } // halves that stay together are one road both sides of a long turn, not a stick
+            while next < p.count, s[next] < s[k] - d { out.append(p[next]); next += 1 }
+            done = s[k] + d
+            out += [at(s[k] - d), at(done)]
+            while next < p.count, s[next] <= done { next += 1 }
+        }
+        return next > 0 ? out + p[next...] : p
+    }
+
     /// Each leg moved `look.offset` to the right of its travel, easing to nothing over the first and last `taper` of its way. Legs of
     /// one way that meet (their ends within `join`) are offset as one line. A leg that is neither way keeps its own line.
     static func lanes(_ legs: [(way: String, points: [CGPoint])], look: Look, taper: CGFloat, join: CGFloat) -> [[CGPoint]] {
@@ -189,7 +218,8 @@ enum WayLanes {
                 }
                 for (n, i) in chain.enumerated() {
                     let end = n + 1 < b.starts.count ? b.starts[n + 1] + 1 : moved.count
-                    out[i] = unloop(Array(moved[b.starts[n]..<end]))
+                    let own = unloop(Array(moved[b.starts[n]..<end]))
+                    out[i] = look.offset != 0 ? untail(own) : own // one line alone has no second half to fold onto
                 }
                 before += s[s.count - 1]
             }
