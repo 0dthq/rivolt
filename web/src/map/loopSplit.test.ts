@@ -22,8 +22,8 @@ describe("loopSplit", () => {
 
   it("does not take a wait's wandering fixes for road driven both ways", () => {
     const loop = from0([0, 1000], [1000, 1000], [1000, 0], [0, 0]);
-    // A minute's wait at the far corner, the fixes wandering a few metres to and fro.
-    const wait = Array.from({ length: 60 }, (_, i) => at(1000 + (i % 2) * 4, 1000 + (i % 3)));
+    // A long wait at the far corner, the fixes wandering a few metres to and fro.
+    const wait = Array.from({ length: 600 }, (_, i) => at(1000 + (i % 2) * 4, 1000 + (i % 3)));
     expect(loopSplit([...loop.slice(0, 21), ...wait, ...loop.slice(21)])).toEqual({ turn: null });
   });
 

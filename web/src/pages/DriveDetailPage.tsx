@@ -49,6 +49,12 @@ function inLegs<T extends { leg?: number }>(points: T[], turn: number | null | u
   return [...points.slice(0, turn + 1).map((p) => ({ ...p, leg: 0 })), ...points.slice(turn).map((p) => ({ ...p, leg: 1 }))];
 }
 
+// The ways of a loop drive: two, one for a loop with no road shared (a null turn), none for any other drive (undefined).
+function loopWays(turn: number | null | undefined): ("out" | "back")[] | undefined {
+  if (turn === undefined) return undefined;
+  return turn === null ? ["out"] : ["out", "back"];
+}
+
 // Without the parked frames at either end.
 function trimParked(xs: Sample[]): Sample[] {
   let head = 0;
@@ -418,25 +424,30 @@ export default function DriveDetailPage() {
   );
   const hasStoredRoute = storedRoutePoints.length >= 2;
 
-  // A single drive back to where it began is drawn as there and back too, split where it turned. Judged on the whole drive, so a zoomed
-  // timeline keeps each stretch's way.
+  // A single drive back to where it began is drawn as there and back too, split where it turned. Judged on the whole drive as drawn (the start
+  // and end pins with it), so a zoomed timeline keeps each stretch's way; the stored route, shown when there is no sample, has its own turn.
   const loop = useMemo(() => {
     if (!drive || (legs && legs.length > 1)) return null;
     const end = new Date(drive.EndedAt).getTime();
-    const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() <= end)));
-    const split = loopSplit(track.length ? track.map((p) => ({ lat: p.Lat, lon: p.Lon })) : storedRoutePoints);
+    const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() <= end))).map((p) => ({ lat: p.Lat, lon: p.Lon, at: p.At }));
+    if (!track.length) return null;
+    const from = pickAnchor(homeStart, track[0], { lat: drive.StartLat, lon: drive.StartLon });
+    const to = pickAnchor(homeEnd, track[track.length - 1], { lat: drive.EndLat, lon: drive.EndLon });
+    const split = loopSplit([from, ...track, to]);
     if (!split) return null;
-    const turnAt = split.turn == null || !track.length ? null : Math.floor(new Date(track[split.turn].At).getTime() / 1000);
-    return { turn: split.turn, turnAt };
-  }, [drive, legs, driveSamples, storedRoutePoints]);
-  const routeWays = useMemo<("out" | "back")[] | undefined>(() => ways ?? (loop ? (loop.turn == null ? ["out"] : ["out", "back"]) : undefined), [ways, loop]);
+    const turn = split.turn == null ? null : track[Math.max(0, Math.min(track.length - 1, split.turn - 1))];
+    return { turnAt: turn && Math.floor(new Date(turn.at).getTime() / 1000) };
+  }, [drive, legs, driveSamples, homeStart, homeEnd]);
+  const storedLoop = useMemo(() => (legs && legs.length > 1 ? null : loopSplit(storedRoutePoints)), [legs, storedRoutePoints]);
+  const routeWays = useMemo(() => ways ?? loopWays(loop?.turnAt), [ways, loop]);
   const routePoints = useMemo(() => {
     const turnAt = loop?.turnAt;
-    // A zoomed timeline holds only part of the drive: none of it past the turn leaves -1, one way.
-    const turn = turnAt == null ? loop?.turn : mapLegPoints.filter((p) => p.t <= turnAt).length - 1;
+    // A zoomed timeline holds only part of the drive: none of it past the turn, or none before it, is drawn as a plain line.
+    const turn = typeof turnAt === "number" ? mapLegPoints.filter((p) => p.t <= turnAt).length - 1 : turnAt;
     return inLegs<(typeof mapLegPoints)[number] & { leg?: number }>(mapLegPoints, turn);
   }, [mapLegPoints, loop]);
-  const storedPoints = useMemo(() => inLegs(storedRoutePoints, loop?.turn), [storedRoutePoints, loop]);
+  const storedWays = useMemo(() => ways ?? loopWays(storedLoop?.turn), [ways, storedLoop]);
+  const storedPoints = useMemo(() => inLegs(storedRoutePoints, storedLoop?.turn), [storedRoutePoints, storedLoop]);
 
   // GNSS staleness for the map badge (seconds), or null to suppress it.
   // The modem sometimes replays a cached fix, so At runs ahead of
@@ -709,7 +720,7 @@ export default function DriveDetailPage() {
         ) : mapPathSamples.length === 0 ? (
           storedRoutePoints.length >= 2 ? (
             <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
-              <DriveMap points={storedPoints} stops={mapStops} ways={routeWays} onFilledShare={setFilledShare} />
+              <DriveMap points={storedPoints} stops={mapStops} ways={storedWays} onFilledShare={setFilledShare} />
             </Suspense>
           ) : drive.LocationUnavailable ? (
             <NoLocation />

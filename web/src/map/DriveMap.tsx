@@ -389,6 +389,8 @@ export function DriveMap({
         Promise.all(lanesOf.map((l) => snapToRoads(pinned(l), ac.signal))).then((plans) => {
           if (ac.signal.aborted || mapRef.current !== map) return;
           let filled = 0, all = 0;
+          // A split drive's halves hold the turning point both (the same fix): they are joined again after each is matched.
+          const turned = lanesOf.map((l, n) => n > 0 && valid[l.idx[0]].t === valid[lanesOf[n - 1].idx[lanesOf[n - 1].idx.length - 1]].t);
           lanesOf = lanesOf.map((l, n) => {
             const plan = plans[n];
             const road = plan && plan.parts.length > 0 ? matched(plan, [...new Set(l.idx)]) : null;
@@ -397,6 +399,11 @@ export function DriveMap({
             all += cum[cum.length - 1] ?? 0;
             filled += (cum[cum.length - 1] ?? 0) * (plan?.filledShare ?? 0);
             return next;
+          });
+          lanesOf.forEach((l, n) => {
+            if (!turned[n]) return;
+            const end = lanesOf[n - 1].track[lanesOf[n - 1].track.length - 1];
+            lanesOf[n] = { ...l, track: [end, ...l.track], idx: [l.idx[0], ...l.idx], bare: [false, ...l.bare] };
           });
           onFilledShareRef.current?.(all > 0 ? filled / all : 0);
           if (styleReady) draw();

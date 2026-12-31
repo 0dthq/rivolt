@@ -3,7 +3,8 @@
 export const LOOP = {
   endM: 250, // ends this near its start (the server's home radius, what a round trip is judged by)
   minM: 1609, // and is longer than a mile
-  step: 25, // the track is read at this spacing
+  step: 20, // the track is read at places at least this far apart, so fixes wandering about a stopped truck are one place
+  cell: 12, // and each cell this size counts once, however often it is passed
   near: 30, // the way back is on the same road within this distance, running the other way
   sharedM: 400, // with less road than this driven both ways it is a loop: one line, not two lanes
   apexM: 150, // points this near the farthest one (or 3 % of it) all count as where it may have turned
@@ -21,14 +22,23 @@ export function loopSplit(points: Pt[]): Split | null {
   const xy = at.map((i) => [(points[i].lon - home.lon) * kx, (points[i].lat - home.lat) * 111_195] as const);
   if (Math.hypot(...xy[xy.length - 1]) > LOOP.endM) return null;
 
-  // The track every `step` metres (a straight road keeps few points of its own), each with the recorded point it came after.
-  const q: { x: number; y: number; i: number; m: number }[] = [{ x: 0, y: 0, i: 0, m: 0 }];
+  // The track as places `step` apart; `seen[r]` is the last place when recorded point r was reached.
+  const q = [{ x: 0, y: 0, m: 0 }];
+  const seen = [0];
+  const visited = new Set<string>();
   let length = 0;
   for (let i = 1; i < xy.length; i++) {
     const [ax, ay] = xy[i - 1], [bx, by] = xy[i], d = Math.hypot(bx - ax, by - ay);
     length += d;
-    const n = Math.max(1, Math.ceil(d / LOOP.step));
-    for (let k = 1; k <= n; k++) q.push({ x: ax + ((bx - ax) * k) / n, y: ay + ((by - ay) * k) / n, i: k === n ? i : i - 1, m: d / n });
+    const n = Math.max(1, Math.ceil(d / 5));
+    for (let k = 1; k <= n; k++) {
+      const x = ax + ((bx - ax) * k) / n, y = ay + ((by - ay) * k) / n, last = q[q.length - 1], m = Math.hypot(x - last.x, y - last.y);
+      if (m < LOOP.step) continue;
+      const c = `${Math.floor(x / LOOP.cell)},${Math.floor(y / LOOP.cell)}`;
+      q.push({ x, y, m: visited.has(c) ? 0 : m });
+      visited.add(c);
+    }
+    seen.push(q.length - 1);
   }
   const far = xy.reduce((most, [x, y]) => Math.max(most, Math.hypot(x, y)), 0);
   if (length <= LOOP.minM || far <= LOOP.endM) return null;
@@ -55,11 +65,10 @@ export function loopSplit(points: Pt[]): Split | null {
   // The turn is the recorded point farthest from the start; of several about as far, the one with the most road on both halves.
   const reach = far - Math.max(LOOP.apexM, far * 0.03);
   let turn = -1, best = -1, dist = -1;
-  q.forEach((p, k) => {
-    const [x, y] = xy[p.i], d = Math.hypot(x, y);
-    if (d < reach || (k > 0 && q[k - 1].i === p.i) || p.i === 0 || p.i === xy.length - 1) return;
-    if (shared[k] > best || (shared[k] === best && d > dist)) [turn, best, dist] = [p.i, shared[k], d];
-  });
+  for (let r = 1; r < xy.length - 1; r++) {
+    const d = Math.hypot(...xy[r]), road = shared[seen[r]];
+    if (d >= reach && (road > best || (road === best && d > dist))) [turn, best, dist] = [r, road, d];
+  }
   if (turn < 0) return null;
   return { turn: best >= LOOP.sharedM ? at[turn] : null };
 }
