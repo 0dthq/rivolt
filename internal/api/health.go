@@ -346,6 +346,9 @@ func handleConfig(valhallaEnabled, tilesEnabled, aiEnabled, impersonationDisable
 		// (RIVOLT_IOS_APP_URL); empty until the app is listed, and every
 		// surface that promotes the app stays hidden while it is.
 		IOSAppURL string `json:"ios_app_url,omitempty"`
+		// IOSAppPT is App Store Connect's provider token (RIVOLT_IOS_APP_PT):
+		// with it the web marks its App Store links by place. Empty: unmarked.
+		IOSAppPT string `json:"ios_app_pt,omitempty"`
 		// EventsEnabled mirrors $RIVOLT_EVENTS (default false): the
 		// SPA's track() helper sends nothing unless true.
 		EventsEnabled bool `json:"events_enabled"`
@@ -454,6 +457,7 @@ func handleConfig(valhallaEnabled, tilesEnabled, aiEnabled, impersonationDisable
 	base.Features.DemoEnabled = demo.Enabled()
 	base.Features.SignupEnabled = !signupgate.Disabled()
 	base.Features.IOSAppURL = iosapp.URL()
+	base.Features.IOSAppPT = iosapp.ProviderToken()
 	base.Features.LandingEnabled = strings.EqualFold(strings.TrimSpace(os.Getenv("RIVOLT_LANDING")), "true")
 	if demo.OnlyEnabled() {
 		// The standalone demo has no accounts, AI or landing page, and events only as a visit count;
@@ -461,6 +465,7 @@ func handleConfig(valhallaEnabled, tilesEnabled, aiEnabled, impersonationDisable
 		base.Features.DemoOnly = true
 		base.Features.AppURL = demo.AppURL()
 		base.Features.IOSAppURL = ""
+		base.Features.IOSAppPT = ""
 		base.Features.SignupEnabled = false
 		base.Features.LandingEnabled = false
 		base.Features.EventsEnabled = true // the visit counter only (handleDemoVisits)

@@ -7,6 +7,7 @@ import {
   limitError,
   importSourceLabel,
   browserTZ,
+  addedText,
   chargesText,
   drivesText,
   fmtDay,
@@ -19,6 +20,7 @@ import {
   warningText,
 } from "../lib/historyImport";
 import { importApi } from "../lib/importApi";
+import { CsvColumns, csvReady, type CsvAsk } from "./CsvColumns";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-50";
@@ -74,6 +76,9 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const [unit, setUnit] = useState("");
   const [energyUnit, setEnergyUnit] = useState("");
   const [fileVehicle, setFileVehicle] = useState("");
+  const [kind, setKind] = useState<"drives" | "charges">("drives");
+  const [ask, setAsk] = useState<CsvAsk | null>(null);
+  const [picks, setPicks] = useState<Record<string, string>>({});
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [vehicleID, setVehicleID] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -101,6 +106,8 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
     energyUnit: energyUnit || undefined,
     packKWh: (electrafi && Number(packText) > 0 ? Number(packText) : undefined) ?? carPack,
     vehicle: fileVehicle || undefined,
+    kind: source.id === "csv" ? kind : undefined,
+    columns: source.id === "csv" && ask ? picks : undefined,
   };
   const previewM = useMutation({
     mutationFn: () => importApi.importPreview(files, choices),
@@ -108,7 +115,18 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
       setPreview(p);
       setStep("preview");
     },
+    onError: (e) => {
+      const b = (e as { body?: { code?: string } & CsvAsk }).body;
+      if (b?.code !== "need_columns") return;
+      setAsk(b);
+      setPicks(Object.fromEntries(Object.entries(b.suggested).map(([k, v]) => [k, String(v)])));
+    },
   });
+  // The picks belong to one file read as one kind.
+  const dropColumns = () => {
+    setAsk(null);
+    setPicks({});
+  };
   const commitM = useMutation({
     mutationFn: () => importApi.importCommit(files, choices, preview!.sha256, setEvent),
     onMutate: () => setStep("importing"),
@@ -144,18 +162,20 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
     setEnergyUnit("");
     setFileVehicle("");
     setPackText("");
+    dropColumns();
     previewM.reset();
     commitM.reset();
   };
   const overLimit = limitError(source, files.map((f) => f.size));
   const takeFiles = (list: FileList | null) => {
     if (!list || list.length === 0) return;
-    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name)));
+    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name) && (source.id !== "csv" || /\.csv$/i.test(f.name))));
+    dropColumns();
     previewM.reset();
   };
   const need = importFailure(previewM.error).need ?? [];
   const needVehicles = importFailure(previewM.error).vehicles ?? [];
-  const needsFiles = files.length === 0 || !vehicleID || overLimit !== "";
+  const needsFiles = files.length === 0 || !vehicleID || overLimit !== "" || !csvReady(ask, picks);
   const packField = (
     <div className="flex flex-col gap-1">
       <label htmlFor="import-pack" className="text-xs text-neutral-400">Battery pack size, kWh</label>
@@ -174,7 +194,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
               <legend className="sr-only">Where is your history now?</legend>
               {SOURCES.map((s) => (
                 <label key={s.id} className="flex items-center gap-2 text-neutral-200">
-                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => { setSourceID(s.id); setFiles([]); previewM.reset(); }} />
+                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => { setSourceID(s.id); setFiles([]); dropColumns(); previewM.reset(); }} />
                   {s.label}
                 </label>
               ))}
@@ -183,15 +203,16 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
           </>
         )}
 
+        {/* Disabled while a check runs: its answer (columns, preview) is about the files and choices as they are now. */}
         {step === "files" && (
-          <div className="space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer.files); }}>
+          <fieldset disabled={previewM.isPending} className="min-w-0 space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!previewM.isPending) takeFiles(e.dataTransfer.files); }}>
             {!allSources && <p className="text-neutral-300">Bring your drives and charges from ElectraFi. You see what will be added before anything is saved.</p>}
             <div>
-              <p className="font-medium text-neutral-200">Export from {source.label}</p>
+              <p className="font-medium text-neutral-200">{source.id === "csv" ? "Your CSV file" : `Export from ${source.label}`}</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-neutral-300">
                 {source.how.map((h) => <li key={h}>{h}</li>)}
               </ol>
-              {source.help.startsWith("/") ? (
+              {source.help === "" ? null : source.help.startsWith("/") ? (
                 <Link to={source.help} className="mt-1 inline-block underline underline-offset-2">Help</Link>
               ) : (
                 <a href={source.help} target="_blank" rel="noreferrer" className="mt-1 inline-block underline underline-offset-2">Help</a>
@@ -227,12 +248,24 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 }}
               />
               <button type="button" className={btn} onClick={() => inputRef.current?.click()}>
-                {files.length === 0 ? "Choose files" : "Choose different files"}
+                {source.maxFiles === 1 ? (files.length === 0 ? "Choose file" : "Choose another file") : files.length === 0 ? "Choose files" : "Choose different files"}
               </button>
               <span className="ml-2 text-xs text-neutral-500">{source.files}</span>
               {files.length > 0 && <ul className="mt-2 space-y-0.5 text-neutral-300">{files.map((f) => <li key={f.name} className="truncate">{f.name}</li>)}</ul>}
               {overLimit && <p role="alert" className="mt-1 text-rose-300">{overLimit}</p>}
             </div>
+            {source.id === "csv" && (
+              <fieldset className="flex flex-wrap gap-4">
+                <legend className="mb-1 text-xs text-neutral-400">The file holds</legend>
+                {(["drives", "charges"] as const).map((k) => (
+                  <label key={k} className="flex items-center gap-2 text-neutral-200">
+                    <input type="radio" name="import-kind" checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
+                    {k === "drives" ? "Drives" : "Charges"}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} tz={tz} onPick={setPicks} className={field} />}
             {electrafi && picked && !carPack && packField}
             {electrafi && picked && carPack && (
               <details>
@@ -240,14 +273,14 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 <div className="mt-2">{packField}</div>
               </details>
             )}
-            {previewM.isError && <ImportError err={previewM.error} />}
+            {previewM.isError && importFailure(previewM.error).text && <ImportError err={previewM.error} />}
             {need.includes("timezone") && <p className="text-xs text-neutral-400">Set the time zone above, then check again.</p>}
             {need.includes("distance_unit") && (
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="import-unit" className="text-neutral-300">Distances in</label>
                 <select id="import-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className={field}>
                   <option value="">Choose</option>
-                  <option value="km">Kilometres</option>
+                  <option value="km">Kilometers</option>
                   <option value="mi">Miles</option>
                 </select>
               </div>
@@ -277,7 +310,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 {previewM.isPending ? <span className="inline-flex items-center gap-2"><Spinner /> Checking</span> : "Check file"}
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {step === "preview" && preview && (
@@ -311,7 +344,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
             <p className="text-neutral-200">
               {previewEmpty(preview)
                 ? "Nothing new in this file."
-                : `${drivesText(preview.new_drives)} and ${chargesText(preview.new_charges)} will be added, from ${fmtDay(preview.first)} to ${fmtDay(preview.last)}.`}
+                : `${addedText(preview.new_drives, preview.new_charges)} will be added, from ${fmtDay(preview.first)} to ${fmtDay(preview.last)}.`}
             </p>
             {Object.entries(preview.skipped).filter(([, n]) => n > 0).length > 0 && (
               <ul className="text-neutral-400">
@@ -326,8 +359,8 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
               </ul>
             )}
             <p className="text-xs text-neutral-500">
-              Times in your file are read as {zoneName(preview.assumptions.tz)}.{unitsText(preview.assumptions)}{" "}
-              <button
+              {preview.assumptions.tz && `Times in your file are read as ${zoneName(preview.assumptions.tz)}.`}{unitsText(preview.assumptions)}{" "}
+              {preview.assumptions.tz && <button
                 type="button"
                 className="underline underline-offset-2"
                 onClick={() => {
@@ -336,7 +369,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 }}
               >
                 Wrong time zone?
-              </button>
+              </button>}
             </p>
             {preview.warnings.map((w) => (warningText(w) ? <p key={w} className="text-amber-300">{warningText(w)}</p> : null))}
             {preview.sample.length > 0 && preview.new_drives + preview.new_charges > preview.sample.length && (
@@ -390,7 +423,7 @@ function zoneName(tz: string): string {
 
 function unitsText(a: { distance_unit?: string; energy_unit?: string }): string {
   const units = [
-    a.distance_unit ? `distances in ${a.distance_unit === "mi" ? "miles" : a.distance_unit === "km" ? "kilometres" : a.distance_unit}` : "",
+    a.distance_unit ? `distances in ${a.distance_unit === "mi" ? "miles" : a.distance_unit === "km" ? "kilometers" : a.distance_unit}` : "",
     a.energy_unit ? `energy in ${a.energy_unit.toLowerCase() === "kwh" ? "kWh" : a.energy_unit}` : "",
   ].filter(Boolean);
   return units.length ? ` We read ${units.join(" and ")}.` : "";

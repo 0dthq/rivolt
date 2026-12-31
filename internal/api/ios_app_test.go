@@ -130,3 +130,22 @@ func TestIOSAppBannerOnSharedTrip(t *testing.T) {
 		t.Error("a TestFlight link produced a banner tag on /s")
 	}
 }
+
+// With the provider token set, /app is an App Store campaign link and the web gets the token to mark its own links.
+func TestIOSAppCampaignLinks(t *testing.T) {
+	h := spaHandler(fstest.MapFS{"index.html": {Data: []byte("<html><head></head></html>")}}, nil)
+	t.Setenv("RIVOLT_IOS_APP_URL", appStoreLink)
+	t.Setenv("RIVOLT_IOS_APP_PT", "987654")
+	f := iosConfig(t)
+	if f["ios_app_url"] != appStoreLink || f["ios_app_pt"] != "987654" {
+		t.Errorf("config = %v %v", f["ios_app_url"], f["ios_app_pt"])
+	}
+	want := appStoreLink + "?ct=short&mt=8&pt=987654"
+	if rec := seoGet(t, h, "rivolt.dev", "/app?ct=evil"); rec.Header().Get("Location") != want {
+		t.Errorf("/app Location = %q, want %q", rec.Header().Get("Location"), want)
+	}
+	t.Setenv("RIVOLT_IOS_APP_PT", "")
+	if _, ok := iosConfig(t)["ios_app_pt"]; ok {
+		t.Error("ios_app_pt should be absent without a token")
+	}
+}
