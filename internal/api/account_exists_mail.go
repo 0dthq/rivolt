@@ -74,13 +74,7 @@ func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to,
 	if a.tellExisting == nil || a.existingSent == nil {
 		return
 	}
-	if a.wg != nil {
-		a.wg.Add(1)
-	}
-	go func() {
-		if a.wg != nil {
-			defer a.wg.Done()
-		}
+	goTracked(a.wg, func() {
 		if !a.existingSent.take(emailLimitKey(to)) {
 			return
 		}
@@ -92,5 +86,5 @@ func (a *autoApprove) mailExisting(ctx context.Context, logger *slog.Logger, to,
 			logger.WarnContext(sctx, "sign-up request: account-exists mail failed",
 				slog.String("email_hash", logging.IDHash(to)), slog.String("err", logging.ScrubErr(err)))
 		}
-	}()
+	})
 }

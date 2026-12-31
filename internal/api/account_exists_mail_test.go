@@ -16,6 +16,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/apohor/rivolt/internal/bg"
 	"github.com/apohor/rivolt/internal/kratos"
 	"github.com/apohor/rivolt/internal/signuprequests"
 )
@@ -85,6 +86,9 @@ func TestSignupRequestAnswersBeforeTheExistingAccountMail(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Error("the answer waited for the mail")
+	}
+	if bg.Default.Wait(50 * time.Millisecond) {
+		t.Error("shutdown does not wait for a mail that is still going out")
 	}
 	close(release)
 	wg.Wait()

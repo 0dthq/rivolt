@@ -109,19 +109,13 @@ func (a *passwordResetAPI) forgot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid email"})
 		return
 	}
-	if a.wg != nil {
-		a.wg.Add(1)
-	}
-	go func() {
-		if a.wg != nil {
-			defer a.wg.Done()
-		}
+	goTracked(a.wg, func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
 		if err := a.mailWayIn(ctx, addr, in.From); err != nil {
 			a.Logger.Warn("password reset: no mail went out", "email_hash", logging.IDHash(addr), "err", redactIdentifier(logging.ScrubErr(err), addr))
 		}
-	}()
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

@@ -52,7 +52,7 @@ describe("/reset-password", () => {
   });
 
   it("sets the password from the mailed link and leads back to where the person came from", async () => {
-    let sent = mount("/reset-password?from=app#T1");
+    const sent = mount("/reset-password?from=app#T1");
     await setPassword();
     await screen.findByRole("heading", { name: "Your new password is set" });
     expect(sent("/api/auth/password-reset/check")).toEqual([{ token: "T1" }]);
@@ -60,7 +60,7 @@ describe("/reset-password", () => {
     expect(document.body.textContent).toContain("Open the Rivolt app and sign in");
     expect(document.querySelector('a[href="/login"]')).toBeNull();
     cleanup();
-    sent = mount("/reset-password#T1");
+    mount("/reset-password#T1");
     await setPassword();
     expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe("/login");
   });
