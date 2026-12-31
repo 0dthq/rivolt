@@ -167,8 +167,19 @@ struct DriveRouteMap: View {
                 return RouteSnap.Drawing.LegTag(coord: end, text: "Parked \(RouteSnap.parkedText(minutes: m))")
             }
         }
+        // Where the legs can't be told apart as there and back, each still keeps to the right of its own travel.
+        let told = WayLanes.legWays(start: (legs.first?.route.startLat ?? 0, legs.first?.route.startLon ?? 0),
+                                    ends: legs.map { ($0.route.endLat, $0.route.endLon) })
         func join(_ ds: [RouteSnap.Drawing?]) -> RouteSnap.Drawing? {
-            guard var d = RouteSnap.merge(ds.compactMap { $0 }) else { return nil }
+            let tagged: [RouteSnap.Drawing] = ds.enumerated().compactMap { i, leg in
+                guard var leg else { return nil }
+                let way = told.indices.contains(i) ? told[i] : "out"
+                for j in leg.pieces.indices { leg.pieces[j].way = way }
+                for j in leg.runs.indices { leg.runs[j].way = way }
+                return leg
+            }
+            guard var d = RouteSnap.merge(tagged) else { return nil }
+            d.laned = true
             d.legTags = tags(ds)
             return d
         }
@@ -221,7 +232,8 @@ private struct RouteDecor: ViewModifier {
                                     end: pins.end.flatMap { clipPins && !bounds.contains($0) ? nil : $0 },
                                     startTime: times.start, endTime: times.end,
                                     legend: false,
-                                    obstacles: obstacles, startLine: pins.startLine, endLine: pins.endLine)
+                                    obstacles: obstacles.map { $0 + pins.arrows.map { CGRect(x: $0.x - 7, y: $0.y - 7, width: 14, height: 14) } },
+                                    startLine: pins.startLine, endLine: pins.endLine)
                 }
             }
             // The named space is declared outside the overlays: they are measured in it, so it must contain them.
@@ -461,6 +473,8 @@ struct RouteMapView: UIViewRepresentable {
         /// The route's first stretch from each pin, in map points (about 100 pt of it): a pill never lies along it.
         var startLine: [CGPoint] = []
         var endLine: [CGPoint] = []
+        /// Where the lanes' arrows are drawn: a pill never lies on one.
+        var arrows: [CGPoint] = []
     }
     /// A map to explore (pinch, pan, double-tap zoom; never rotate or tilt), as on the full-screen screen.
     var interactive = false
@@ -588,9 +602,13 @@ struct RouteMapView: UIViewRepresentable {
             return f
         }
 
+        /// The zoom a round trip's lanes are laid out for, and what was laid (the drawing's own lines on a single drive).
+        private var laidZoom: Double = 14
+        private var laid = RouteLanes.Laid(runs: [], pieces: [], arrows: [])
+
         /// The features of each source for a drawing.
-        private static func shapes(_ d: RouteSnap.Drawing) -> [String: MLNShape] {
-            let pieces = d.pieces.map { line($0.coords, attributes: ["b": $0.speed?.rawValue ?? -1]) }
+        private static func shapes(_ d: RouteSnap.Drawing, _ laid: RouteLanes.Laid) -> [String: MLNShape] {
+            let pieces = zip(d.pieces, laid.pieces).map { line($1, attributes: ["b": $0.speed?.rawValue ?? -1]) }
             let pins: [MLNPointFeature] = [(d.start, "start"), (d.end, "end")].compactMap { c, kind in
                 guard let c else { return nil }
                 let f = MLNPointFeature()
@@ -613,7 +631,7 @@ struct RouteMapView: UIViewRepresentable {
             let legTags: [MLNPointFeature] = d.legTags.enumerated().map { i, t in
                 let f = MLNPointFeature()
                 f.coordinate = CLLocationCoordinate2D(latitude: t.coord.lat, longitude: t.coord.lon)
-                f.attributes = ["i": i, "t": MapGlyphs.drawable(t.text), "a": "left"]
+                f.attributes = ["i": i, "t": MapGlyphs.drawable(t.text), "a": laid.tags.indices.contains(i) ? laid.tags[i] : "left"]
                 return f
             }
             // The picked pin again on its own, so it can be drawn over the rest: a stop, or past the stops a charger along the route.
@@ -644,7 +662,9 @@ struct RouteMapView: UIViewRepresentable {
             sources = [:]
             legTagSides = []
             stopAnchors = []
-            for (name, shape) in Self.shapes(drawing) {
+            if drawing.laned { laidZoom = map.zoomLevel }
+            laid = RouteLanes.lay(drawing, zoom: laidZoom, view: seen(map))
+            for (name, shape) in Self.shapes(drawing, laid) {
                 let s = MLNShapeSource(identifier: "\(RouteMapView.sourceID)-\(name)", shape: shape, options: nil)
                 style.addSource(s)
                 sources[name] = s
@@ -660,7 +680,7 @@ struct RouteMapView: UIViewRepresentable {
             }
             // The glow under everything recorded, then the gaps, then the line by speed, then the pins.
             // (On the gradient the glow is a wider, fainter copy of the gradient itself, added with it.)
-            if !gradientOn { style.addLayer(lineLayer("glow", "pieces", color: Theme.routeGlow, width: 9, opacity: 0.18)) }
+            if !gradientOn && !drawing.laned { style.addLayer(lineLayer("glow", "pieces", color: Theme.routeGlow, width: 9, opacity: 0.18)) }
             style.addLayer(lineLayer("routed", "routed", color: Theme.routeGap, width: 2.5, opacity: 0.75))
             if gapDim {
                 // One solid layer per dropout (a few at most), each in the colour the route has where it begins.
@@ -693,11 +713,12 @@ struct RouteMapView: UIViewRepresentable {
                 addGradientRuns(drawing, map: map, style: style)
             } else {
                 for b in [nil] + RouteSnap.Speed.allCases.map(Optional.some) {
-                    let l = lineLayer("speed\(b?.rawValue ?? -1)", "pieces", color: RouteMapView.color(b), width: 3, opacity: 0.95)
+                    let l = lineLayer("speed\(b?.rawValue ?? -1)", "pieces", color: RouteMapView.color(b), width: drawing.laned ? WayLanes.map.line : 3, opacity: 0.95)
                     l.predicate = NSPredicate(format: "b == %d", b?.rawValue ?? -1)
                     style.addLayer(l)
                 }
             }
+            addArrows(map: map, style: style)
             for (kind, color) in [("start", Theme.routeStart), ("end", Theme.routeEnd)] {
                 let c = MLNCircleStyleLayer(identifier: "\(RouteMapView.sourceID)-pin-\(kind)", source: sources["pins"]!)
                 c.predicate = NSPredicate(format: "kind == %@", kind)
@@ -744,7 +765,11 @@ struct RouteMapView: UIViewRepresentable {
                 }
                 // The weather on each leg, as a label beside the line: a label that would lie over another is left out by the map itself.
                 // Right of its point (`a` = left) unless the coordinator found no room there: then a second layer draws it left of the point.
-                for (id, side, dx) in [("legtags", "left", 0.9), ("legtags-r", "right", -0.9)] {
+                let beside: [(String, String, CGVector)] = [("legtags", "left", CGVector(dx: 0.9, dy: 0)), ("legtags-r", "right", CGVector(dx: -0.9, dy: 0))]
+                // A round trip's labels may also stand above, below or at a corner of their dot, off its lanes.
+                let around: [(String, String, CGVector)] = !drawing.laned ? [] : [("bottom", 0, -1.2), ("top", 0, 1.2), ("bottom-left", 1, -1),
+                    ("bottom-right", -1, -1), ("top-left", 1, 1), ("top-right", -1, 1)].map { ("legtags-\($0.0)", $0.0, CGVector(dx: $0.1, dy: $0.2)) }
+                for (id, side, offset) in beside + around {
                     let weather = MLNSymbolStyleLayer(identifier: "\(RouteMapView.sourceID)-\(id)", source: sources["legtags"]!)
                     weather.predicate = NSPredicate(format: "a == %@", side)
                     weather.text = NSExpression(forKeyPath: "t")
@@ -754,7 +779,7 @@ struct RouteMapView: UIViewRepresentable {
                     weather.textHaloColor = NSExpression(forConstantValue: UIColor(Theme.background))
                     weather.textHaloWidth = NSExpression(forConstantValue: 2)
                     weather.textAnchor = NSExpression(forConstantValue: side)
-                    weather.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: dx, dy: 0)))
+                    weather.textOffset = NSExpression(forConstantValue: NSValue(cgVector: offset))
                     style.addLayer(weather)
                 }
                 let ring = MLNCircleStyleLayer(identifier: "\(RouteMapView.sourceID)-stop-focus", source: sources["focus"]!)
@@ -798,7 +823,7 @@ struct RouteMapView: UIViewRepresentable {
             let traits = map.traitCollection
             let below = style.layer(withIdentifier: "\(RouteMapView.sourceID)-pin-start")
             for (i, run) in d.runs.enumerated() {
-                var coords = run.coords.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                var coords = (laid.runs.indices.contains(i) ? laid.runs[i] : run.coords).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
                 let line = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
                 let source = MLNShapeSource(identifier: "\(RouteMapView.sourceID)-run-\(i)", shape: line, options: [.lineDistanceMetrics: true])
                 style.addSource(source)
@@ -814,8 +839,18 @@ struct RouteMapView: UIViewRepresentable {
                     l.lineCap = NSExpression(forConstantValue: "round")
                     l.lineJoin = NSExpression(forConstantValue: "round")
                 }
-                let look = RouteSnap.GradientStyle.of(run)
+                var look = RouteSnap.GradientStyle.of(run)
+                if d.laned && !run.filled { look = RouteSnap.GradientStyle(width: WayLanes.map.line, opacity: 1, glow: nil) }
                 var layers: [MLNLineStyleLayer] = []
+                // The white halo under the lanes, on the light map only.
+                if d.laned && traits.userInterfaceStyle != .dark {
+                    let casing = MLNLineStyleLayer(identifier: "\(RouteMapView.sourceID)-run-casing-\(i)", source: source)
+                    casing.lineColor = NSExpression(forConstantValue: UIColor.white)
+                    casing.lineWidth = NSExpression(forConstantValue: WayLanes.map.casing)
+                    casing.lineCap = NSExpression(forConstantValue: "round")
+                    casing.lineJoin = NSExpression(forConstantValue: "round")
+                    layers.append(casing)
+                }
                 // The glow: the same gradient, wider and fainter, under the line (not under a stretch the router guessed).
                 if let g = look.glow {
                     let glow = MLNLineStyleLayer(identifier: "\(RouteMapView.sourceID)-run-glow-\(i)", source: source)
@@ -825,6 +860,41 @@ struct RouteMapView: UIViewRepresentable {
                 style_(layer, width: look.width, opacity: look.opacity)
                 layers.append(layer)
                 for l in layers { if let below { style.insertLayer(l, below: below) } else { style.addLayer(l) } }
+            }
+        }
+
+        /// The lanes' arrowheads: white, each with a rim in the colour its line has there.
+        private func addArrows(map: MLNMapView, style: MLNStyle) {
+            guard drawing.laned else { return }
+            let traits = map.traitCollection
+            let below = style.layer(withIdentifier: "\(RouteMapView.sourceID)-pin-start")
+            let range = gradientOn ? drawing.range(for: metric) : nil
+            func rim(_ c: RouteSnap.Coord) -> UIColor {
+                func dist2(_ a: RouteSnap.Coord) -> Double { pow(a.lat - c.lat, 2) + pow((a.lon - c.lon) * cos(c.lat * .pi / 180), 2) }
+                if let range {
+                    var best: (d: Double, v: Double)?
+                    for run in drawing.runs {
+                        for (p, v) in zip(run.coords, run.filledValues(metric)) where best == nil || dist2(p) < best!.d { best = (dist2(p), v) }
+                    }
+                    if let v = best?.v { return RouteRamp.ramp(metric).color(at: min(1, max(0, (v - range.lo) / (range.hi - range.lo))), traits: traits) }
+                }
+                let piece = drawing.pieces.min { a, b in (a.coords.map(dist2).min() ?? .infinity) < (b.coords.map(dist2).min() ?? .infinity) }
+                return UIColor(RouteMapView.color(piece?.speed)).resolvedColor(with: traits)
+            }
+            for (i, arrow) in laid.arrows.enumerated() {
+                let name = "\(RouteMapView.sourceID)-arrow-\(i)"
+                style.setImage(ActivityMapRepresentable.Coordinator.arrow(rim(arrow.at)), forName: name)
+                let f = MLNPointFeature()
+                f.coordinate = CLLocationCoordinate2D(latitude: arrow.at.lat, longitude: arrow.at.lon)
+                let source = MLNShapeSource(identifier: name, shape: f, options: nil)
+                style.addSource(source)
+                let a = MLNSymbolStyleLayer(identifier: name, source: source)
+                a.iconImageName = NSExpression(forConstantValue: name)
+                a.iconRotation = NSExpression(forConstantValue: arrow.turn)
+                a.iconRotationAlignment = NSExpression(forConstantValue: "map")
+                a.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                a.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+                if let below { style.insertLayer(a, below: below) } else { style.addLayer(a) }
             }
         }
 
@@ -860,10 +930,11 @@ struct RouteMapView: UIViewRepresentable {
             var sameButFocus = drawing
             sameButFocus.focus = d.focus
             let refit = sameButFocus != d
-            let runsChanged = d.runs != drawing.runs || d.usesGradient != drawing.usesGradient
+            let runsChanged = d.runs != drawing.runs || d.usesGradient != drawing.usesGradient || d.laned
             drawing = d
             guard !sources.isEmpty else { return }
-            for (name, shape) in Self.shapes(d) { sources[name]?.shape = shape }
+            laid = RouteLanes.lay(d, zoom: laidZoom, view: seen(map))
+            for (name, shape) in Self.shapes(d, laid) { sources[name]?.shape = shape }
             legTagSides = []
             stopAnchors = []
             // The snapped line replaced the recorded one: its runs (and so its gradient layers) are different ones. Start the map's layers over.
@@ -875,13 +946,13 @@ struct RouteMapView: UIViewRepresentable {
 
         override func resized(_ map: MLNMapView) { fit(map) }
 
-        private static let legTagLayers: Set<String> = ["\(RouteMapView.sourceID)-legtags", "\(RouteMapView.sourceID)-legtags-r"]
+        private static let legTagLayers = Set((["", "-r"] + ["bottom", "top", "bottom-left", "bottom-right", "top-left", "top-right"].map { "-\($0)" }).map { "\(RouteMapView.sourceID)-legtags\($0)" })
 
         /// Which side of its point each leg label is drawn on (`a` on the feature): left of the point when the room to its right is too short for the text.
         private var legTagSides: [String] = []
         private func reflowLegTags(_ map: MLNMapView) {
             let w = map.bounds.width
-            guard w > 0, let source = sources["legtags"] else { return }
+            guard w > 0, !drawing.laned, let source = sources["legtags"] else { return }
             // About 6.4 pt a character at the caption size, plus the 0.9 em gap and a margin.
             let sides = drawing.legTags.map { t -> String in
                 let x = map.convert(CLLocationCoordinate2D(latitude: t.coord.lat, longitude: t.coord.lon), toPointTo: map).x
@@ -1039,7 +1110,25 @@ struct RouteMapView: UIViewRepresentable {
         }
 
         /// A pan or zoom: the pins' places moved, and the pills with them.
+        private func relay(_ map: MLNMapView) {
+            guard !sources.isEmpty, map.bounds.width > 0, let style = map.style else { return }
+            let kept = keepCamera
+            keepCamera = true
+            styleLoaded(map, style)
+            keepCamera = kept
+        }
+
+        /// Two opposite corners of the map as it is on screen.
+        private func seen(_ map: MLNMapView) -> (RouteSnap.Coord, RouteSnap.Coord)? {
+            guard map.bounds.width > 0 else { return nil }
+            let a = map.convert(.zero, toCoordinateFrom: map)
+            let b = map.convert(CGPoint(x: map.bounds.maxX, y: map.bounds.maxY), toCoordinateFrom: map)
+            return (RouteSnap.Coord(lat: a.latitude, lon: a.longitude), RouteSnap.Coord(lat: b.latitude, lon: b.longitude))
+        }
+
         func cameraMoved(_ map: MLNMapView) {
+            // A zoom the lanes were not laid for lays them again.
+            if drawing.laned, abs(map.zoomLevel - laidZoom) > 0.2 { relay(map) }
             reportPins(map)
             if let onCenter {
                 // The middle of the view (where the planner's crosshair is), not of the inset frame `centerCoordinate` reports.
@@ -1052,6 +1141,8 @@ struct RouteMapView: UIViewRepresentable {
         /// when the view gets one (`resized`).
         private func fit(_ map: MLNMapView) {
             fitCamera(map)
+            // The camera has its place now: the lanes and labels are laid for it.
+            if drawing.laned { relay(map) }
             reportPins(map)
         }
 
@@ -1070,10 +1161,13 @@ struct RouteMapView: UIViewRepresentable {
                 }
                 return out
             }
-            let first = drawing.pieces.first?.coords ?? []
-            let last = drawing.pieces.last?.coords.reversed() ?? []
+            let first = laid.pieces.first ?? []
+            let last = laid.pieces.last?.reversed() ?? []
             let pins = Pins(size: map.bounds.size, start: point(drawing.start), end: point(drawing.end),
-                            startLine: stretch(first), endLine: stretch(Array(last)))
+                            // A round trip's two times keep off the whole route, both ways of it; a single drive's off the stretch at its own pin.
+                            startLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(first),
+                            endLine: drawing.laned ? laid.pieces.flatMap { $0 }.compactMap { point($0) } : stretch(Array(last)),
+                            arrows: laid.arrows.compactMap { point($0.at) })
             DispatchQueue.main.async { onPins(pins) }
         }
 

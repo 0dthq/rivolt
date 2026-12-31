@@ -14,6 +14,20 @@ enum WayLanes {
     /// How far along each way its three arrows sit, the same for both: the two run opposite ways, so one's land between the other's.
     static let arrowsAt: [CGFloat] = (0..<3).map { (CGFloat($0) + 0.35) / 3 }
 
+    /// Which way each leg of a merged round trip goes, the web's `legWays`: there up to the leg that ends farthest from the start, back
+    /// after it. The start is where the chain closes, the last leg's end. Empty when that can't be told: no end or start recorded, or the
+    /// truck was back there partway through (two errands).
+    static func legWays(start: (lat: Double, lon: Double), ends: [(lat: Double, lon: Double)]) -> [String] {
+        func set(_ p: (lat: Double, lon: Double)) -> Bool { p.lat != 0 || p.lon != 0 }
+        let home = ends.last.flatMap { set($0) ? $0 : nil } ?? start
+        guard set(home), !ends.isEmpty else { return [] }
+        let k = cos(home.lat * .pi / 180)
+        let far = ends.map { set($0) ? hypot($0.lat - home.lat, ($0.lon - home.lon) * k) : 0 }
+        if ends.dropLast().indices.contains(where: { set(ends[$0]) && far[$0] < 0.005 }) { return [] } // about 500 m
+        let turn = far.firstIndex(of: far.max() ?? 0) ?? 0
+        return ends.indices.map { $0 <= turn ? "out" : "back" }
+    }
+
     private static func dist(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(b.x - a.x, b.y - a.y) }
     private static func lengths(_ p: [CGPoint]) -> [CGFloat] {
         var s: [CGFloat] = [0]
