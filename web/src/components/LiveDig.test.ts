@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Charge, Drive, Sample } from "../lib/api";
-import { earlierHere, minutesPerTen, powerCurve, sameRoute } from "./LiveDig";
+import { earlierHere, powerCurve, sameRoute } from "./LiveDig";
 
 const sample = (min: number, pct: number, kw: number) => ({ At: new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString(), BatteryLevelPct: pct, ChargerPowerKW: kw }) as Sample;
 const here = { latitude: 40, longitude: -100 };
@@ -11,10 +11,6 @@ describe("the charge curves", () => {
     expect(powerCurve([sample(0, 20.2, 150), sample(1, 19.8, 170), sample(2, 21, 0), sample(3, 22, 160)])).toEqual([{ x: 20, y: 170 }, { x: 22, y: 160 }]);
   });
 
-  it("times each ten the charge covered from its start, the one under way marked", () => {
-    expect(minutesPerTen([sample(0, 14, 100), sample(4, 20, 100), sample(10, 30, 100), sample(15, 36, 100)])).toEqual([{ from: 20, minutes: 6 }, { from: 30, minutes: 5, running: true }]);
-    expect(minutesPerTen([sample(0, 41, 11)])).toEqual([]);
-  });
 
   it("lists earlier charges at this place and of this kind, newest first, never the open one", () => {
     const all = [

@@ -135,17 +135,16 @@ export function TireGauges({ state }: { state: VehicleState }) {
             );
           })}
         </div>
-        <p className="mt-3 text-[10px] text-neutral-500">Ring color is the truck's own word for each tire.</p>
       </Card>
     </div>
   );
 }
 
 const PARTS = [
-  { name: "Battery", key: "pack_kwh", color: "#10b981" },
+  { name: "Into battery", key: "pack_kwh", color: "#10b981" },
   // The battery management system's own heating and cooling of the pack, not the cabin.
-  { name: "Heat/cool", key: "thermal_kwh", color: "#fbbf24" },
-  { name: "Outlets", key: "outlets_kwh", color: "#38bdf8" },
+  { name: "Battery heating/cooling", key: "thermal_kwh", color: "#fbbf24" },
+  { name: "Truck outlets", key: "outlets_kwh", color: "#38bdf8" },
   { name: "Other", key: "system_kwh", color: "#a3a3a3" },
 ] as const;
 
@@ -153,7 +152,7 @@ const PARTS = [
 export function SplitRing({ session }: { session: LiveSession }) {
   const parts = PARTS.map((p) => ({ ...p, kwh: session[p.key] ?? 0 })).filter((p) => p.kwh >= 0.05);
   const total = parts.reduce((sum, p) => sum + p.kwh, 0);
-  const battery = parts.find((p) => p.name === "Battery");
+  const battery = parts.find((p) => p.key === "pack_kwh");
   if (!battery || total - battery.kwh < total * 0.05) return null;
   const r = 48;
   const around = 2 * Math.PI * r;
@@ -174,7 +173,7 @@ export function SplitRing({ session }: { session: LiveSession }) {
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-lg font-semibold tabular-nums text-neutral-100">{total.toFixed(1)}</span>
-            <span className="text-[10px] text-neutral-400">kWh in</span>
+            <span className="text-[10px] text-neutral-400">kWh from charger</span>
           </div>
         </div>
         <ul className="space-y-1 text-xs tabular-nums text-neutral-300">

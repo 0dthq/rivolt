@@ -11,7 +11,7 @@ import { otaStepFromState, otaStepLine } from "../lib/truckHealth";
 
 export type Light = { k: string; word: string; tone: "ok" | "look" | "off" };
 
-export function lights(s: VehicleState, model: string, driving = false): Light[] {
+export function lights(s: VehicleState, model: string, busy = false): Light[] {
   const out: (Light | false | null | undefined | "")[] = [];
   const known = (name: string) => !s.closures_unreported?.includes(name);
   const shut = (k: string, name: string, closed: boolean, open = "Open"): Light | false =>
@@ -28,7 +28,7 @@ export function lights(s: VehicleState, model: string, driving = false): Light[]
   if (windows.includes("open")) out.push({ k: "Windows", word: "Open", tone: "look" });
   else if (windows.every((w) => w === "closed")) out.push({ k: "Windows", word: "Closed", tone: "ok" });
   out.push(known("locked") && { k: "Locks", word: s.locked ? "Locked" : "Unlocked", tone: s.locked ? "ok" : "look" });
-  out.push(!driving && !!s.charger_status && { k: "Plug", word: isPluggedIn(s) ? "Connected" : "Not connected", tone: isPluggedIn(s) ? "ok" : "off" });
+  out.push(!busy && !!s.charger_status && { k: "Plug", word: isPluggedIn(s) ? "Connected" : "Not connected", tone: isPluggedIn(s) ? "ok" : "off" });
   const guard = s.gear_guard_locked;
   // A word that is neither is no claim either way.
   if (guard === "locked" || isOn(guard)) out.push({ k: "Gear Guard", word: "Armed", tone: "ok" });
@@ -54,7 +54,7 @@ const DOT = { ok: "bg-emerald-600", look: "bg-amber-400", off: "bg-neutral-600" 
 
 // The lights, under the truck's own picture while it stands, with whatever is open outlined on it.
 export function StatusCard({ vehicle, state: s, charging = false, driving = false }: { vehicle: Vehicle; state: VehicleState; charging?: boolean; driving?: boolean }) {
-  const list = lights(s, vehicle.model, driving);
+  const list = lights(s, vehicle.model, driving || charging);
   if (list.length === 0) return null;
   return (
     <Card title="Status">

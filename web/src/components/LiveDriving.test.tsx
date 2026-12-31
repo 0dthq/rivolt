@@ -49,10 +49,11 @@ beforeEach(() => {
 });
 
 describe("LiveDrivingView", () => {
-  it("gives a driver in kilometers the altitude in meters, and draws no tire it has no pressure for", async () => {
+  it("leaves altitude to the elevation graph, and draws no tire it has no pressure for", async () => {
     vi.spyOn(prefs, "usePreferences").mockReturnValue({ distanceUnit: "km", temperatureUnit: "c" } as never);
     show(<LiveDrivingView vehicle={truck} state={state({ altitude_m: 240, tire_pressure_status_fl: "warning_puncture" } as Partial<VehicleState>)} />);
-    expect((await screen.findByTestId("gauge-altitude")).textContent).toBe("240mAltitude");
+    await screen.findByTestId("live-gauges");
+    expect(screen.queryByTestId("gauge-altitude")).toBeNull();
     expect(screen.queryByTestId("live-tires")).toBeNull();
   });
   it("shows the arrival and the next stop of a trip, with the whole drive in frame", async () => {

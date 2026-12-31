@@ -63,7 +63,7 @@ describe("the Live page while parked", () => {
     expect(screen.getByTestId("live-open-frunk")).toBeTruthy();
     expect(screen.queryByTestId("live-open-front-door")).toBeNull();
     expect(screen.getByTestId("live-truck-card").textContent).toContain("Odometer10,000 mi");
-    expect(screen.getByTestId("live-tires").textContent).toBe("Tire pressure42psiFront leftRing color is the truck's own word for each tire.");
+    expect(screen.getByTestId("live-tires").textContent).toBe("Tire pressure42psiFront left");
   });
 
   it("names the open door, and lights each part that is shut", () => {

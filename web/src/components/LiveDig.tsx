@@ -69,40 +69,6 @@ export function powerCurve(samples: Sample[]): { x: number; y: number }[] {
   return [...at].sort((a, b) => a[0] - b[0]).map(([x, y]) => ({ x, y }));
 }
 
-// Minutes each whole ten percent took; a ten the charge did not cover from its start is left out. The one under way is marked so.
-export function minutesPerTen(samples: Sample[]): { from: number; minutes: number; running?: boolean }[] {
-  const rows = samples.filter((s) => s.BatteryLevelPct > 0).map((s) => ({ t: Date.parse(s.At), p: s.BatteryLevelPct })).sort((a, b) => a.t - b.t);
-  if (rows.length < 2) return [];
-  const last = rows[rows.length - 1];
-  const reached = (p: number) => rows.find((r) => r.p >= p)?.t;
-  const out: { from: number; minutes: number; running?: boolean }[] = [];
-  for (let from = Math.ceil(rows[0].p / 10) * 10; from < last.p; from += 10) {
-    const a = reached(from);
-    const b = reached(from + 10);
-    if (a != null && b != null && b > a) out.push({ from, minutes: (b - a) / 60_000 });
-    else if (a != null && b == null && last.t > a) out.push({ from, minutes: (last.t - a) / 60_000, running: true });
-  }
-  return out;
-}
-
-function TenBars({ tens }: { tens: ReturnType<typeof minutesPerTen> }) {
-  const max = Math.max(...tens.map((t) => t.minutes));
-  return (
-    <div data-testid="live-tens" role="img" aria-label="Minutes each ten percent of this charge took" className="flex items-end gap-1.5">
-      {tens.map((t) => (
-        <div key={t.from} className="flex min-w-0 flex-1 flex-col items-center">
-          <span className="text-xs font-medium tabular-nums text-neutral-200">{Math.max(1, Math.round(t.minutes))} min</span>
-          <div className={`mt-1 w-full rounded-t ${t.running ? "border border-dashed border-emerald-400 bg-emerald-500/15" : "bg-emerald-500/70"}`} style={{ height: Math.max(4, (t.minutes / max) * 100) }} />
-          <span className="mt-1 whitespace-nowrap text-[11px] tabular-nums text-neutral-400">
-            {t.from}-{t.from + 10}%
-          </span>
-          <span className="h-4 text-[11px] text-neutral-500">{t.running ? "so far" : ""}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // Cabin temperature over a stretch of samples, drawn once it has moved by a few degrees.
 export function CabinGraph({ samples, title }: { samples: Sample[]; title: string }) {
   const { temperatureUnit } = usePreferences();
@@ -232,7 +198,6 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
   const mine = open ? samplesOf(open.ID) : [];
   const current = useMemo(() => powerCurve(mine), [mine]);
   const before = picked.map((c) => ({ charge: c, points: powerCurve(samplesOf(c.ID)) })).filter((e) => e.points.length > 1);
-  const tens = minutesPerTen(mine);
   const powers = mine.map((p) => p.ChargerPowerKW).filter((p) => p > 0);
   const hereBest = Math.max(0, ...earlier.map((c) => c.MaxPowerKW));
   const scale = Math.max(hereBest, open?.MaxPowerKW ?? 0, ...powers, powerNow);
@@ -245,10 +210,9 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
       {warning && <ChargerWarning warning={warning} />}
       <Gauges
         items={[
-          powerNow > 0 && { id: "power", title: "Power", value: `${Math.round(powerNow)}`, unit: "kW", large: true, fraction: share(powerNow, scale), caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
+          powerNow > 0 && { id: "power", title: "Charging power", value: `${Math.round(powerNow)}`, unit: "kW", large: true, fraction: share(powerNow, scale), caption: `of ${Math.round(scale)} kW, ${hereBest >= scale ? "your best here" : "this charge's peak"}` },
           battery && { ...battery, large: true },
-          average > 0 && { id: "average", title: "Average power", value: `${Math.round(average)}`, unit: "kW", fraction: share(average, peak), caption: `of this charge's peak` },
-          peak > 0 && { id: "peak", title: "Peak power", value: `${Math.round(peak)}`, unit: "kW", fraction: hereBest > 0 ? share(peak, Math.max(hereBest, peak)) : null, caption: hereBest > 0 ? `your best here: ${Math.round(hereBest)}` : null },
+          average > 0 && { id: "average", title: "Average this charge", value: `${Math.round(average)}`, unit: "kW", fraction: share(average, peak), caption: `of this charge's peak` },
           priceGauge(session, all, open?.ID ?? null, dc),
         ]}
       />
@@ -259,13 +223,8 @@ export function LiveChargeDig({ vehicle, state: s, session }: { vehicle: Vehicle
       <StatusCard vehicle={vehicle} state={s} charging />
       {/* Without an earlier charge to set it against, this would be the Now card's power line again. */}
       {before.length > 0 && (
-        <Card title="Power by battery level, against earlier charges here">
+        <Card title="Charging power: this time and earlier times here">
           <Curves current={current} earlier={before} />
-        </Card>
-      )}
-      {tens.length > 0 && (
-        <Card title="Minutes for each 10%">
-          <TenBars tens={tens} />
         </Card>
       )}
       <CabinGraph samples={mine} title="Cabin temperature, this charge" />
@@ -295,8 +254,8 @@ function priceGauge(session: LiveSession | null, all: Charge[], openId: string |
     value: formatMoney(now, currency),
     fraction: usual != null ? now / top : null,
     mark: usual != null ? usual / top : null,
-    caption: usual != null ? `tick: usual ${formatMoney(usual, currency)}` : null,
-    note: usual != null ? `full: ${formatMoney(top, currency)}` : null,
+    caption: usual != null ? `mark: your usual ${formatMoney(usual, currency)}` : null,
+    note: usual != null ? `full ring: your highest ${formatMoney(top, currency)}` : null,
   };
 }
 
@@ -336,7 +295,7 @@ export function LastTimes({ vehicle }: { vehicle: Vehicle }) {
     </Link>
   );
   return (
-    <Card title="Last time">
+    <Card title="Last drive and last charge">
       <div data-testid="live-last" className="divide-y divide-neutral-800">
         {d && row(`/drives/${d.ID}`, "Drive", d.StartedAt, [`${miles.toFixed(miles < 100 ? 1 : 0)} ${distanceUnit}`, efficiency])}
         {c && row(`/charges/${c.ID}`, "Charge", c.StartedAt, [`${Math.round(c.StartSoCPct)}% to ${Math.round(c.EndSoCPct)}%`, c.EnergyAddedKWh > 0 && `${c.EnergyAddedKWh.toFixed(1)} kWh`, c.Cost > 0 && formatMoney(c.Cost, c.Currency || "USD")])}
@@ -359,7 +318,7 @@ export function SleepWeek({ vehicle }: { vehicle: Vehicle }) {
     </div>
   );
   return (
-    <Card title="Sleep this week">
+    <Card title="Truck sleep, last 7 days">
       <div data-testid="live-sleep" className="grid gap-3 lg:grid-cols-2">
         {chart("Asleep", (d) => d.asleep_h, "#6366f1")}
         {chart("Awake while parked", (d) => d.idle_awake_h, "#f59e0b")}
@@ -378,7 +337,7 @@ export function ParkedLoss({ vehicle }: { vehicle: Vehicle }) {
   if (days.filter((d) => d.drain_pct != null).length < 2) return null;
   const label = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
-    <Card title="Parked battery loss, rate by day">
+    <Card title="Battery drain while parked, % a day">
       <div data-testid="live-loss">
         <BarChart
           ariaLabel="Parked battery loss rate, percent a day, by day"

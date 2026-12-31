@@ -77,12 +77,6 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
   const route = origin && dest && untilMs == null ? sameRoute(history.data ?? [], vehicle.id, { latitude: origin.Lat, longitude: origin.Lon }, { latitude: dest.lat, longitude: dest.lon }, startedMs) : [];
   const kwh = route.map((r) => r.EnergyUsedKWh).filter((v) => v > 0).sort((a, b) => a - b);
   const usualCost = kwh.length >= 3 && d?.estimated_cost && d.energy_used_kwh > 0 ? (kwh[Math.floor(kwh.length / 2)] * d.estimated_cost) / d.energy_used_kwh : null;
-  const height = (m: number) => Math.round(km ? m : m * FT_PER_M).toLocaleString();
-  const lengthUnit = km ? "m" : "ft";
-  const heights = rows.map((p) => p.altitude_m).filter((m): m is number => typeof m === "number");
-  const lowest = Math.min(...heights);
-  const highest = Math.max(...heights);
-  const hasRange = heights.length > 1 && highest - lowest >= 5;
   const battery = batteryGauge(state, temperatureUnit, rows, "drive");
   const average = d?.avg_speed_mph ? speedOf(d.avg_speed_mph) : 0;
   const gauges = [
@@ -95,20 +89,12 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       large: true,
       fraction: effNow / effBest,
       mark: effAvg ? share(effAvg, effBest) : null,
-      caption: effAvg ? `tick: drive average ${effAvg.toFixed(1)}` : null,
-      note: `full: best ${km ? "km" : "mile"} ${effBest.toFixed(1)}`,
+      caption: effAvg ? `mark: drive average ${effAvg.toFixed(1)}` : null,
+      note: `full ring: best ${km ? "km" : "mile"} ${effBest.toFixed(1)}`,
     },
     average > 0 && { id: "average", title: "Average speed", value: `${Math.round(average)}`, unit: speedUnit, fraction: top > 0 ? share(average, top) : null, caption: top > 0 ? `of top ${Math.round(top)}` : null },
     battery,
     state.heading_deg > 0 && { id: "compass", title: "Heading", value: formatHeading(state.heading_deg).split(" ")[0], fraction: null, heading: state.heading_deg, caption: `${Math.round(state.heading_deg)}°` },
-    !!state.altitude_m && {
-      id: "altitude",
-      title: "Altitude",
-      value: height(state.altitude_m),
-      unit: lengthUnit,
-      fraction: hasRange ? share(state.altitude_m - lowest, highest - lowest) : null,
-      caption: hasRange ? `this drive: ${height(lowest)} to ${height(highest)}` : null,
-    },
     !!cost && { id: "cost", title: "Cost so far", value: cost, fraction: usualCost ? share(d!.estimated_cost!, usualCost) : null, caption: usualCost ? `of a usual trip, ${formatMoney(usualCost, d!.estimated_currency || "USD")}` : null, note: "estimate, home rate" },
   ];
   const outsideAll = fieldHidden(vehicle, "outside_temp") ? [] : rows.map((p) => p.OutsideTempC).filter((t) => Number.isFinite(t) && t !== 0);
