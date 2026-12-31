@@ -1,0 +1,1 @@
+- The sample truck now reports its doors, frunk, liftgate, windows and locks, so its screens show what an R1S shows.
