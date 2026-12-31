@@ -12,7 +12,7 @@ struct MoneyShareCard: Equatable {
         let value: String
     }
 
-    static let footer = ["Made with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
+    static let footer = ["Made with Rivolt · rivolt.dev/app", "Not affiliated with Rivian."]
 
     let eyebrow: String
     let title: String
@@ -303,7 +303,7 @@ struct MoneyShareSheet: View {
                     Text("Made on your device. Nothing is uploaded or posted.").themeText(.subline, color: Theme.textTertiary)
                     if let png {
                         ShareLink(item: MoneySharePNG(data: png, name: MoneyShareCard.fileName(month)),
-                                  preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
+                                  message: Text(verbatim: SharedCard.appLink), preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
                             Text("Share")
                         }
                         .buttonStyle(ThemeButtonStyle())

@@ -151,7 +151,7 @@ struct YearShareSheet: View {
                     Text("Made on your device. Nothing is uploaded or posted.").themeText(.subline, color: Theme.textTertiary)
                     if let png {
                         ShareLink(item: MoneySharePNG(data: png, name: YearCardLogic.fileName(year.year)),
-                                  preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
+                                  message: Text(verbatim: SharedCard.appLink), preview: SharePreview("Rivolt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
                             Text("Share")
                         }
                         .buttonStyle(ThemeButtonStyle())

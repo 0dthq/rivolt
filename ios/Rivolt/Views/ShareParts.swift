@@ -197,7 +197,7 @@ struct ReceiptShareSheet<Choices: View>: View {
     private var share: some View {
         Group {
             if ready, let png = painted?.png {
-                ShareLink(item: MoneySharePNG(data: png, name: fileName), preview: SharePreview(previewTitle, image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
+                ShareLink(item: MoneySharePNG(data: png, name: fileName), message: Text(verbatim: SharedCard.appLink), preview: SharePreview(previewTitle, image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
                     Text("Share").frame(maxWidth: .infinity)
                 }
             } else {
@@ -230,4 +230,10 @@ struct ReceiptShareSheet<Choices: View>: View {
         map = (segments, final == nil ? nil : picture)
         painted = Painted(model: model, png: final ?? first, done: true)
     }
+}
+
+/// Sent beside a shared picture where the receiving app takes text too (Messages, Mail): the App Store link, marked so that App Store
+/// Connect counts downloads from shares. Nothing about the person is in it.
+enum SharedCard {
+    static let appLink = "https://apps.apple.com/app/apple-store/id6825161352?pt=129653414&ct=share&mt=8"
 }
