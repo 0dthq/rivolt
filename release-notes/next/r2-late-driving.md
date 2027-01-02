@@ -1,0 +1,1 @@
+- R2: a drive is no longer missed when the truck's "driving" message reaches us late.
