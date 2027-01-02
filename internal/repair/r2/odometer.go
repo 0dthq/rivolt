@@ -203,6 +203,17 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 	return out, silences
 }
 
+// WithoutPower returns rows with the power state left out, for a window whose stored power is known to be wrong: OdometerTrips then
+// goes by odometer and GPS movement alone.
+func WithoutPower(rows []Row) []Row {
+	out := make([]Row, len(rows))
+	copy(out, rows)
+	for i := range out {
+		out[i].Power = ""
+	}
+	return out
+}
+
 // parkedGo is a "go" row whose gear is P or not reported. With no
 // odometer or GPS movement it shows nothing of driving. (The gear can read
 // P while the car moves; the odometer and GPS then say so. Speed can't:
