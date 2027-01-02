@@ -2902,7 +2902,8 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 		// vehicleState's push). Unmapped enums are left to vehicleState.
 		// Only from a fresh frame: a replayed "ready" while the car
 		// sleeps would read as a wake (sleep gate, rest_quiet).
-		pxApplies := m.parallaxDriveDynamics && m.applicable(f, fresh)
+		// A late one applies too when it is news (latePowerChange).
+		pxApplies := m.parallaxDriveDynamics && (m.latePowerChange(vehicleID, f, fresh) || m.applicable(f, fresh))
 		if m.parallaxDriveDynamics && !pxApplies {
 			m.fillBlankPowerState(vehicleID, f)
 		}
@@ -3361,6 +3362,28 @@ func (m *StateMonitor) applicable(f DriveDynamicsFrame, fresh bool) bool {
 		}
 	}
 	return ok
+}
+
+// latePowerChange reports whether a power state older than parallaxGearMaxAge is still news: the first delivery of a change the car
+// made after the one we hold. The cloud can deliver a change minutes late, and every later copy carries the same event time, so
+// dropping the first one for its age loses the change for good (Jan 2027: a "go" delivered just past the limit was ignored for a whole
+// drive, and with a stale P as well no drive was opened). It needs a held state that came over Parallax with its own event time:
+// without one (after a restart) a late frame can't be told from an old one, and the age limit stands. A held sleep gives way only to a
+// late "go": a late "ready" or "standby" would read as a wake the car may have slept through since.
+func (m *StateMonitor) latePowerChange(vehicleID string, f DriveDynamicsFrame, fresh bool) bool {
+	if !fresh || f.TimestampMs <= 0 {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	base := m.cache[vehicleID]
+	if base == nil || base.PowerStateAt.IsZero() || base.PowerState == "" || base.PowerState != m.lastPxPower[vehicleID] {
+		return false
+	}
+	if base.PowerState == "sleep" && !isPowerGo(powerStateFromParallax(f.Value)) {
+		return false
+	}
+	return time.UnixMilli(f.TimestampMs).After(base.PowerStateAt)
 }
 
 // NavObserver is optionally implemented by the SleepObserver (main's

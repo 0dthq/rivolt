@@ -38,6 +38,7 @@ func runRepairR2History(args []string) int {
 	backup := fs.String("backup", "", "with --apply: new CSV for the backup (required)")
 	restoreCSV := fs.String("restore-csv", "", "undo an apply from its --backup CSV (dry run unless --apply)")
 	split := fs.String("split", "power", `how trips are found: "power" (power "go"; replaces the window's live drives) or "odometer" (odometer/GPS movement where power is blank; adds drives only)`)
+	powerStale := fs.Bool("power-stale", false, `with --split odometer: the window's stored power state is known to be wrong (a "go" we dropped), so trips come from movement alone`)
 	expectSHA := fs.String("expect-sha", "", "with --split odometer --apply: the dry run's plan sha256 (required)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -51,6 +52,10 @@ func runRepairR2History(args []string) int {
 		return 2
 	}
 	odo := *split == "odometer"
+	if *powerStale && !odo {
+		fmt.Fprintln(os.Stderr, "repair-r2-history: --power-stale works only with --split odometer")
+		return 2
+	}
 	if !odo && *expectSHA != "" {
 		fmt.Fprintln(os.Stderr, "repair-r2-history: --expect-sha is checked only with --split odometer; the power mode doesn't recompute a digest")
 		return 2
@@ -130,6 +135,9 @@ func runRepairR2History(args []string) int {
 	trips, chs := r2.Segment(rows)
 	var silences []r2.Silence
 	if odo {
+		if *powerStale {
+			rows = r2.WithoutPower(rows)
+		}
 		trips, silences = r2.OdometerTrips(rows)
 	}
 	// AC charges at home get the home rate, as the recorder stamps them;
